@@ -1,0 +1,45 @@
+material anime_toon
+{
+    technique anime_toon
+    {
+        pass outline
+        {
+            shader
+            {
+                defines = ANIME_OUTLINE_PASS;ANIME_OUTLINE_DEPTH_BIAS 0.00015;ANIME_ALPHA_THRESHOLD 0.55
+                pixelShader = d3d/anime_toon.ps
+                statics = depthTest 1; depthWrite 0; cullFace 0; cullFaceSide back; blend 1; blendSrc srcAlpha; blendDst invSrcAlpha; filterNone 1; filterTransparent 1; filterBlend 1; filterAdditive 0; filterAddAlpha 0; filterModulate 0; filterModulate2x 0; enabled 1
+                uOutlineColor = 0.035, 0.025, 0.08
+                uOutlineTwoSided = 1.0
+                uOutlineWidth = 0.006
+                uTextureModes = 0.0, 2.0, 2.0, 2.0
+                vertexShader = d3d/anime_toon.vsh
+            }
+        }
+        pass toon
+        {
+            shader
+            {
+                defines = ANIME_ALPHA_THRESHOLD 0.53
+                pixelShader = d3d/anime_toon.ps
+                statics = depthTest 1; depthWrite 1; cullFace 0; cullFaceSide front; blend 0; filterNone 1; enabled 1; filterTransparent 1; filterBlend 1; filterAdditive 0; filterAddAlpha 0; filterModulate 0; filterModulate2x 0; blendSrc one; native 0
+                uBandSoftness = 0.018
+                uBaseColor = 1.0, 1.0, 1.0
+                uHighlightColor = 1.0, 0.98, 1.0
+                uHighlightThreshold = 0.72
+                uLightDirection = 0.35, 0.55, 0.75
+                uMidColor = 0.92, 0.84, 0.98
+                uRimColor = 0.30, 0.65, 1.0
+                uRimPower = 4.0
+                uRimStrength = 0.20
+                uShadowColor = 0.52, 0.37, 0.68
+                uShadowThreshold = 0.38
+                uSpecularColor = 1.0, 0.92, 0.85
+                uSpecularPower = 48.0
+                uSpecularStrength = 0.16
+                uTextureModes = 0.0, 2.0, 2.0, 2.0
+                vertexShader = d3d/anime_toon.vsh
+            }
+        }
+    }
+}

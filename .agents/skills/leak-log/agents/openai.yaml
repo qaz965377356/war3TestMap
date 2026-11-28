@@ -1,0 +1,4 @@
+interface:
+  display_name: "Automatic XMLeak Logging"
+  short_description: "Add Lua XMLeak memory and handle logging every 60 seconds"
+  default_prompt: "Use $leak-log to add Lua XMLeak logging through jass.japi with a 60-second asynchronous timer."

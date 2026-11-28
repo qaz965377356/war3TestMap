@@ -1,0 +1,48 @@
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE / editor / Python caches
+*.swp
+*.swo
+*~
+__pycache__/
+*.pyc
+
+# Build outputs & mirrored map scripts
+*.w3x
+*.w3m
+!map/.w3x
+map/scripts/
+/dist/
+/build/
+
+# Logs, replays and temps
+logs/
+*.log
+*.tmp
+*.w3g
+
+# Large tools, external caches & legacy XM archives
+tools/
+w3data/
+thirdparty/
+screenshot/
+_legacy_xm/
+xm-mcp-fw.exe
+xm.cfg
+configs/
+
+# Docs: only retain the KKWE framework guide, python helpers & JASS reference
+docs/插件/
+docs/配置/
+docs/main.lua
+docs/AI命令.md
+docs/目录说明.md
+docs/说明.md
+docs/rules/02-xmapi.md
+docs/rules/03-lapi.md
+docs/rules/05-基础框架.md
+docs/rules/06-扩展框架.md
+docs/rules/07-Cocos2d引擎集成.md

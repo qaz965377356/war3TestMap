@@ -1,0 +1,155 @@
+{
+    // See https://go.microsoft.com/fwlink/?LinkId=733558
+    // for the documentation about the tasks.json format
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "配置",
+            "type": "shell",
+            "command": "${workspaceFolder}\\tools\\配置.exe"
+        },
+        {
+            "label": "打开地图",
+            "type": "shell",
+            "command": "${workspaceFolder}\\map.w3x",
+            "args": [],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+        },
+        {
+            "label": "打开物编",
+            "type": "shell",
+            "command": "${workspaceFolder}\\tools\\objectedit\\ObjectEditor.exe",
+            "args": [
+                "${workspaceFolder}\\物编.xlsx"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+        },
+        {
+            "label": "拷贝脚本",
+            "type": "shell",
+            "command": "cmd",
+            "args": [
+                "/C",
+                "robocopy \"${workspaceRoot}\\scripts\" \"${workspaceRoot}\\map\\scripts\" /MIR /XF *.md /R:0 /W:0 /NFL /NDL /NJH /NJS /NP >nul 2>&1 & exit /b 0"
+            ],
+            "windows": {
+                "options": {
+                    "shell": {
+                        "executable": "cmd.exe",
+                        "args": [
+                            "/C"
+                        ]
+                    }
+                }
+            },
+            "hide": true
+        },
+        {
+            "label": "删除lni物编",
+            "type": "shell",
+            "command": "${workspaceFolder}\\tools\\删除lni物编.exe",
+            "args": [
+                "${workspaceFolder}\\map"
+            ],
+            "dependsOn": [
+                "更新物编",
+            ],
+            "hide": true
+        },
+        {
+            "label": "打包Obj",
+            "type": "shell",
+            "command": "cmd",
+            "args": [
+                "/C",
+                "\"${workspaceRoot}\\tools\\w3x2lni\\w2l.exe\" obj map"
+            ],
+            "windows": {
+                "options": {
+                    "shell": {
+                        "executable": "cmd.exe",
+                        "args": [
+                            "/C"
+                        ]
+                    }
+                }
+            },
+            "dependsOn": [
+                "拷贝脚本",
+                "删除lni物编",
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "加密",
+            "type": "shell",
+            "command": "${workspaceFolder}\\tools\\加密.exe",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "dependsOn": [
+                "拷贝脚本",
+                "删除lni物编",
+            ],
+        },
+        {
+            "label": "更新物编",
+            "type": "shell",
+            "command": "${workspaceRoot}\\tools\\xlsx2slk.exe",
+            "args": [
+                "-x",
+                "${workspaceRoot}\\物编.xlsx",
+                "-o",
+                "${workspaceRoot}\\map\\map"
+            ],
+            "hide": true
+        },
+        {
+            "label": "检测map",
+            "type": "shell",
+            "command": "${workspaceRoot}\\tools\\检测map.exe",
+            "args": [],
+            "hide": true
+        },
+        {
+            "label": "运行(多人)",
+            "type": "shell",
+            "command": "${workspaceRoot}/tools/多人模式/多人模式.exe",
+            "args": [],
+            "dependsOn": [
+                "关闭war3",
+                "更新物编",
+                "检测map"
+            ]
+        },
+        {
+            "label": "运行",
+            "type": "shell",
+            "command": "${workspaceRoot}/tools/w3x2lni/bin/w3x2lni-lua.exe",
+            "args": [
+                ".\\tools\\运行.lua",
+                "${workspaceRoot}"
+            ],
+            "dependsOn": [
+                "关闭war3",
+                "打包Obj"
+            ]
+        },
+        {
+            "label": "关闭war3",
+            "type": "shell",
+            "command": "powershell",
+            "args": [
+                "-Command",
+                "taskkill /F /IM war3.exe 2>$null; exit 0"
+            ]
+        }
+    ]
+}

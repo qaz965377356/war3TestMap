@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "xm-mcp-war3": {
+      "command": "xm-mcp-fw.exe",
+      "args": ["-stdio"],
+      "cwd": "${workspaceFolder}",
+      "env": {}
+    }
+  }
+}

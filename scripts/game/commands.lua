@@ -1,0 +1,236 @@
+---玩家互动指令模块（同时支持 UI 同步回调 与 聊天快捷命令）
+
+local Core = require "core.init"
+local Config = require "game.config"
+local Defense = require "game.defense"
+local Hero = require "game.hero"
+local Waves = require "game.waves"
+
+---@class GameCommands
+local Commands = {}
+
+---@type table<unit, integer> 记录玩家自建箭塔归属 playerId，阵亡时释放名额
+local _towerOwnerByUnit = {}
+
+---获取玩家当前存活的自建箭塔数量
+---@param p player|nil
+---@return integer
+function Commands.getTowerCount(p)
+    if p == nil then
+        return 0
+    end
+    local pid = Core.jass.GetPlayerId(p)
+    return Defense.state.playerBuiltTowers[pid] or 0
+end
+
+---获取玩家下一座自建箭塔所需金币
+---@param p player|nil
+---@return integer
+function Commands.getTowerCost(p)
+    local built = Commands.getTowerCount(p)
+    return Config.costs.towerBase + built * Config.costs.towerStep
+end
+
+---输出帮助列表给指定玩家聊天区
+---@param p player|nil
+function Commands.sendHelp(p)
+    if p == nil then
+        return
+    end
+    Core.Player.msg(p, Core.Util.colorText("ffcc00", "=== 烈阳守望 · 快捷指令列表 ==="), 10)
+    Core.Player.msg(p, "-hg      : 英雄立即回城到基地前方", 10)
+    Core.Player.msg(
+        p,
+        string.format("-up      : 强化全属性 +%d 并回血回蓝（当前 %d 金币）",
+            Config.costs.upgradeAmount, Hero.getUpgradeCost(p)),
+        10
+    )
+    Core.Player.msg(
+        p,
+        string.format("-tower   : 在英雄旁建箭塔（当前 %d 金币，上限 %d 座）",
+            Commands.getTowerCost(p), Config.costs.maxTowersPerPlayer),
+        10
+    )
+    Core.Player.msg(
+        p,
+        string.format("-repair  : 花费 %d 金币修理基地 +%d 生命",
+            Config.costs.repairBase, Config.costs.repairAmount),
+        10
+    )
+    Core.Player.msg(
+        p,
+        string.format("-next    : 跳过准备倒计时立即出怪（全员 +%d 金币）", Config.costs.skipWaveBonus),
+        10
+    )
+    Core.Player.msg(p, string.format("-gold    : 测试指令，增加 %d 金币", Config.costs.testGold), 10)
+end
+
+---英雄回城
+---@param p player|nil
+function Commands.recall(p)
+    if p == nil or Defense.state.isGameOver then
+        return
+    end
+    Hero.recall(p)
+end
+
+---强化英雄全属性
+---@param p player|nil
+function Commands.upgrade(p)
+    if p == nil or Defense.state.isGameOver then
+        return
+    end
+    Hero.upgradeStats(p)
+end
+
+---在英雄位置建造一座箭塔
+---@param p player|nil
+function Commands.buildTower(p)
+    if p == nil or Defense.state.isGameOver then
+        return
+    end
+    local hero = Hero.get(p)
+    if not Core.Unit.isAlive(hero) then
+        Core.Player.msg(p, Core.Util.colorText("ff6666", "英雄存活时才能就地建塔！"), 4)
+        return
+    end
+
+    local pid = Core.jass.GetPlayerId(p)
+    local curCount = Defense.state.playerBuiltTowers[pid] or 0
+    local maxCount = Config.costs.maxTowersPerPlayer
+    if curCount >= maxCount then
+        Core.Player.msg(
+            p,
+            Core.Util.colorText("ff9933", string.format("已达个人建塔上限 (%d/%d)！", curCount, maxCount)),
+            4
+        )
+        return
+    end
+
+    local cost = Commands.getTowerCost(p)
+    if not Core.Player.spendGold(p, cost) then
+        Core.Player.msg(p, Core.Util.colorText("ff6666", string.format("金币不足（需要 %d 金币）。", cost)), 4)
+        return
+    end
+
+    local hx, hy = Core.Unit.getXY(hero)
+    local tx, ty = hx + 90, hy
+    local tower = Core.Unit.create(p, "hgtw", tx, ty, 90)
+    if tower == nil then
+        Core.Player.addGold(p, cost)
+        Core.Player.msg(p, Core.Util.colorText("ff6666", "当前位置无法建造箭塔，已退还金币！"), 4)
+        return
+    end
+
+    Core.Unit.setStats(tower, Config.builtTowerStats)
+    _towerOwnerByUnit[tower] = pid
+    Defense.state.playerBuiltTowers[pid] = curCount + 1
+    Defense.refreshBoard()
+
+    Core.Effect.burst(Config.hero.reviveModel, tx, ty)
+    Core.Player.msg(
+        p,
+        Core.Util.colorText("66ff66", string.format("消耗 %d 金币建造了防御塔！（%d/%d）", cost, curCount + 1, maxCount)),
+        5
+    )
+end
+
+---消耗金币修理基地生命
+---@param p player|nil
+function Commands.repairBase(p)
+    if p == nil or Defense.state.isGameOver then
+        return
+    end
+    local base = Defense.state.baseUnit
+    if not Core.Unit.isAlive(base) then
+        Core.Player.msg(p, Core.Util.colorText("ff6666", "基地已被摧毁，无法修理！"), 4)
+        return
+    end
+    if Core.Unit.getHp(base) >= Core.Unit.getMaxHp(base) - 1 then
+        Core.Player.msg(p, Core.Util.colorText("cccccc", "基地当前为满血状态，无需修理。"), 4)
+        return
+    end
+
+    local cost = Config.costs.repairBase
+    if not Core.Player.spendGold(p, cost) then
+        Core.Player.msg(p, Core.Util.colorText("ff6666", string.format("金币不足（需要 %d 金币）。", cost)), 4)
+        return
+    end
+
+    Core.Unit.heal(base, Config.costs.repairAmount)
+    Core.Effect.burst(Config.hero.reviveModel, Config.base.x, Config.base.y)
+    Core.Player.broadcast(
+        Core.Util.colorText("66ff66", string.format("基地已紧急维修 +%d 生命！", Config.costs.repairAmount)),
+        5
+    )
+end
+
+---提前开启下一波并提供勇敢奖励
+---@param p player|nil
+function Commands.nextWave(p)
+    if p == nil or Defense.state.isGameOver then
+        return
+    end
+    if Waves.skipCountdown() then
+        local bonus = Config.costs.skipWaveBonus or 0
+        if bonus > 0 then
+            Core.Player.forEachUser(function(user)
+                Core.Player.addGold(user, bonus)
+            end)
+        end
+        Core.Player.broadcast(
+            Core.Util.colorText("66ccff", string.format("已跳过准备倒计时立即出怪！全员获得勇敢奖励 +%d 金币。", bonus)),
+            5
+        )
+    else
+        Core.Player.msg(p, Core.Util.colorText("cccccc", "当前不在倒计时准备阶段。"), 4)
+    end
+end
+
+---注册全部同步通道处理器与聊天快捷指令
+function Commands.init()
+    -- 1. 监听来自 UI 按钮的异步->同步动作
+    Core.Sync.on("recall", function(p)
+        Commands.recall(p)
+    end)
+    Core.Sync.on("upgrade", function(p)
+        Commands.upgrade(p)
+    end)
+    Core.Sync.on("tower", function(p)
+        Commands.buildTower(p)
+    end)
+    Core.Sync.on("repair", function(p)
+        Commands.repairBase(p)
+    end)
+    Core.Sync.on("next", function(p)
+        Commands.nextWave(p)
+    end)
+
+    -- 2. 监听自建箭塔阵亡以回收建造名额
+    Core.Event.onUnitDeath(function(dyingUnit)
+        local pid = _towerOwnerByUnit[dyingUnit]
+        if pid == nil then
+            return
+        end
+        _towerOwnerByUnit[dyingUnit] = nil
+        local cur = Defense.state.playerBuiltTowers[pid] or 0
+        Defense.state.playerBuiltTowers[pid] = math.max(0, cur - 1)
+        Defense.refreshBoard()
+    end)
+
+    -- 3. 保留聊天指令作为快捷键支持
+    Core.Event.onChat("-help", true, Commands.sendHelp)
+    Core.Event.onChat("-hg", true, Commands.recall)
+    Core.Event.onChat("-up", true, Commands.upgrade)
+    Core.Event.onChat("-tower", true, Commands.buildTower)
+    Core.Event.onChat("-repair", true, Commands.repairBase)
+    Core.Event.onChat("-next", true, Commands.nextWave)
+    Core.Event.onChat("-gold", true, function(p)
+        Core.Player.addGold(p, Config.costs.testGold)
+        Core.Player.msg(p, Core.Util.colorText("ffdd44", string.format("测试指令：获得 %d 金币。", Config.costs.testGold)), 4)
+    end)
+
+    Core.Log.info("[Commands] UI 同步处理器与聊天快捷指令注册完成")
+end
+
+return Commands

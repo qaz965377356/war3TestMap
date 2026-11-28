@@ -1,0 +1,4 @@
+[mcp_servers.xm-mcp]
+enabled = true
+command = "./xm-mcp-fw.exe"
+args = ["-stdio"]

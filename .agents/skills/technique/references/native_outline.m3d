@@ -1,0 +1,30 @@
+material native_outline
+{
+    technique object_outline
+    {
+        pass 0
+        {
+            shader
+            {
+                defines = OUTLINE_PASS;OUTLINE_DEPTH_BIAS 0.00001;OUTLINE_ALPHA_THRESHOLD 0.6
+                pixelShader = d3d/native_outline.ps
+                statics = depthTest 1; depthWrite 0; cullFace 1; cullFaceSide front; blend 0; filterNone 1; filterTransparent 1; filterBlend 1; filterAdditive 0; filterAddAlpha 0; filterModulate 0; filterModulate2x 0; native 0; blendSrc srcAlpha
+                uOutlineColor = 0.15, 0.85, 1.0
+                uOutlineTwoSided = 1.0
+                uOutlineWidth = 0.0075
+                uTextureModes = 0.0, 2.0, 2.0, 2.0
+                vertexShader = d3d/native_outline.vsh
+            }
+        }
+        pass 1
+        {
+            shader
+            {
+                defines = NATIVE_PASS
+                pixelShader = d3d/native_outline.ps
+                statics = native 1;blendSrc zero;blendDst zero;depthTest 0;depthWrite 0;filterNone 1;filterTransparent 1;filterBlend 1;filterAdditive 1;filterAddAlpha 1;filterModulate 1;filterModulate2x 1
+                vertexShader = d3d/native_outline.vsh
+            }
+        }
+    }
+}

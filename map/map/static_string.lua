@@ -1,0 +1,2 @@
+local StaticString = {}
+return StaticString

@@ -1,0 +1,62 @@
+{
+    "files.exclude": {
+        "tools/": true,
+        "xmtemp/": true,
+        "map.w3x": true,
+        "map_加密.w3x": true,
+        "map.w3xtemp": true,
+        "pngTools/": true,
+        "map/scripts": true,
+        "_legacy_xm/": true,
+        "w3data/": true,
+        "不是Trae先启动这个MCP.bat": true,
+        "**/*.exe": true,
+        "**/*.dll": true,
+    },
+    "search.exclude": {
+        "tools/": true,
+        "xmtemp/": true,
+        "map.w3x": true,
+        "map_加密.w3x": true,
+        "map.w3xtemp": true,
+        "pngTools/": true,
+        "map/scripts": true,
+        "_legacy_xm/": true,
+        "w3data/": true,
+        "**/node_modules": true,
+        "**/.git": true,
+        "**/*.exe": true,
+        "**/*.dll": true,
+        "不是Trae先启动这个MCP.bat": true,
+    },
+    "Lua.workspace.library": [
+        "${workspaceFolder}/thirdparty/jass",
+    ],
+    "Lua.runtime.unicodeName": true,
+    "Lua.workspace.checkThirdParty": false,
+    "Lua.runtime.version": "Lua 5.3",
+    "Lua.runtime.special": {
+        "reload": "require"
+    },
+    "Lua.diagnostics.disable": [
+        "inject-field",
+    ],
+    "Lua.workspace.ignoreDir": [
+        ".vscode",
+        "map",
+        "docs",
+        "tools",
+        "_legacy_xm",
+    ],
+    "Lua.diagnostics.globals": [
+        "cmap",
+        "XMGetLuaParams",
+        "XMGetLuaConvRet",
+        "gl",
+        "CC_DESIGN_RESOLUTION",
+        "tolua",
+        "id2s",
+        "s2id",
+        "XMGroupHandleCount",
+    ]
+}
