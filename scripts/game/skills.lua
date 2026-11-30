@@ -784,15 +784,16 @@ local function castLeapSlash(caster, tx, ty)
     Core.Effect.timed(VFX.holyBolt, tx, ty, 0.7, 1.1)
     radialDirectionalRing(tx, ty, 270, 10, VFX.holyBolt, { duration = 0.6, scale = 0.7 })
 
-    -- 起跳腾空（飞行高度弧线）
+    -- 起跳腾空：施法动作 + 飞行高度弧线（滞空 0.42s，肉眼可读）
+    pcall(Core.jass.SetUnitAnimation, caster, "spell")
     local startX, startY = hx + math.cos(math.rad(deg)) * 30, hy + math.sin(math.rad(deg)) * 30
     Core.Unit.setXY(caster, startX, startY)
-    pcall(Core.jass.SetUnitFlyHeight, caster, 250, 0)
+    pcall(Core.jass.SetUnitFlyHeight, caster, 320, 0)
 
-    -- 跳跃弧线 10 步（0.30s），沿途留下光刃拖影
-    local steps = 10
+    -- 跳跃弧线 12 步（0.42s），沿途留下光刃拖影
+    local steps = 12
     for step = 1, steps do
-        Core.Timer.after(step * 0.03, function()
+        Core.Timer.after(step * 0.035, function()
             if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
                 return
             end
@@ -806,19 +807,20 @@ local function castLeapSlash(caster, tx, ty)
         end)
     end
 
-    -- 落地：三连斩击（0.09s 连击）+ 剑气爆发
-    Core.Timer.after(0.33, function()
+    -- 落地：三连斩击（每击带攻击动作）+ 剑气爆发
+    Core.Timer.after(0.45, function()
         if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
             return
         end
-        pcall(Core.jass.SetUnitFlyHeight, caster, 0, 120)
+        pcall(Core.jass.SetUnitFlyHeight, caster, 0, 150)
         local lx, ly = Core.Unit.getXY(caster)
         Core.Effect.timed(VFX.thunderClap, lx, ly, 0.8, 1.2)
         for slash = 1, 3 do
-            Core.Timer.after(slash * 0.09, function()
+            Core.Timer.after(slash * 0.12, function()
                 if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
                     return
                 end
+                pcall(Core.jass.SetUnitAnimation, caster, "attack")
                 local sx, sy = Core.Unit.getXY(caster)
                 Core.Effect.timed(VFX.shockwave, sx, sy, 0.35,
                     { scale = 0.9, yawDeg = deg + slash * 120 })
@@ -935,11 +937,11 @@ local function castBladeStorm(caster)
         end
 
         if step % 10 == 0 then
-            -- 范围提示：切割脉冲在 250 伤害半径外圈绽开冰晶
-            for i = 1, 8 do
-                local deg = (i - 1) * 45 + step * 9
+            -- 切割脉冲：250 伤害半径外圈射出方向性剑刃（与伤害范围一致）
+            for i = 1, 10 do
+                local deg = (i - 1) * 36 + step * 9
                 local px, py = Core.Util.polarOffset(cx, cy, 250, deg)
-                Core.Effect.timed(VFX.frostDamage, px, py, 0.45, 0.9)
+                Core.Effect.timed(VFX.shockwave, px, py, 0.45, { scale = 0.8, yawDeg = deg })
             end
             damageEnemiesInRange(caster, owner, cx, cy, 250, pulseDmg, function(target)
                 applySlow(target, 0.20, 1.0)
@@ -1006,6 +1008,7 @@ local function castBladeDance(caster, tx, ty)
             Core.Effect.timed(VFX.whirlwind, midX, midY, 0.18, 0.7)
             Core.Effect.timed(VFX.shockwave, nx, ny, 0.3, { scale = 0.8, yawDeg = moveDeg })
             Core.Effect.timed(VFX.thunderClap, nx, ny, 0.4, 0.85)
+            pcall(Core.jass.SetUnitAnimation, caster, "attack")
 
             -- 路径伤害：中点小范围半伤 + 落点全伤（穿行过程持续有伤害）
             damageEnemiesInRange(caster, owner, midX, midY, 220, tickDmg * 0.5, nil, critMult, "fire")

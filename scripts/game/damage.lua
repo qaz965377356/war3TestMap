@@ -75,7 +75,8 @@ function Damage.applyLifesteal(source, amount, stats)
 end
 
 ---确定性选取范围内最近的敌人（分裂箭/连锁闪电等多目标选取共用）
----按 (距离, 句柄) 排序保证所有客户端选取结果一致，避免不同步
+---按 (距离, 句柄ID) 排序保证所有客户端选取结果一致，避免不同步
+---注意：真实环境中单位句柄是 userdata，不能直接比较大小，必须经 GetHandleId 取同步数值
 ---@param x number 中心X
 ---@param y number 中心Y
 ---@param radius number 搜索半径
@@ -98,7 +99,8 @@ function Damage.pickNearestEnemies(x, y, radius, count, owner, excludeUnit)
         if da ~= db then
             return da < db
         end
-        return a < b -- 句柄为全网同步值，作并列距离的稳定排序键
+        -- 句柄ID为全网同步数值，作并列距离的稳定排序键（句柄本体是 userdata 不可比较）
+        return Core.jass.GetHandleId(a) < Core.jass.GetHandleId(b)
     end)
     if #candidates > count then
         for i = #candidates, count + 1, -1 do
@@ -137,6 +139,7 @@ function Damage.fire(opts)
     amount = amount * mult
 
     -- 2) 暴击加成
+    local physCrit = false
     if opts.spellCritMult ~= nil and opts.spellCritMult ~= 1 then
         amount = amount * opts.spellCritMult -- 法术暴击：调用方整次施法 roll 一次
     elseif dtype == Damage.TYPE_PHYSICAL and _getStats ~= nil and _getHeroPid ~= nil then
@@ -144,12 +147,8 @@ function Damage.fire(opts)
         if pid ~= nil then
             local triggered, critMult = Damage.rollPhysicalCrit(_getStats(pid))
             if triggered then
+                physCrit = true
                 amount = amount * critMult
-                if not opts.silent then
-                    local tx, ty = Core.Unit.getXY(target)
-                    Core.Effect.floatText(string.format("物理暴击 %d!", math.floor(amount)), tx, ty,
-                        { r = 255, g = 70, b = 70, size = 0.034, lifespan = 2.0 })
-                end
             end
         end
     end
@@ -166,6 +165,24 @@ function Damage.fire(opts)
 
     -- 4) 元素附着（反应已消耗旧附着时，本次元素仍会附着）
     Elements.afterDamage(target, opts.element)
+
+    -- 5) 伤害数字：白=普通 蓝=法术暴击 红=物理暴击；上半圆随机方向漂浮，1.5s 渐隐
+    if not opts.silent and amount >= 1 then
+        local tx, ty = Core.Unit.getXY(target)
+        local nr, ng, nb = 255, 255, 255
+        if physCrit then
+            nr, ng, nb = 255, 70, 70
+        elseif opts.spellCritMult ~= nil and opts.spellCritMult > 1 then
+            nr, ng, nb = 90, 170, 255
+        end
+        local drift = math.rad(math.random(35, 145)) -- 上半圆随机方向
+        local speed = 0.032
+        Core.Effect.floatText(tostring(math.floor(amount)), tx, ty, {
+            r = nr, g = ng, b = nb, size = 0.020,
+            lifespan = 1.5, fadepoint = 0.75,
+            vx = math.cos(drift) * speed, vy = math.sin(drift) * speed,
+        })
+    end
 
     return amount
 end

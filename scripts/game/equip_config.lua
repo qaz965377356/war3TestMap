@@ -41,7 +41,7 @@ EquipConfig.maxArmorBonus = 30
 -- 移速上限（War3 引擎上限）
 EquipConfig.maxMoveSpeed = 522
 -- 冷却缩减上限（直接改写 Q/W/E/R 技能冷却数据）
-EquipConfig.maxCooldownReduction = 40
+EquipConfig.maxCooldownReduction = 50
 -- 顺劈溅射半径（以受击目标为中心）
 EquipConfig.cleaveRadius = 260
 -- 分裂箭参数：split 每点分裂一支箭，每支为落地伤害 × splitRatio，向目标周围 splitRadius 内最近敌人射出
@@ -325,6 +325,18 @@ EquipConfig.items = {
         id = "w14", name = "鹰神长弓", slot = "weapon", rarity = 5,
         icon = ICON .. "BTNEnvenomedSpear.blp", price = 3600,
         stats = { dmg = 60, agi = 10, crit = 20, critDmg = 30, split = 3 },
+    },
+
+    -- ============ 测试装备（1 金价，验证用；平衡后可整段移除）============
+    {
+        id = "tt1", name = "测试·冷却核心", slot = "ring", rarity = 1,
+        icon = ICON .. "BTNManaStone.blp", price = 1, shop = true,
+        stats = { cdr = 50 },
+    },
+    {
+        id = "tt2", name = "测试·吸血之刃", slot = "weapon", rarity = 1,
+        icon = ICON .. "BTNArcaniteMelee.blp", price = 1, shop = true,
+        stats = { dmg = 10, leech = 50 },
     },
 
     -- ============ 斗神神装（近战英雄专属传说套，掉落获取）============

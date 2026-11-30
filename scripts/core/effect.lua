@@ -135,7 +135,7 @@ end
 ---@param text string 文本内容
 ---@param x number X坐标
 ---@param y number Y坐标
----@param opts { r:integer|nil, g:integer|nil, b:integer|nil, a:integer|nil, size:number|nil, lifespan:number|nil, fadepoint:number|nil, speedY:number|nil }|nil
+---@param opts { r:integer|nil, g:integer|nil, b:integer|nil, a:integer|nil, size:number|nil, lifespan:number|nil, fadepoint:number|nil, speedY:number|nil, vx:number|nil, vy:number|nil }|nil
 function Effect.floatText(text, x, y, opts)
     local tt = jass.CreateTextTag()
     if tt == nil then
@@ -146,7 +146,12 @@ function Effect.floatText(text, x, y, opts)
     jass.SetTextTagText(tt, tostring(text), size)
     jass.SetTextTagPos(tt, x, y, 25)
     jass.SetTextTagColor(tt, cfg.r or 255, cfg.g or 220, cfg.b or 80, cfg.a or 255)
-    jass.SetTextTagVelocity(tt, 0, cfg.speedY or 0.03)
+    -- 漂移速度：vx/vy 为完整二维速度；仅传 speedY 时保持旧版竖直上浮行为
+    if cfg.vx ~= nil or cfg.vy ~= nil then
+        jass.SetTextTagVelocity(tt, cfg.vx or 0, cfg.vy or 0)
+    else
+        jass.SetTextTagVelocity(tt, 0, cfg.speedY or 0.03)
+    end
     jass.SetTextTagPermanent(tt, false)
     jass.SetTextTagLifespan(tt, cfg.lifespan or 1.6)
     jass.SetTextTagFadepoint(tt, cfg.fadepoint or 0.9)
