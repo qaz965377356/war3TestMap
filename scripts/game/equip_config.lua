@@ -287,6 +287,21 @@ EquipConfig.items = {
         icon = ICON .. "BTNOrbOfFire.blp", price = 950, shop = true,
         stats = { dmg = 18, str = 4, crit = 6 }, enchant = "fire",
     },
+    {
+        id = "w15", name = "潮汐战刃", slot = "weapon", rarity = 4,
+        icon = ICON .. "BTNOrbOfVenom.blp", price = 1900,
+        stats = { dmg = 32, hp = 150, regen = 4, crit = 8 }, enchant = "water",
+    },
+    {
+        id = "w16", name = "落雷刃", slot = "weapon", rarity = 4,
+        icon = ICON .. "BTNOrbOfLightning.blp", price = 1900,
+        stats = { dmg = 36, agi = 6, crit = 12, critDmg = 20 }, enchant = "thunder",
+    },
+    {
+        id = "w17", name = "圣辉之刃", slot = "weapon", rarity = 4,
+        icon = ICON .. "BTNHealing.blp", price = 1900,
+        stats = { dmg = 30, int = 8, spellCrit = 10 }, enchant = "light",
+    },
 
     -- ============ 顺劈系（AOE 流派：普攻溅射，掉落获取）============
     {
