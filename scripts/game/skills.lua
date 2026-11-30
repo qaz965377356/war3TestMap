@@ -36,7 +36,6 @@ local VFX = {
     warStomp = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]],
     whirlwind = [[Abilities\Spells\NightElf\Whirlwind\WhirlwindCaster.mdx]],
     innerFire = [[Abilities\Spells\Human\InnerFire\InnerFireTarget.mdl]],
-    stampede = [[Abilities\Spells\Other\Stampede\StampedeMissile.mdl]],
     frostOrb = [[Abilities\Weapons\FrostWyrm\FrostWyrmMissile.mdl]],
 }
 
@@ -609,8 +608,6 @@ local function castWhirlwindBlade(caster)
             radialDirectionalRing(cx, cy, 190, 10, VFX.shockwave, {
                 angleOffset = wave * 22, duration = 0.65, scale = 0.9,
             })
-            -- 风暴尘土点缀
-            Core.Effect.timed(VFX.stampede, cx, cy, 0.45, 0.7)
             damageEnemiesInRange(caster, owner, cx, cy, 300, waveDmg, function(target)
                 applySlow(target, 0.25, 2.0)
             end, critMult, "fire")
@@ -641,7 +638,6 @@ local function castCharge(caster, tx, ty)
             Core.Unit.setXY(caster, nx, ny)
             -- 冲锋刃光沿冲刺方向（yaw 修正，不再是固定朝向）
             Core.Effect.timed(VFX.shockwave, nx, ny, 0.4, { scale = 0.95, yawDeg = deg })
-            Core.Effect.timed(VFX.stampede, nx, ny, 0.35, 0.6)
             damageEnemiesInRange(caster, owner, nx, ny, 180, 45 + lv * 9 + strVal * 0.8, nil, critMult)
         end)
     end
@@ -721,8 +717,6 @@ local function castGroundSlam(caster, tx, ty)
             radialDirectionalRing(tx, ty, slam.radius, 10, VFX.shockwave, {
                 duration = 0.7, scale = 1.0,
             })
-            -- 碎石尘浪
-            Core.Effect.timed(VFX.stampede, tx, ty, 0.5, 0.9)
             damageEnemiesInRange(caster, owner, tx, ty, slam.radius, slam.dmg, function(target)
                 applySlow(target, 0.40, 2.0)
             end, critMult, "frost")
@@ -773,53 +767,81 @@ local function clearStormState(caster)
     destroyOrbs(entry.orbs)
 end
 
----Q 影刃三连斩（点目标）：三段残影闪身连斩，终段引爆剑气
+---Q 影刃跳劈（点目标）：跃向目标区域劈落，落地三连斩击 + 剑气爆发（数值与旧版三连斩一致）
 ---@param caster unit
 ---@param tx number
 ---@param ty number
-local function castTripleSlash(caster, tx, ty)
+local function castLeapSlash(caster, tx, ty)
     local owner = Core.jass.GetOwningPlayer(caster)
     local lv, agiVal = getSwiftPower(caster)
     local critMult = Equipment.rollSpellCrit(caster, tx, ty)
     local hx, hy = Core.Unit.getXY(caster)
-    local dist = math.min(360, Core.Util.distance(hx, hy, tx, ty))
+    local dist = math.min(450, Core.Util.distance(hx, hy, tx, ty))
     local deg = Core.Util.angleBetween(hx, hy, tx, ty)
     local slashDmg = 55 + lv * 10 + agiVal * 0.9
 
-    -- 目标区预视：光刃落点标记 + 终段剑气作用范围环（与 280 伤害半径一致）
+    -- 目标区预视：光刃落点标记 + 落点作用范围环（与 280 伤害半径一致）
     Core.Effect.timed(VFX.holyBolt, tx, ty, 0.7, 1.1)
     radialDirectionalRing(tx, ty, 270, 10, VFX.holyBolt, { duration = 0.6, scale = 0.7 })
 
-    for step = 1, 3 do
-        Core.Timer.after((step - 1) * 0.09, function()
+    -- 起跳腾空（飞行高度弧线）
+    local startX, startY = hx + math.cos(math.rad(deg)) * 30, hy + math.sin(math.rad(deg)) * 30
+    Core.Unit.setXY(caster, startX, startY)
+    pcall(Core.jass.SetUnitFlyHeight, caster, 250, 0)
+
+    -- 跳跃弧线 10 步（0.30s），沿途留下光刃拖影
+    local steps = 10
+    for step = 1, steps do
+        Core.Timer.after(step * 0.03, function()
             if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
                 return
             end
-            local nx, ny = Core.Util.polarOffset(hx, hy, dist / 3 * step, deg)
+            local nx, ny = Core.Util.polarOffset(hx, hy, dist * step / steps, deg)
             Core.Unit.setXY(caster, nx, ny)
-            -- 残影刃光沿斩击方向
-            Core.Effect.timed(VFX.shockwave, nx, ny, 0.35, { scale = 0.9, yawDeg = deg })
-            damageEnemiesInRange(caster, owner, nx, ny, 240, slashDmg, nil, critMult, "light")
+            pcall(Core.jass.SetUnitFlyHeight, caster,
+                math.floor(250 * (1 - math.abs(step / steps * 2 - 1))), 0)
+            if step % 2 == 0 then
+                Core.Effect.timed(VFX.shockwave, nx, ny, 0.3, { scale = 0.7, yawDeg = deg })
+            end
         end)
     end
 
-    -- 终段剑气冲击
-    Core.Timer.after(0.32, function()
+    -- 落地：三连斩击（0.09s 连击）+ 剑气爆发
+    Core.Timer.after(0.33, function()
         if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
             return
         end
-        local cx, cy = Core.Unit.getXY(caster)
-        Core.Effect.timed(VFX.thunderClap, cx, cy, 0.8, 1.2)
-        radialDirectionalRing(cx, cy, 270, 12, VFX.shockwave, { duration = 0.55, scale = 0.85 })
-        local burstDmg = 90 + lv * 18 + agiVal * 1.8
-        local hits = damageEnemiesInRange(caster, owner, cx, cy, 280, burstDmg, function(target)
-            applySlow(target, 0.25, 1.5)
-        end, critMult, "light")
-        if #hits > 0 then
-            Core.Effect.floatText(string.format("三连斩 %d!", math.floor(burstDmg)), cx, cy, {
-                r = 150, g = 230, b = 255, size = 0.024,
-            })
+        pcall(Core.jass.SetUnitFlyHeight, caster, 0, 120)
+        local lx, ly = Core.Unit.getXY(caster)
+        Core.Effect.timed(VFX.thunderClap, lx, ly, 0.8, 1.2)
+        for slash = 1, 3 do
+            Core.Timer.after(slash * 0.09, function()
+                if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+                    return
+                end
+                local sx, sy = Core.Unit.getXY(caster)
+                Core.Effect.timed(VFX.shockwave, sx, sy, 0.35,
+                    { scale = 0.9, yawDeg = deg + slash * 120 })
+                damageEnemiesInRange(caster, owner, sx, sy, 240, slashDmg, nil, critMult, "light")
+            end)
         end
+
+        Core.Timer.after(0.30, function()
+            if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+                return
+            end
+            local fx, fy = Core.Unit.getXY(caster)
+            radialDirectionalRing(fx, fy, 270, 12, VFX.shockwave, { duration = 0.55, scale = 0.85 })
+            local burstDmg = 90 + lv * 18 + agiVal * 1.8
+            local hits = damageEnemiesInRange(caster, owner, fx, fy, 280, burstDmg, function(target)
+                applySlow(target, 0.25, 1.5)
+            end, critMult, "light")
+            if #hits > 0 then
+                Core.Effect.floatText(string.format("跳劈 %d!", math.floor(burstDmg)), fx, fy, {
+                    r = 150, g = 230, b = 255, size = 0.024,
+                })
+            end
+        end)
     end)
 end
 
@@ -873,9 +895,8 @@ local function castBladeStorm(caster)
     clearStormState(caster)
 
     local hx, hy = Core.Unit.getXY(caster)
-    -- 全程旋风缠绕（可见性主来源）+ 起手尘土
+    -- 全程旋风缠绕（可见性主来源）
     Core.Effect.onUnit(VFX.whirlwind, caster, "origin", duration)
-    Core.Effect.timed(VFX.stampede, hx, hy, 0.5, 0.9)
 
     _stormTokenSeq = _stormTokenSeq + 1
     local token = _stormTokenSeq
@@ -933,7 +954,8 @@ local function castBladeStorm(caster)
     end)
 end
 
----R 无双乱舞（点目标）：沿黄金螺旋轨迹高速穿行 3.2 秒连续斩击，终段大范围剑气爆发
+---R 无双乱舞（点目标）：0.2s 一跳连续闪掠敌人（共 12 跳），沿途刃光拖影 + 路径斩击，
+---落点优先锁定最近敌人（确定性选取），终段大范围剑气爆发
 ---@param caster unit
 ---@param tx number
 ---@param ty number
@@ -941,7 +963,7 @@ local function castBladeDance(caster, tx, ty)
     local owner = Core.jass.GetOwningPlayer(caster)
     local lv, agiVal = getSwiftPower(caster)
     local critMult = Equipment.rollSpellCrit(caster, tx, ty)
-    local tickDmg = 60 + lv * 12 + agiVal * 1.1
+    local tickDmg = 40 + lv * 8 + agiVal * 0.75  -- 每跳伤害（12 跳，总伤与旧版 8 跳基本持平）
     local finaleDmg = 140 + lv * 28 + agiVal * 2.4
 
     -- 施放预视：目标区中心阵 + 最大作用范围星环（与终焉 420 伤害半径对应）
@@ -953,33 +975,59 @@ local function castBladeDance(caster, tx, ty)
         Core.Effect.timed(VFX.holyBolt, px, py, 0.9, 0.9)
     end
 
-    -- 0.15s 起共 8 跳穿行斩击（每 0.4s，确定性黄金角螺旋，多人绝对同步）
+    -- 0.15s 起共 12 跳穿行斩击（每 0.2s，节奏快）
     local stepIdx = 0
+    local prevX, prevY = Core.Unit.getXY(caster)
     Core.Timer.after(0.15, function()
-        Core.Timer.every(0.4, function()
+        Core.Timer.every(0.2, function()
             stepIdx = stepIdx + 1
-            if stepIdx > 8 or Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+            if stepIdx > 12 or Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
                 return false
             end
-            local radius = 300 * (1 - stepIdx / 9) + 40
-            local deg = stepIdx * 137.508
-            local nx, ny = Core.Util.polarOffset(tx, ty, radius, deg)
-            Core.Unit.setXY(caster, nx, ny)
-            Core.Effect.timed(VFX.thunderClap, nx, ny, 0.55, 0.95)
-            -- 双向螺旋刃光（方向跟随轨迹角度）
-            Core.Effect.timed(VFX.shockwave, nx, ny, 0.45, { scale = 0.9, yawDeg = deg })
-            Core.Effect.timed(VFX.shockwave, nx, ny, 0.45, { scale = 0.9, yawDeg = deg + 180 })
-            damageEnemiesInRange(caster, owner, nx, ny, 300, tickDmg, function(target)
+            local cx, cy = Core.Unit.getXY(caster)
+            local nx, ny
+            -- 优先闪掠最近的敌人（确定性选取，多人同步一致）
+            local prey = Damage.pickNearestEnemies(cx, cy, 600, 1, owner, nil)
+            if prey[1] ~= nil then
+                local ex, ey = Core.Unit.getXY(prey[1])
+                local deg = Core.Util.angleBetween(cx, cy, ex, ey)
+                nx, ny = Core.Util.polarOffset(ex, ey, 90, deg + 180)
+            else
+                -- 无目标时绕施法点螺旋
+                local radius = 300 * (1 - stepIdx / 13) + 40
+                local deg = stepIdx * 137.508
+                nx, ny = Core.Util.polarOffset(tx, ty, radius, deg)
+            end
+
+            -- 拖影：路径中点与落点各一道沿移动方向的刃光 + 中心旋风小段
+            local moveDeg = Core.Util.angleBetween(prevX, prevY, nx, ny)
+            local midX, midY = (prevX + nx) / 2, (prevY + ny) / 2
+            Core.Effect.timed(VFX.shockwave, midX, midY, 0.3, { scale = 0.7, yawDeg = moveDeg })
+            Core.Effect.timed(VFX.whirlwind, midX, midY, 0.18, 0.7)
+            Core.Effect.timed(VFX.shockwave, nx, ny, 0.3, { scale = 0.8, yawDeg = moveDeg })
+            Core.Effect.timed(VFX.thunderClap, nx, ny, 0.4, 0.85)
+
+            -- 路径伤害：中点小范围半伤 + 落点全伤（穿行过程持续有伤害）
+            damageEnemiesInRange(caster, owner, midX, midY, 220, tickDmg * 0.5, nil, critMult, "fire")
+            local stepTargets = damageEnemiesInRange(caster, owner, nx, ny, 280, tickDmg, function(target)
                 applySlow(target, 0.20, 1.0)
             end, critMult, "fire")
-            if stepIdx >= 8 then
+            if #stepTargets > 0 then
+                Core.Effect.floatText(string.format("乱舞 %d", math.floor(tickDmg)), nx, ny, {
+                    r = 255, g = 160, b = 80, size = 0.017,
+                })
+            end
+
+            prevX, prevY = nx, ny
+            Core.Unit.setXY(caster, nx, ny)
+            if stepIdx >= 12 then
                 return false
             end
         end)
     end)
 
     -- 终焉剑气爆发
-    Core.Timer.after(3.5, function()
+    Core.Timer.after(2.9, function()
         if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
             return
         end
@@ -1025,7 +1073,7 @@ function Skills.init()
     end)
     -- 疾风·千刃技能组（A009~A012）
     Core.Event.onSpellEffect("A009", function(caster, _, tx, ty)
-        castTripleSlash(caster, tx, ty)
+        castLeapSlash(caster, tx, ty)
     end)
     Core.Event.onSpellEffect("A010", function(caster)
         castGaleStance(caster)

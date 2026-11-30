@@ -434,7 +434,7 @@ SKILL_RECORDS = [
     {
         "customId": "A009",
         "baseId": "ANcl",
-        "Name": "影刃三连斩",
+        "Name": "影刃跳劈",
         "Animnames": "spell",
         "hero": 0,
         "item": 0,
@@ -453,7 +453,7 @@ SKILL_RECORDS = [
         "Order": "fanofknives",
         "Cool1": 8,
         "Cost1": 40,
-        "Area1": 240,
+        "Area1": 280,
         "Rng1": 700,
         "DataA1": 0.15,
         "DataB1": 2,
@@ -461,11 +461,11 @@ SKILL_RECORDS = [
         "DataD1": 0.2,
         "DataE1": 0,
         "DataF1": "fanofknives",
-        "Tip1": "影刃三连斩 [|cffffcc00Q|r]",
+        "Tip1": "影刃跳劈 [|cffffcc00Q|r]",
         "Ubertip1": (
-            "化作残影向目标区域连续闪身三段斩击，斩途敌人受创，终段引爆剑气冲击。"
-            "|n|cff66ccff每段斩击：|r55 + 英雄等级×10 + 敏捷×0.9"
-            "|n|cff66ccff终段剑气：|r90 + 英雄等级×18 + 敏捷×1.8"
+            "跃向目标区域劈落，落地连续三段斩击并引爆光刃剑气（跳跃可跨越地形）。"
+            "|n|cff66ccff每段斩击：|r55 + 英雄等级×10 + 敏捷×0.9（共 3 段）"
+            "|n|cff66ccff落地剑气：|r90 + 英雄等级×18 + 敏捷×1.8"
             "|n|n|cffffcc00冷却：8秒  耗蓝：40|r"
         ),
     },

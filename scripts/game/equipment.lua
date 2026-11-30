@@ -1129,6 +1129,48 @@ function Equipment.init()
     -- 向统一伤害框架注入属性查询通道（暴击/吸血/攻击力估算共用一套计算）
     Damage.bind(buildStats, Equipment.getHeroPid, computeAttackPower)
 
+    -- 冷却缩减兜底：japi 写技能实例冷却在部分环境不生效/提示不刷新，
+    -- 施法成功后按缩减比例提前「移除+重挂」技能清除冷却（数值确定生效）
+    -- 例：8s 技能 + 25% CDR → 6s 时重挂，实际冷却 6s；重复施法取消旧计划、按最后一次施法计时
+    ---@type table<unit, table<string, CoreTimerHandle>>
+    local cdRefreshPlans = {}
+    Core.Event.onSpellEffect(nil, function(caster, abilId)
+        local pid = _pidByHero[caster]
+        if pid == nil then
+            return
+        end
+        local idStr = Core.Util.id2s(abilId)
+        local baseCd = Config.skillCooldowns ~= nil and Config.skillCooldowns[idStr] or nil
+        if baseCd == nil then
+            return
+        end
+        local s = buildStats(pid)
+        local cdr = math.min(s.cdr or 0, EquipConfig.maxCooldownReduction)
+        if cdr <= 0 then
+            return
+        end
+        local plans = cdRefreshPlans[caster]
+        if plans == nil then
+            plans = {}
+            cdRefreshPlans[caster] = plans
+        end
+        local prev = plans[idStr]
+        if prev ~= nil and prev.cancel ~= nil then
+            prev.cancel()
+        end
+        plans[idStr] = Core.Timer.after(baseCd * (1 - cdr / 100), function()
+            plans[idStr] = nil
+            if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+                return
+            end
+            Core.jass.UnitRemoveAbility(caster, abilId)
+            Core.jass.UnitAddAbility(caster, abilId)
+        end)
+    end)
+    Core.Event.onUnitDeath(function(dyingUnit)
+        cdRefreshPlans[dyingUnit] = nil
+    end)
+
     Core.Event.onUnitAttacked(onUnitAttacked)
     Core.Event.onHeroLevelUp(function(hero)
         local pid = _pidByHero[hero]

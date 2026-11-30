@@ -132,6 +132,15 @@ end
 
 -- AI 英雄学习顺序（标准英雄原版技能，rawcode 与 1.27a 一致；
 -- SelectHeroSkill 对无效/无点数的技能静默失败，按序全量尝试即可）
+-- AI 英雄施法配置（order 为 1.27a 原版指令串；施法节流由 castAccum 控制）
+local AI_HERO_CAST = {
+    Hmkg = { point = "thunderclap", unit = "stormbolt" }, -- 雷霆一击 / 风暴之锤
+    Hpal = { instant = "divineshield", ally = "heal" },   -- 神圣护盾 / 圣光治疗友军
+    Hamg = { point = "blizzard" },                        -- 暴雪
+    Hblm = { point = "flamestrike" },                     -- 烈焰风暴
+}
+local HERO_CAST_INTERVAL = 8 -- 英雄施法尝试间隔（秒；引擎自行处理技能冷却）
+
 local AI_HERO_SKILL_ORDER = {
     Hmkg = { "AHtb", "AHtc", "AHbh", "AHav" }, -- 风暴之锤/雷霆一击/重击/化身
     Hpal = { "AHhb", "AHds", "AHad", "AHre" }, -- 圣光/神圣护盾/专注光环/复活
@@ -250,6 +259,8 @@ function AITeam.registerFighter(p, unit, isHero, stats, isSiege)
         siege = isSiege == true,
         retreat = false,
         role = "push",
+        lane = (#_records % 3), -- 分路：0左 1中 2右（推进时先沿路行军再合围主城）
+        castAccum = 0,
         pushOffsetX = ((#_records % 5) - 2) * 70,
         pushOffsetY = ((#_records % 3) - 1) * 50,
     }
@@ -323,6 +334,73 @@ local function findNearestEnemyStructure(p, ux, uy, radius)
     return best
 end
 
+---寻找受伤最重的友军（圣光治疗目标）
+---@param p player
+---@param radius number
+---@return unit|nil
+local function findWoundedAlly(p, radius)
+    local base = Defense.state.baseUnit
+    local bx, by = Config.base.x, Config.base.y
+    local best, bestRatio = nil, 0.70
+    for i = 1, #_records do
+        local rec = _records[i]
+        if rec.player == p and rec.unit ~= nil and Core.Unit.isAlive(rec.unit) then
+            local m = Core.Unit.getMaxHp(rec.unit)
+            if m > 0 then
+                local ratio = Core.Unit.getHp(rec.unit) / m
+                if ratio < bestRatio then
+                    bestRatio = ratio
+                    best = rec.unit
+                end
+            end
+        end
+    end
+    return best
+end
+
+---AI 英雄尝试施法（每 HERO_CAST_INTERVAL 秒尝试一次，冷却/蓝量由引擎裁决）
+---@param rec table
+local function tryHeroCast(rec)
+    local cfg = AI_HERO_CAST[rec.typeId]
+    if cfg == nil then
+        return
+    end
+    local hero = rec.unit
+    local hx, hy = Core.Unit.getXY(hero)
+    -- 蓝量门槛：低于 60 点不浪费指令
+    if (Core.Unit.getState(hero, Core.jass.UNIT_STATE_MANA) or 0) < 60 then
+        return
+    end
+
+    local target = findNearestEnemy(rec.player, hx, hy, hx, hy, 650)
+    if rec.typeId == "Hpal" then
+        -- 圣骑士：残血先开盾，其次治疗重伤友军
+        local maxHp = Core.Unit.getMaxHp(hero)
+        if maxHp > 0 and Core.Unit.getHp(hero) / maxHp < 0.6 and cfg.instant ~= nil then
+            pcall(Core.jass.IssuePointOrder, hero, cfg.instant, hx, hy)
+            return
+        end
+        local ally = findWoundedAlly(rec.player, 2000)
+        if ally ~= nil and cfg.ally ~= nil then
+            pcall(Core.jass.IssueTargetOrder, hero, cfg.ally, ally)
+            return
+        end
+    elseif target ~= nil then
+        local tx, ty = Core.Unit.getXY(target)
+        if cfg.unit ~= nil then
+            pcall(Core.jass.IssueTargetOrder, hero, cfg.unit, target)
+            return
+        end
+        if cfg.point ~= nil then
+            pcall(Core.jass.IssuePointOrder, hero, cfg.point, tx, ty)
+            return
+        end
+    elseif cfg.point ~= nil then
+        pcall(Core.jass.IssuePointOrder, hero, cfg.point, hx + 100, hy + 100)
+        return
+    end
+end
+
 ---单个 AI 单位的每秒决策
 ---@param rec table
 local function updateRecord(rec)
@@ -354,6 +432,13 @@ local function updateRecord(rec)
             rec.retreat = true
             Core.Unit.issueMove(unit, Config.fountain.x, Config.fountain.y)
             return
+        end
+
+        -- 施法尝试（battleStarted 后才动手）
+        rec.castAccum = (rec.castAccum or 0) + 1
+        if rec.castAccum >= HERO_CAST_INTERVAL and Defense.state.currentWave > 0 then
+            rec.castAccum = 0
+            tryHeroCast(rec)
         end
     end
 
@@ -390,7 +475,19 @@ local function updateRecord(rec)
     local target = findNearestEnemy(rec.player, ux, uy, ux, uy, ENGAGE_RANGE)
     if target ~= nil then
         Core.Unit.issueAttackTarget(unit, target)
-    elseif _tickCount % PUSH_INTERVAL == 0 then
+        return
+    end
+
+    -- 分路推进：先沿本路行军到刷怪点一带（沿途遇敌交战），再合围敌方主城
+    local laneWp = Config.spawnPoints[(rec.lane or 0) + 1]
+    if laneWp ~= nil and Core.Util.distance(ux, uy, laneWp.x, laneWp.y) > 550 then
+        if _tickCount % PUSH_INTERVAL == 0 then
+            Core.Unit.issueAttackMove(unit, laneWp.x, laneWp.y)
+        end
+        return
+    end
+
+    if _tickCount % PUSH_INTERVAL == 0 then
         Core.Unit.issueAttackMove(
             unit,
             Config.enemyBase.x + rec.pushOffsetX,

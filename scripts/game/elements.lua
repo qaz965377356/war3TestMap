@@ -62,6 +62,9 @@ local _buffs = {}
 local _icd = {}
 ---@type table<unit, boolean> 处于冻结状态的单位（死亡清理用）
 local _frozen = {}
+---@type table<unit, boolean> 附着光环计时器运行标记
+local _auraRunning = {}
+local AURA_REFRESH = 1.4 -- 附着特效刷新间隔（秒）
 local _fxTokenSeq = 0
 local _inited = false
 
@@ -120,6 +123,24 @@ end
 ---"rrggbb" 颜色码转 r/g/b 数值
 ---@param hex string
 ---@return integer r, integer g, integer b
+local function startAuraTimer(target)
+    if _auraRunning[target] then
+        return
+    end
+    _auraRunning[target] = true
+    Core.Timer.every(AURA_REFRESH, function()
+        local buff = _buffs[target]
+        if buff == nil or not Core.Unit.isAlive(target) or os.clock() >= buff.expire + 0.3 then
+            _auraRunning[target] = nil
+            return false
+        end
+        local def = ELEMENTS[buff.element]
+        if def ~= nil and def.fx ~= nil then
+            Core.Effect.onUnit(def.fx, target, "chest", AURA_REFRESH + 0.2)
+        end
+    end)
+end
+
 local function hexToRgb(hex)
     return tonumber(string.sub(hex, 1, 2), 16) or 255,
         tonumber(string.sub(hex, 3, 4), 16) or 200,
@@ -183,6 +204,7 @@ function Elements.afterDamage(target, element)
     if fx ~= nil then
         Core.Effect.onUnit(fx, target, "chest", 1.6)
     end
+    startAuraTimer(target)
 end
 
 ---读取单位当前附着元素（调试/展示用）
@@ -206,6 +228,7 @@ function Elements.init()
     Core.Event.onUnitDeath(function(dyingUnit)
         _buffs[dyingUnit] = nil
         _icd[dyingUnit] = nil
+        _auraRunning[dyingUnit] = nil
         if _frozen[dyingUnit] then
             _frozen[dyingUnit] = nil
             Core.jass.PauseUnit(dyingUnit, false)
