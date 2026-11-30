@@ -20,26 +20,17 @@ local _frames = {}
 local _modal = nil
 local _goldText = nil
 local _isOpen = false
+local _eqShopOpen = false
+---@type any|nil 装备网格商城面板句柄
+local _eqShopModal = nil
 local _inited = false
 
----获取商店商品列表（原生物品 + 装备）
+---获取商店商品列表（仅原生物品药水；装备在独立的「装备商城」网格面板购买）
 ---@return table[]
 local function getItems()
     local list = {}
     for i = 1, #Config.shop.items do
         list[#list + 1] = Config.shop.items[i]
-    end
-    local eqItems = Equipment.getShopItems()
-    for i = 1, #eqItems do
-        local cfg = eqItems[i]
-        list[#list + 1] = {
-            id = "eq:" .. cfg.equipId,
-            equipId = cfg.equipId,
-            name = cfg.name,
-            price = cfg.price,
-            desc = cfg.desc,
-            icon = cfg.icon,
-        }
     end
     return list
 end
@@ -104,7 +95,7 @@ local function buildModal()
         return
     end
 
-    local items = getItems()
+    local items = getItems() -- 药水
     local modalH = UIStyle.HEADER_H + #items * UIStyle.ROW_STEP + UIStyle.FOOTER_H
 
     _modal = track(Core.UI.createBackdrop(
@@ -120,7 +111,7 @@ local function buildModal()
     local title = track(Core.UI.createText(
         "def_shop_title",
         _modal,
-        Core.Util.colorText(UIStyle.COLOR_TITLE, "装备商店"),
+        Core.Util.colorText(UIStyle.COLOR_TITLE, "补给商店（药水）"),
         UIStyle.FONT_TITLE,
         Core.UI.Align.CENTER,
         0.380,
@@ -310,12 +301,144 @@ local function sendShopList(p)
         return
     end
     local items = getItems()
-    Core.Player.msg(p, Core.Util.colorText("ffcc00", "=== 装备商店（药品直接入包，装备进入背包待穿戴）==="), 12)
+    Core.Player.msg(p, Core.Util.colorText("ffcc00", "=== 补给商店（药水）==="), 12)
     for i = 1, #items do
         local item = items[i]
         Core.Player.msg(p, string.format("%d. %s（%d 金币）- %s", i, item.name, item.price, item.desc), 12)
     end
-    Core.Player.msg(p, Core.Util.colorText("cccccc", "输入 -buy 编号 购买，或点击左侧「装备商店」面板；-eq 打开装备面板穿戴。"), 12)
+    Core.Player.msg(p, Core.Util.colorText("cccccc", "输入 -buy 编号 购买，或点左侧「补给商店」；装备请在左侧「装备商城」购买（-eq 穿戴）。"), 12)
+end
+
+---构建装备网格商城（独立面板：4 列卡片，点卡片购买，不与药水商店混排）
+local function buildEquipShopModal()
+    if not Core.UI.isAvailable() then
+        Core.Log.warn("[Shop] 当前环境不支持 DzFrame，装备商城不可用（可用 -eq 系指令）")
+        return
+    end
+    local gameUI = Core.UI.getGameUI()
+    if gameUI == nil or gameUI == 0 then
+        Core.Log.warn("[Shop] DzGetGameUI 返回空，跳过装备商城")
+        return
+    end
+
+    local items = Equipment.getShopItems()
+    local cols = 4
+    local rows = math.ceil(#items / cols)
+    local cardW, cardH = 0.098, 0.104
+    local gapX, gapY = 0.008, 0.010
+    local gridW = cols * cardW + (cols - 1) * gapX
+    local modalW = gridW + 0.032
+    local modalH = UIStyle.HEADER_H + rows * (cardH + gapY) + UIStyle.FOOTER_H - 0.014
+
+    _eqShopModal = track(Core.UI.createBackdrop(
+        "def_eqshop_modal", gameUI, UIStyle.PANEL_TEX, modalW, modalH))
+    Core.UI.setAbsPos(_eqShopModal, Core.UI.Anchor.CENTER, 0.40, UIStyle.PANEL_CENTER_Y)
+    Core.UI.setAlpha(_eqShopModal, UIStyle.PANEL_ALPHA)
+
+    local title = track(Core.UI.createText(
+        "def_eqshop_title", _eqShopModal,
+        Core.Util.colorText(UIStyle.COLOR_TITLE, "装备商城"),
+        UIStyle.FONT_TITLE, Core.UI.Align.CENTER, modalW - 0.02, 0.020))
+    Core.UI.setRelPos(title, Core.UI.Anchor.TOP, _eqShopModal, Core.UI.Anchor.TOP, 0, -0.007)
+
+    local divider = track(Core.UI.createBackdrop(
+        "def_eqshop_divider", _eqShopModal, UIStyle.DIVIDER_TEX, modalW - 0.028, 0.002))
+    Core.UI.setRelPos(divider, Core.UI.Anchor.TOP, _eqShopModal, Core.UI.Anchor.TOP, 0, -0.031)
+    Core.UI.setAlpha(divider, UIStyle.DIVIDER_ALPHA)
+
+    local hint = track(Core.UI.createText(
+        "def_eqshop_hint", _eqShopModal,
+        Core.Util.colorText(UIStyle.COLOR_DESC, "点击卡片购买（入背包后经 -eq 穿戴）"),
+        UIStyle.FONT_DESC, Core.UI.Align.CENTER, modalW - 0.02, 0.014))
+    Core.UI.setRelPos(hint, Core.UI.Anchor.TOP, _eqShopModal, Core.UI.Anchor.TOP, 0, -0.038)
+
+    for i = 1, #items do
+        local item = items[i]
+        local col = (i - 1) % cols
+        local row = math.floor((i - 1) / cols)
+        local ox = 0.016 + col * (cardW + gapX)
+        local oy = -UIStyle.HEADER_H - row * (cardH + gapY)
+
+        local card = track(Core.UI.createBackdrop(
+            "def_eqshop_card_" .. i, _eqShopModal, UIStyle.ROW_TEX, cardW, cardH))
+        Core.UI.setRelPos(card, Core.UI.Anchor.TOP_LEFT, _eqShopModal, Core.UI.Anchor.TOP_LEFT, ox, oy)
+        Core.UI.setAlpha(card, UIStyle.ROW_ALPHA)
+
+        local icon = track(Core.UI.createBackdrop(
+            "def_eqshop_icon_" .. i, card, item.icon, 0.056, 0.056))
+        Core.UI.setRelPos(icon, Core.UI.Anchor.TOP, card, Core.UI.Anchor.TOP, 0, -0.006)
+
+        local name = track(Core.UI.createText(
+            "def_eqshop_name_" .. i, card,
+            Core.Util.colorText(UIStyle.COLOR_TEXT, item.name),
+            0.0080, Core.UI.Align.CENTER, cardW - 0.004, 0.013))
+        Core.UI.setRelPos(name, Core.UI.Anchor.BOTTOM, card, Core.UI.Anchor.BOTTOM, 0, 0.022)
+
+        local price = track(Core.UI.createText(
+            "def_eqshop_price_" .. i, card,
+            Core.Util.colorText(UIStyle.COLOR_GOLD, tostring(item.price) .. " G"),
+            0.0088, Core.UI.Align.CENTER, cardW - 0.004, 0.014))
+        Core.UI.setRelPos(price, Core.UI.Anchor.BOTTOM, card, Core.UI.Anchor.BOTTOM, 0, 0.006)
+
+        local btn = Core.japi.DzCreateFrameByTagName("BUTTON", "def_eqshop_btn_" .. i, card, "", 0)
+        if btn ~= nil and btn ~= 0 then
+            track(btn)
+            Core.japi.DzFrameSetSize(btn, cardW, cardH)
+            if type(Core.japi.DzFrameSetAllPoints) == "function" then
+                Core.japi.DzFrameSetAllPoints(btn, card)
+            end
+            Core.UI.onEvent(btn, Core.UI.Event.CLICK, function()
+                Core.Sync.send("buyItem", "eq:" .. item.equipId)
+            end)
+            Core.UI.onEvent(btn, Core.UI.Event.ENTER, function()
+                Core.UI.setAlpha(card, UIStyle.ROW_HOVER)
+            end)
+            Core.UI.onEvent(btn, Core.UI.Event.LEAVE, function()
+                Core.UI.setAlpha(card, UIStyle.ROW_ALPHA)
+            end)
+        end
+    end
+
+    local closeBg = track(Core.UI.createBackdrop(
+        "def_eqshop_close_bg", _eqShopModal, UIStyle.ROW_TEX,
+        UIStyle.CLOSE_W + 0.030, UIStyle.CLOSE_H))
+    Core.UI.setRelPos(closeBg, Core.UI.Anchor.BOTTOM, _eqShopModal, Core.UI.Anchor.BOTTOM, 0, 0.008)
+    Core.UI.setAlpha(closeBg, 235)
+
+    local closeTxt = track(Core.UI.createText(
+        "def_eqshop_close_txt", closeBg,
+        Core.Util.colorText(UIStyle.COLOR_TITLE, "关闭商城"),
+        UIStyle.FONT_SUB, Core.UI.Align.CENTER, UIStyle.CLOSE_W + 0.026, 0.024))
+    Core.UI.setRelPos(closeTxt, Core.UI.Anchor.CENTER, closeBg, Core.UI.Anchor.CENTER, 0, 0)
+
+    local closeBtn = Core.japi.DzCreateFrameByTagName("BUTTON", "def_eqshop_close_btn", closeBg, "", 0)
+    if closeBtn ~= nil and closeBtn ~= 0 then
+        track(closeBtn)
+        Core.japi.DzFrameSetSize(closeBtn, UIStyle.CLOSE_W + 0.030, UIStyle.CLOSE_H)
+        if type(Core.japi.DzFrameSetAllPoints) == "function" then
+            Core.japi.DzFrameSetAllPoints(closeBtn, closeBg)
+        end
+        Core.UI.onEvent(closeBtn, Core.UI.Event.CLICK, function()
+            _eqShopOpen = false
+            Core.UI.setVisible(_eqShopModal, false)
+        end)
+    end
+
+    Core.UI.setVisible(_eqShopModal, false)
+end
+
+---本机打开/关闭装备商城
+function Shop.toggleEquipShop()
+    if _eqShopModal == nil or _eqShopModal == 0 then
+        Core.Player.msg(Core.jass.GetLocalPlayer(),
+            Core.Util.colorText("ffcc00", "当前环境无法打开装备商城（可用 -eq 系指令）。"), 4)
+        return
+    end
+    _eqShopOpen = not _eqShopOpen
+    Core.UI.setVisible(_eqShopModal, _eqShopOpen)
+    if _eqShopOpen then
+        Shop.refreshGold()
+    end
 end
 
 ---初始化商店：建筑、同步处理器、聊天指令与本地面板
@@ -327,12 +450,16 @@ function Shop.init()
 
     createShopBuilding()
     buildModal()
+    buildEquipShopModal()
 
     Core.Sync.on("buyItem", function(p, payload)
         handleBuy(p, payload)
     end)
 
     Core.Event.onChat("-shop", true, sendShopList)
+    Core.Event.onChat("-eqshop", true, function(p)
+        Shop.toggleEquipShop()
+    end)
     Core.Event.onChat("-buy", false, function(p, msg)
         local num = tonumber(string.match(msg, "%-buy%s+(%d+)"))
         local items = getItems()

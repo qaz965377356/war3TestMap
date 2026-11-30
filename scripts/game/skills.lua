@@ -784,10 +784,11 @@ local function castLeapSlash(caster, tx, ty)
     Core.Effect.timed(VFX.holyBolt, tx, ty, 0.7, 1.1)
     radialDirectionalRing(tx, ty, 270, 10, VFX.holyBolt, { duration = 0.6, scale = 0.7 })
 
-    -- 起跳腾空：施法动作 + 飞行高度弧线（滞空 0.42s，肉眼可读）
+    -- 起跳腾空：施法动作 + 乌鸦形态(Amrf)使地面单位获得真实飞行高度，落地后移除恢复
     pcall(Core.jass.SetUnitAnimation, caster, "spell")
     local startX, startY = hx + math.cos(math.rad(deg)) * 30, hy + math.sin(math.rad(deg)) * 30
     Core.Unit.setXY(caster, startX, startY)
+    pcall(Core.jass.UnitAddAbility, caster, Core.Util.s2id("Amrf"))
     pcall(Core.jass.SetUnitFlyHeight, caster, 320, 0)
 
     -- 跳跃弧线 12 步（0.42s），沿途留下光刃拖影
@@ -800,7 +801,7 @@ local function castLeapSlash(caster, tx, ty)
             local nx, ny = Core.Util.polarOffset(hx, hy, dist * step / steps, deg)
             Core.Unit.setXY(caster, nx, ny)
             pcall(Core.jass.SetUnitFlyHeight, caster,
-                math.floor(250 * (1 - math.abs(step / steps * 2 - 1))), 0)
+                math.floor(320 * (1 - math.abs(step / steps * 2 - 1))), 0)
             if step % 2 == 0 then
                 Core.Effect.timed(VFX.shockwave, nx, ny, 0.3, { scale = 0.7, yawDeg = deg })
             end
@@ -812,7 +813,8 @@ local function castLeapSlash(caster, tx, ty)
         if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
             return
         end
-        pcall(Core.jass.SetUnitFlyHeight, caster, 0, 150)
+        pcall(Core.jass.SetUnitFlyHeight, caster, 0, 400)
+        pcall(Core.jass.UnitRemoveAbility, caster, Core.Util.s2id("Amrf")) -- 移除乌鸦形态恢复地面
         local lx, ly = Core.Unit.getXY(caster)
         Core.Effect.timed(VFX.thunderClap, lx, ly, 0.8, 1.2)
         for slash = 1, 3 do
@@ -903,10 +905,10 @@ local function castBladeStorm(caster)
     _stormTokenSeq = _stormTokenSeq + 1
     local token = _stormTokenSeq
     local orbs = {}
-    for i = 1, 4 do
-        local deg = (i - 1) * 90
-        local ox, oy = Core.Util.polarOffset(hx, hy, 165, deg)
-        orbs[i] = Core.Effect.create(VFX.frostOrb, ox, oy, { scale = 1.45, z = 60 })
+    for i = 1, 6 do
+        local deg = (i - 1) * 60
+        local ox, oy = Core.Util.polarOffset(hx, hy, 185, deg)
+        orbs[i] = Core.Effect.create(VFX.frostOrb, ox, oy, { scale = 1.5, z = 55 })
     end
     _stormState[caster] = { token = token, orbs = orbs }
 
@@ -925,23 +927,23 @@ local function castBladeStorm(caster)
 
         step = step + 1
         local cx, cy = Core.Unit.getXY(caster)
-        local baseAngle = step * 10
-        for i = 1, 4 do
+        local baseAngle = step * 14
+        for i = 1, #entry.orbs do
             local orb = entry.orbs[i]
             if orb ~= nil then
-                local deg = baseAngle + (i - 1) * 90
-                local ox, oy = Core.Util.polarOffset(cx, cy, 165, deg)
-                local oz = 45 + 20 * math.sin(math.rad(deg * 3))
+                local deg = baseAngle + (i - 1) * 60
+                local ox, oy = Core.Util.polarOffset(cx, cy, 185, deg)
+                local oz = 35 + 30 * math.abs(math.sin(math.rad(deg * 2)))
                 Core.Effect.move(orb, ox, oy, oz)
             end
         end
 
         if step % 10 == 0 then
-            -- 切割脉冲：250 伤害半径外圈射出方向性剑刃（与伤害范围一致）
+            -- 切割脉冲：250 伤害半径外圈寒冰爆裂（寒刃伤害的风格化表现）
             for i = 1, 10 do
                 local deg = (i - 1) * 36 + step * 9
                 local px, py = Core.Util.polarOffset(cx, cy, 250, deg)
-                Core.Effect.timed(VFX.shockwave, px, py, 0.45, { scale = 0.8, yawDeg = deg })
+                Core.Effect.timed(VFX.frostDamage, px, py, 0.45, 1.0)
             end
             damageEnemiesInRange(caster, owner, cx, cy, 250, pulseDmg, function(target)
                 applySlow(target, 0.20, 1.0)

@@ -52,7 +52,7 @@ local function buildHelpContent()
         "|n|n|cffff6633【元素反应】|r|n火/冰/水/雷/光五系元素（属性技能+附魔武器命中附着 6 秒，商店有售火/冰附魔，水/雷/光附魔靠掉落）：|n融化 火+冰 ×2｜蒸发 火+水 ×1.8｜超载 火+雷 ×1.7｜感电 雷+水 ×1.7｜超导 冰+雷 ×1.6｜燎原 光+火 ×1.6｜冻结 水+冰 ×1.5(短暂冻结)｜极光 光+冰 ×1.5｜圣泉 光+水 ×1.5｜天罚 光+雷 ×1.8｜灵息 无属性 ×1.15|n同一敌人 6 秒内只承受一次反应，同属性命中只刷新附着。",
         "|n|n|cff66ffcc【军团强化与亡灵进化】|r|n「强化部队」花钱提升 AI 部队与 AI 英雄；亡灵大军每 90 秒进化一档，越拖越难，尽早推进！",
         "|n|n|cff66ffcc【后勤与敌方要塞】|r|nAI 队友在基地后方持续造兵并在第 3/6/9 波遭遇敌方英雄；波次间隙可能触发黄金雨/突袭/祝福。",
-        "|n|n|cffcccccc【快捷指令】|r|n-hg 回城 | -up 强化 | -tower 建塔 | -repair 修基地 | -next 提前出怪|n-eq 装备面板 | -eqw N 穿戴背包N | -equ 部位 卸下 | -sell N 出售",
+        "|n|n|cffcccccc【快捷指令】|r|n-hg 回城 | -up 强化 | -tower 建塔 | -repair 修基地 | -next 提前出怪|n-eq 装备面板 | -eqw N 穿戴背包N | -equ 部位 卸下 | -sell N 出售 | -eqshop 装备商城",
     })
 end
 
@@ -184,15 +184,22 @@ local function refreshPanel()
         btnArmy.setEnabledStyle(not gameOver)
     end
 
-    -- 8. 装备商店
-    local btnShop = _buttons[8]
+    -- 8. 补给商店
+    local btnSupply = _buttons[8]
+    if btnSupply ~= nil then
+        btnSupply.setSubText(Core.Util.colorText("66ff66", "药水"))
+        btnSupply.setEnabledStyle(not gameOver)
+    end
+
+    -- 9. 装备商城
+    local btnShop = _buttons[9]
     if btnShop ~= nil then
-        btnShop.setSubText(Core.Util.colorText("66ff66", "药水 / 基础装备"))
+        btnShop.setSubText(Core.Util.colorText("ffaa44", "装备 / 附魔"))
         btnShop.setEnabledStyle(not gameOver)
     end
 
-    -- 9. 玩法说明
-    local btnHelp = _buttons[9]
+    -- 10. 玩法说明
+    local btnHelp = _buttons[10]
     if btnHelp ~= nil then
         btnHelp.setSubText(_isHelpOpen and "|cffffcc00点击关闭详情|r" or "|cffcccccc技能/装备/指令|r")
         btnHelp.setEnabledStyle(true)
@@ -332,8 +339,12 @@ local function initTooltipBuilders()
                 "展开或收起中央详细说明窗，|n查看过关目标、Q/W/E/R 技能、装备系统与指令。"
         end,
         shop = function()
-            return "|cffffcc00装备商店 [-shop]|r",
-                "打开商店面板，花费金币购买药水与基础装备。|n装备购买后进入背包，经装备面板穿戴生效。"
+            return "|cffffcc00补给商店 [-shop]|r",
+                "打开补给面板，花费金币购买治疗/魔法药水。"
+        end,
+        eqshop = function()
+            return "|cffffcc00装备商城 [-eqshop]|r",
+                "网格商城购买基础与附魔装备（含顺劈/分裂/元素附魔流派）。|n装备入背包后经装备面板穿戴生效。"
         end,
     }
 end
@@ -443,9 +454,15 @@ function UIPanel.init()
         },
         {
             id = "shop",
-            title = "装备商店",
-            icon = [[ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp]],
+            title = "补给商店",
+            icon = [[ReplaceableTextures\CommandButtons\BTNPotionGreenSmall.blp]],
             localAction = "shop",
+        },
+        {
+            id = "eqshop",
+            title = "装备商城",
+            icon = [[ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp]],
+            localAction = "eqshop",
         },
         {
             id = "help",
@@ -469,6 +486,8 @@ function UIPanel.init()
             onClick = function()
                 if item.localAction == "shop" then
                     Shop.toggleModal()
+                elseif item.localAction == "eqshop" then
+                    Shop.toggleEquipShop()
                 elseif item.localAction == "equip" then
                     EquipUI.toggleModal()
                 elseif item.localAction == "army" then
