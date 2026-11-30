@@ -17,6 +17,7 @@ UNIT_RECORDS = [
         "Name": "烈阳星术师",
         "Propernames": "凯尔萨斯·烈阳",
         "nameCount": 1,
+        "Levels": 30,
         "Primary": "INT",
         "STR": 22,
         "AGI": 18,
@@ -41,7 +42,88 @@ UNIT_RECORDS = [
         "Requires2": "_",
         "heroAbilList": "_",
         "abilList": "AInv,A001,A002,A003,A004",
-    }
+    },
+    {
+        "customId": "H001",
+        "baseId": "Hmkg",
+        "Name": "斗神·破军",
+        "Propernames": "破军·苍岚",
+        "nameCount": 1,
+        "Levels": 30,
+        "Primary": "STR",
+        "STR": 28,
+        "AGI": 20,
+        "INT": 14,
+        "STRplus": 3.2,
+        "AGIplus": 2.0,
+        "INTplus": 1.4,
+        "HP": 300,
+        "regenHP": 3.0,
+        "manaN": 100,
+        "mana0": 260,
+        "regenMana": 2.5,
+        "def": 5,
+        "spd": 300,
+        "dmgplus1": 20,
+        "dice1": 2,
+        "sides1": 6,
+        "cool1": 1.50,
+        "rangeN1": 128,
+        "Requires": "_",
+        "Requires1": "_",
+        "Requires2": "_",
+        "heroAbilList": "_",
+        "abilList": "AInv,A005,A006,A007,A008",
+    },
+    {
+        "customId": "H002",
+        "baseId": "Obla",
+        "Name": "疾风·千刃",
+        "Propernames": "千刃·疾风",
+        "nameCount": 1,
+        "Levels": 30,
+        "Primary": "AGI",
+        "STR": 15,
+        "AGI": 32,
+        "INT": 15,
+        "STRplus": 1.8,
+        "AGIplus": 4.2,
+        "INTplus": 1.5,
+        "HP": 250,
+        "regenHP": 2.0,
+        "manaN": 90,
+        "mana0": 240,
+        "regenMana": 1.8,
+        "def": 3,
+        "spd": 320,
+        "dmgplus1": 14,
+        "dice1": 2,
+        "sides1": 4,
+        "cool1": 0.85,
+        "rangeN1": 128,
+        "Requires": "_",
+        "Requires1": "_",
+        "Requires2": "_",
+        "heroAbilList": "_",
+        "abilList": "AInv,A009,A010,A011,A012",
+    },
+    # 标准英雄等级上限覆盖（自定义地图默认 10 级，统一放宽到 30 级）
+    {"customId": "Hmkg", "baseId": "Hmkg", "Levels": 30},
+    {"customId": "Hpal", "baseId": "Hpal", "Levels": 30},
+    {"customId": "Hamg", "baseId": "Hamg", "Levels": 30},
+    # 魔法宝库商店变体：nmgv 底 + 原生商店能力（Aneu 中立交互 / Asid 出售物品），
+    # 与原版市场 nmrk 同能力集，保证货架系统原生可用
+    {
+        "customId": "n001",
+        "baseId": "nmgv",
+        "Name": "魔法宝库",
+        "Propernames": "魔法宝库",
+        "nameCount": 1,
+        "abilList": "Aneu,Asid",
+        "Requires": "_",
+        "Requires1": "_",
+        "Requires2": "_",
+    },
 ]
 
 
@@ -196,7 +278,382 @@ SKILL_RECORDS = [
             "【终极技能】开启苍穹星阵，2.6 秒内密集降下星陨、天雷与火柱轰击目标区域，并在终末触发超新星大爆裂！"
             "|n|cff66ccff持续轰击：|r每跳 58 + 英雄等级×14 + 智力×1.8（共 6 跳）"
             "|n|cff66ccff终焉爆裂：|r160 + 英雄等级×35 + 智力×4.5"
-            "|n|cffffcc00冷却：22秒  耗蓝：100|r"
+            "|n|n|cffffcc00冷却：22秒  耗蓝：100|r"
+        ),
+    },
+    {
+        "customId": "A005",
+        "baseId": "ANcl",
+        "Name": "斗神旋风斩",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 0,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNCleavingAttack.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "Q",
+        "Order": "thunderclap",
+        "Cool1": 8,
+        "Cost1": 40,
+        "Area1": 300,
+        "Rng1": 0,
+        "DataA1": 0.15,
+        "DataB1": 0,
+        "DataC1": 1,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "thunderclap",
+        "Tip1": "斗神旋风斩 [|cffffcc00Q|r]",
+        "Ubertip1": (
+            "斗神旋转巨刃掀起三波剑气风暴，切割周围敌人并减速。"
+            "|n|cff66ccff每波伤害：|r70 + 英雄等级×15 + 力量×1.5（共 3 波）"
+            "|n|n|cffffcc00冷却：8秒  耗蓝：40|r"
+        ),
+    },
+    {
+        "customId": "A006",
+        "baseId": "ANcl",
+        "Name": "斗神冲锋",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 1,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNStaffOfTeleportation.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "W",
+        "Order": "shockwave",
+        "Cool1": 10,
+        "Cost1": 45,
+        "Area1": 200,
+        "Rng1": 650,
+        "DataA1": 0.15,
+        "DataB1": 2,
+        "DataC1": 3,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "shockwave",
+        "Tip1": "斗神冲锋 [|cffffcc00W|r]",
+        "Ubertip1": (
+            "向目标点发起势不可挡的冲锋，沿途切割敌人，抵达时引爆剑气冲击并减速。"
+            "|n|cff66ccff沿途伤害：|r每步 45 + 英雄等级×9 + 力量×0.8"
+            "|n|cff66ccff冲撞爆发：|r90 + 英雄等级×18 + 力量×1.8"
+            "|n|n|cffffcc00冷却：10秒  耗蓝：45|r"
+        ),
+    },
+    {
+        "customId": "A007",
+        "baseId": "ANcl",
+        "Name": "斗神战吼",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 2,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNOrcBattleStandard.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "E",
+        "Order": "healingwave",
+        "Cool1": 12,
+        "Cost1": 40,
+        "Area1": 0,
+        "Rng1": 0,
+        "DataA1": 0.15,
+        "DataB1": 0,
+        "DataC1": 1,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "healingwave",
+        "Tip1": "斗神战吼 [|cffffcc00E|r]",
+        "Ubertip1": (
+            "发出震慑战吼，立即回复生命并获得 +8 护甲与 +20% 移速（持续 6 秒）。"
+            "|n|cff66ff66立即治疗：|r120 + 英雄等级×22 + 力量×3"
+            "|n|n|cffffcc00冷却：12秒  耗蓝：40|r"
+        ),
+    },
+    {
+        "customId": "A008",
+        "baseId": "ANcl",
+        "Name": "斗神裂地猛击",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 3,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNEarthquake.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "R",
+        "Order": "rainoffire",
+        "Cool1": 24,
+        "Cost1": 90,
+        "Area1": 380,
+        "Rng1": 700,
+        "DataA1": 0.15,
+        "DataB1": 2,
+        "DataC1": 3,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "rainoffire",
+        "Tip1": "斗神裂地猛击 [|cffffcc00R|r]",
+        "Ubertip1": (
+            "【终极技能】三连裂地猛击撕碎大地，冲击波逐波扩大并大幅减速敌人。"
+            "|n|cff66ccff三连伤害：|r90/125/165 + 英雄等级×18/25/32 + 力量×1.5/2.0/2.5"
+            "|n|cffff66cc每波附带 40% 减速 2 秒|r"
+            "|n|n|cffffcc00冷却：24秒  耗蓝：90|r"
+        ),
+    },
+    {
+        "customId": "A009",
+        "baseId": "ANcl",
+        "Name": "影刃三连斩",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 0,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNHeroBlademaster.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "Q",
+        "Order": "fanofknives",
+        "Cool1": 8,
+        "Cost1": 40,
+        "Area1": 240,
+        "Rng1": 700,
+        "DataA1": 0.15,
+        "DataB1": 2,
+        "DataC1": 3,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "fanofknives",
+        "Tip1": "影刃三连斩 [|cffffcc00Q|r]",
+        "Ubertip1": (
+            "化作残影向目标区域连续闪身三段斩击，斩途敌人受创，终段引爆剑气冲击。"
+            "|n|cff66ccff每段斩击：|r55 + 英雄等级×10 + 敏捷×0.9"
+            "|n|cff66ccff终段剑气：|r90 + 英雄等级×18 + 敏捷×1.8"
+            "|n|n|cffffcc00冷却：8秒  耗蓝：40|r"
+        ),
+    },
+    {
+        "customId": "A010",
+        "baseId": "ANcl",
+        "Name": "疾风之势",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 1,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNTornado.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "W",
+        "Order": "bloodlust",
+        "Cool1": 16,
+        "Cost1": 35,
+        "Area1": 0,
+        "Rng1": 0,
+        "DataA1": 0.15,
+        "DataB1": 0,
+        "DataC1": 1,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "bloodlust",
+        "Tip1": "疾风之势 [|cffffcc00W|r]",
+        "Ubertip1": (
+            "风之意志灌注全身，进入极速状态：敏捷 +40（约 +80% 攻击速度）与 25% 移速，持续 8 秒。"
+            "|n|cff66ccff核心增伤：|r攻速加成让被动攻击/吸血/暴击收益成倍放大。"
+            "|n|n|cffffcc00冷却：16秒  耗蓝：35|r"
+        ),
+    },
+    {
+        "customId": "A011",
+        "baseId": "ANcl",
+        "Name": "剑刃风暴",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 2,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNFanOfKnives.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "E",
+        "Order": "blink",
+        "Cool1": 14,
+        "Cost1": 50,
+        "Area1": 240,
+        "Rng1": 0,
+        "DataA1": 0.15,
+        "DataB1": 0,
+        "DataC1": 1,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "blink",
+        "Tip1": "剑刃风暴 [|cffffcc00E|r]",
+        "Ubertip1": (
+            "四柄寒刃环绕自身高速飞旋 5 秒，持续切割周围敌人并减速。"
+            "|n|cff66ccff每跳伤害：|r30 + 英雄等级×6 + 敏捷×0.6（共 10 跳）"
+            "|n|cff66ccff附带 20% 减速 1 秒|r"
+            "|n|n|cffffcc00冷却：14秒  耗蓝：50|r"
+        ),
+    },
+    {
+        "customId": "A012",
+        "baseId": "ANcl",
+        "Name": "无双乱舞",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 3,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNBladeMaster.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "R",
+        "Order": "carrionswarm",
+        "Cool1": 24,
+        "Cost1": 90,
+        "Area1": 400,
+        "Rng1": 750,
+        "DataA1": 0.15,
+        "DataB1": 2,
+        "DataC1": 3,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "carrionswarm",
+        "Tip1": "无双乱舞 [|cffffcc00R|r]",
+        "Ubertip1": (
+            "【终极技能】化身疾风风暴，沿黄金螺旋轨迹高速穿行 3.2 秒连续斩击四周敌人，终段引爆超范围剑气！"
+            "|n|cff66ccff穿行斩击：|r每跳 60 + 英雄等级×12 + 敏捷×1.1（共 8 跳）"
+            "|n|cff66ccff终焉爆裂：|r140 + 英雄等级×28 + 敏捷×2.4"
+            "|n|n|cffffcc00冷却：24秒  耗蓝：90|r"
+        ),
+    },
+]
+
+
+# 挑战令物品（魔法宝库 NPC 用原生商店售卖；购买即触发对应挑战，金币由商店按 goldcost 自动扣除）
+# goldcost 与 scripts/game/challenge.lua 中 CHALLENGES[kind].cost 保持一致
+ITEM_RECORDS = [
+    {
+        "customId": "I000",
+        "baseId": "pres",
+        "Name": "黄金挑战令",
+        "class": "Permanent",
+        "Art": r"ReplaceableTextures\CommandButtons\BTNChestOfGold.blp",
+        "goldcost": 300,
+        "lumbercost": 0,
+        "sellable": 1,
+        "pawnable": 0,
+        "Tip": "黄金挑战令 [|cffffcc00G|r]",
+        "Hotkey": "G",
+        "Ubertip": (
+            "第 2 波解锁。向魔法宝库购买后立即在西方训练场召唤黄金首领，"
+            "击杀可获得 700 + 波数×80 的大额金币。|n|cff999999训练场同时只能存在一名首领。|r"
+        ),
+    },
+    {
+        "customId": "I001",
+        "baseId": "pres",
+        "Name": "经验挑战令",
+        "class": "Permanent",
+        "Art": r"ReplaceableTextures\CommandButtons\BTNTomeBrown.blp",
+        "goldcost": 400,
+        "lumbercost": 0,
+        "sellable": 1,
+        "pawnable": 0,
+        "Tip": "经验挑战令 [|cffffcc00X|r]",
+        "Hotkey": "X",
+        "Ubertip": (
+            "第 2 波解锁。向魔法宝库购买后立即召唤高等级经验首领，"
+            "击杀可获得海量经验（首领等级随波数提升）。|n|cff999999训练场同时只能存在一名首领。|r"
+        ),
+    },
+    {
+        "customId": "I002",
+        "baseId": "pres",
+        "Name": "装备挑战令",
+        "class": "Permanent",
+        "Art": r"ReplaceableTextures\CommandButtons\BTNThoriumArmor.blp",
+        "goldcost": 800,
+        "lumbercost": 0,
+        "sellable": 1,
+        "pawnable": 0,
+        "Tip": "装备挑战令 [|cffffcc00C|r]",
+        "Hotkey": "C",
+        "Ubertip": (
+            "第 4 波解锁。向魔法宝库购买后立即召唤装备首领，"
+            "击杀必掉两件高品质装备。|n|cff999999训练场同时只能存在一名首领。|r"
+        ),
+    },
+    {
+        "customId": "I003",
+        "baseId": "pres",
+        "Name": "天赋挑战令",
+        "class": "Permanent",
+        "Art": r"ReplaceableTextures\CommandButtons\BTNTomeOfRetraining.blp",
+        "goldcost": 1500,
+        "lumbercost": 0,
+        "sellable": 1,
+        "pawnable": 0,
+        "Tip": "天赋挑战令 [|cffffcc00V|r]",
+        "Hotkey": "V",
+        "Ubertip": (
+            "第 6 波解锁。向魔法宝库购买后立即召唤天赋首领，"
+            "击杀后全员获得金卡天赋三选一。|n|cff999999训练场同时只能存在一名首领。|r"
         ),
     },
 ]
@@ -213,6 +670,16 @@ def build_header_map(ws):
         if m:
             col_map[m.group(1)] = col_idx
     return col_map
+
+
+def ensure_column(ws, field_key, display_name):
+    """确保工作表存在指定字段列（不存在时在首个空列写入表头，供新增字段如 Levels 使用）。"""
+    col_map = build_header_map(ws)
+    if field_key in col_map:
+        return col_map[field_key]
+    new_col = ws.max_column + 1
+    ws.cell(row=1, column=new_col).value = f"{display_name}\n[{field_key}]"
+    return new_col
 
 
 def upsert_rows(ws, records):
@@ -252,8 +719,11 @@ def main():
         return 1
 
     wb = openpyxl.load_workbook(XLSX_PATH)
-    upsert_rows(wb["单位"], UNIT_RECORDS)
+    unit_ws = wb["单位"]
+    ensure_column(unit_ws, "Levels", "等级上限 - 英雄")
+    upsert_rows(unit_ws, UNIT_RECORDS)
     upsert_rows(wb["技能"], SKILL_RECORDS)
+    upsert_rows(wb["物品"], ITEM_RECORDS)
     wb.save(XLSX_PATH)
     print(f"已保存物编表格: {XLSX_PATH}")
     return 0

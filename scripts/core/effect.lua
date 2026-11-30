@@ -8,9 +8,14 @@ local Timer = require "core.timer"
 ---@class CoreEffect
 local Effect = {}
 
+---方向特效模型基准朝向修正（度）。
+---YD 系 EXEffectMatRotateZ 为增量弧度旋转；不同特效模型在未旋转时的默认朝向可能相差
+---90/180 度，若某类方向特效整体偏转，调整此常量即可全局对齐。
+Effect.YAW_OFFSET_DEG = 0
+
 ---应用 yd_jass_api 特效变换参数（不支持时安全跳过）
 ---@param e effect 特效句柄
----@param opts { scale:number|nil, z:number|nil, speed:number|nil, yaw:number|nil }|nil
+---@param opts { scale:number|nil, z:number|nil, speed:number|nil, yawDeg:number|nil }|nil
 local function applyEffectOpts(e, opts)
     if e == nil or opts == nil or japi == nil then
         return
@@ -24,8 +29,8 @@ local function applyEffectOpts(e, opts)
     if opts.speed ~= nil and type(japi.EXSetEffectSpeed) == "function" then
         pcall(japi.EXSetEffectSpeed, e, opts.speed)
     end
-    if opts.yaw ~= nil and type(japi.EXEffectMatRotateZ) == "function" then
-        pcall(japi.EXEffectMatRotateZ, e, opts.yaw)
+    if opts.yawDeg ~= nil and type(japi.EXEffectMatRotateZ) == "function" then
+        pcall(japi.EXEffectMatRotateZ, e, math.rad(opts.yawDeg + Effect.YAW_OFFSET_DEG))
     end
 end
 
@@ -84,9 +89,17 @@ end
 ---@param x number X坐标
 ---@param y number Y坐标
 ---@param duration number 持续秒数
----@param scale number|nil 模型缩放倍数（依赖 yd_jass_api EXSetEffectSize，可选）
-function Effect.timed(modelPath, x, y, duration, scale)
-    local e = Effect.create(modelPath, x, y, scale ~= nil and { scale = scale } or nil)
+---@param optsScale number|table|nil 缩放倍数（number，兼容旧调用）或变换表
+---   { scale:number|nil, z:number|nil, speed:number|nil, yawDeg:number|nil }
+---   yawDeg 为世界朝向角（度，0=东、逆时针增大，与 polarOffset/angleBetween 一致）
+function Effect.timed(modelPath, x, y, duration, optsScale)
+    local opts
+    if type(optsScale) == "table" then
+        opts = optsScale
+    elseif optsScale ~= nil then
+        opts = { scale = optsScale }
+    end
+    local e = Effect.create(modelPath, x, y, opts)
     if e == nil then
         return
     end

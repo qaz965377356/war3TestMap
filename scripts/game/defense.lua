@@ -10,6 +10,7 @@ local Defense = {}
 ---全局对局状态
 Defense.state = {
     baseUnit = nil,
+    fountainUnit = nil,
     isGameOver = false,
     currentWave = 0,
     totalWaves = #Config.waves,
@@ -62,14 +63,16 @@ end
 
 ---初始化原生多面板
 local function createScoreBoard()
-    local board = Core.Board.create("烈阳守望", 6, 2, { 0.085, 0.14 })
+    local board = Core.Board.create("烈阳守望", 8, 2, { 0.085, 0.14 })
     board:setCell(1, 1, Core.Util.colorText("ffcc00", "当前波次"))
     board:setCell(2, 1, Core.Util.colorText("66ff66", "基地生命"))
     board:setCell(3, 1, Core.Util.colorText("ff6666", "场上怪物"))
     board:setCell(4, 1, Core.Util.colorText("66ccff", "总击杀数"))
     board:setCell(5, 1, Core.Util.colorText("ffaa44", "已建箭塔"))
-    board:setCell(6, 1, Core.Util.colorText("cccccc", "快捷操作"))
-    board:setCell(6, 2, "左侧UI面板 / -help")
+    board:setCell(6, 1, Core.Util.colorText("cc88ff", "最高战力"))
+    board:setCell(7, 1, Core.Util.colorText("ffdd44", "悬赏任务"))
+    board:setCell(8, 1, Core.Util.colorText("cccccc", "快捷操作"))
+    board:setCell(8, 2, "左侧UI面板 / -help / -eq")
 
     Defense.state.board = board
     Defense.refreshBoard()
@@ -122,6 +125,7 @@ local function spawnBaseStructures()
     if fountain ~= nil then
         Core.jass.SetUnitInvulnerable(fountain, true)
     end
+    Defense.state.fountainUnit = fountain
 end
 
 ---触发防守胜利
@@ -136,8 +140,8 @@ function Defense.onVictory()
 
     local hp = Core.Unit.isAlive(st.baseUnit) and math.floor(Core.Unit.getHp(st.baseUnit) + 0.5) or 0
     Core.Player.broadcast(
-        Core.Util.colorText("33ff66", "【防守胜利】")
-            .. string.format(" 恭喜击退全部 %d 波进攻！总击杀 %d，基地剩余生命 %d。", st.totalWaves, st.totalKills, hp),
+        Core.Util.colorText("33ff66", "【胜利】")
+            .. string.format(" 敌方亡灵主城已被摧毁！总击杀 %d，基地剩余生命 %d。", st.totalKills, hp),
         20
     )
     Core.Effect.burst(Config.hero.levelupModel, Config.base.x, Config.base.y)

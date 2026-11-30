@@ -4,6 +4,8 @@
 local Core = require "core.init"
 local Config = require "game.config"
 local Defense = require "game.defense"
+local Equipment = require "game.equipment"
+local Damage = require "game.damage"
 
 ---@class GameSkills
 local Skills = {}
@@ -31,7 +33,47 @@ local VFX = {
     monsoonBolt = [[Abilities\Spells\Other\Monsoon\MonsoonBoltTarget.mdx]],
     doomDeath = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]],
     shockwave = [[Abilities\Spells\Orc\Shockwave\ShockwaveMissile.mdx]],
+    warStomp = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]],
+    whirlwind = [[Abilities\Spells\NightElf\Whirlwind\WhirlwindCaster.mdx]],
+    innerFire = [[Abilities\Spells\Human\InnerFire\InnerFireTarget.mdl]],
+    stampede = [[Abilities\Spells\Other\Stampede\StampedeMissile.mdl]],
+    frostOrb = [[Abilities\Weapons\FrostWyrm\FrostWyrmMissile.mdl]],
 }
+
+-- 护甲技能组合表（{数值, 技能ID}，与装备系统同池；降序贪心可表示 0..30 全部整数）
+local ARMOR_ABILITY_SET = {
+    { 8, "AId8" },
+    { 7, "AId7" },
+    { 5, "AId5" },
+    { 4, "AId4" },
+    { 3, "AId3" },
+    { 2, "AId2" },
+    { 1, "AId1" },
+}
+
+---按数值为英雄临时添加护甲技能，返回实际添加的技能ID列表（到期由调用方移除）
+---@param caster unit
+---@param total integer 护甲加值
+---@return integer[]
+local function addArmorValue(caster, total)
+    local added = {}
+    local remaining = total
+    for i = 1, #ARMOR_ABILITY_SET do
+        local value = ARMOR_ABILITY_SET[i][1]
+        if remaining >= value then
+            remaining = remaining - value
+            local abilId = ARMOR_ABILITY_SET[i][2]
+            local numId = Core.Util.s2id(abilId)
+            if Core.jass.GetUnitAbilityLevel(caster, numId) <= 0 then
+                Core.Unit.addAbility(caster, abilId, 1)
+                if Core.jass.GetUnitAbilityLevel(caster, numId) > 0 then
+                    added[#added + 1] = numId
+                end
+            end
+        end
+    end
+    return added
+end
 
 -- 注意：MPQ 验证确认 FireLordDeathExplode/Phoenix_Missile 等，以下按 MPQ 实测后缀统一（Phoenix_Missile 为 .mdx）
 VFX.phoenixOrb = [[Abilities\Weapons\PhoenixMissile\Phoenix_Missile.mdx]]
@@ -39,7 +81,7 @@ VFX.phoenixOrb = [[Abilities\Weapons\PhoenixMissile\Phoenix_Missile.mdx]]
 ---@type table<unit, { baseSpeed:number, token:integer }>
 local _slowState = {}
 
----@type table<unit, { baseSpeed:number, armorBonus:number, token:integer, orbs:effect[] }>
+---@type table<unit, { baseSpeed:number, armorBonus:number, armorAbils:integer[]|nil, token:integer, orbs:effect[] }>
 local _shieldState = {}
 
 local _slowTokenSeq = 0
@@ -54,12 +96,55 @@ local function getHeroPower(caster)
     return lv, intVal
 end
 
----安全修改单位护甲增量（经 Core.Unit.addArmor 走 japi.SetUnitState 扩展接口）
----@param u unit
----@param delta number
-local function adjustArmor(u, delta)
-    if delta ~= 0 then
-        Core.Unit.addArmor(u, delta)
+---读取英雄当前等级与总力量（斗神系技能用）
+---@param caster unit
+---@return integer level, number strVal
+local function getMeleePower(caster)
+    local lv = math.max(1, Core.jass.GetHeroLevel(caster) or 1)
+    local strVal = math.max(0, Core.jass.GetHeroStr(caster, true) or 0)
+    return lv, strVal
+end
+
+---读取英雄当前等级与总敏捷（疾风系技能用）
+---@param caster unit
+---@return integer level, number agiVal
+local function getSwiftPower(caster)
+    local lv = math.max(1, Core.jass.GetHeroLevel(caster) or 1)
+    local agiVal = math.max(0, Core.jass.GetHeroAgi(caster, true) or 0)
+    return lv, agiVal
+end
+
+-- 圣炎灵盾临时护甲改用原生物品护甲技能：AId5(+5) + AId1(+1)
+-- 说明：japi.SetUnitState 对护甲(0x20)在该环境下不生效，直接附加护甲能力最可靠
+local SHIELD_ARMOR_ABILITIES = { "AId5", "AId1" }
+
+---为英雄临时附加护甲技能，返回实际成功添加的技能ID列表
+---@param caster unit
+---@return integer[]
+local function addShieldArmor(caster)
+    local added = {}
+    for i = 1, #SHIELD_ARMOR_ABILITIES do
+        local abilId = SHIELD_ARMOR_ABILITIES[i]
+        local numId = Core.Util.s2id(abilId)
+        if Core.jass.GetUnitAbilityLevel(caster, numId) <= 0 then
+            Core.Unit.addAbility(caster, abilId, 1)
+            if Core.jass.GetUnitAbilityLevel(caster, numId) > 0 then
+                added[#added + 1] = numId
+            end
+        end
+    end
+    return added
+end
+
+---移除临时附加的护甲技能
+---@param caster unit
+---@param added integer[]|nil
+local function removeShieldArmor(caster, added)
+    if added == nil then
+        return
+    end
+    for i = 1, #added do
+        Core.jass.UnitRemoveAbility(caster, added[i])
     end
 end
 
@@ -121,8 +206,10 @@ local function clearShieldState(caster)
     end
     _shieldState[caster] = nil
     destroyOrbs(entry.orbs)
+    removeShieldArmor(caster, entry.armorAbils)
+    -- 圣盾临时护甲移除后，通知装备系统重新断言装备护甲（护甲技能池共用 AId 系列）
+    Core.Event.emit("eq_armor_restore", caster)
     if Core.Unit.isAlive(caster) then
-        adjustArmor(caster, -entry.armorBonus)
         Core.jass.SetUnitMoveSpeed(caster, entry.baseSpeed)
     end
 end
@@ -135,21 +222,48 @@ end
 ---@param radius number 半径
 ---@param dmg number 伤害值
 ---@param onHitFn (fun(target:unit))|nil 命中回调
+---@param critMult number|nil 法术暴击倍率（Equipment.rollSpellCrit 判定结果，默认 1）
+---@param element string|nil 伤害元素（"fire"/"frost"/nil=无属性；参与元素反应）
 ---@return unit[] 命中单位列表
-local function damageEnemiesInRange(caster, owner, x, y, radius, dmg, onHitFn)
+local function damageEnemiesInRange(caster, owner, x, y, radius, dmg, onHitFn, critMult, element)
     local targets = Core.Unit.enumInRange(x, y, radius, function(u)
         return Core.Unit.isAlive(u)
             and not Core.Unit.isStructure(u)
             and Core.Unit.isEnemy(u, owner)
     end)
+    -- 经统一伤害框架：元素反应（融化/灵息）→ 法术暴击 → 引擎护甲减免 → 元素附着
     for i = 1, #targets do
         local target = targets[i]
-        Core.Unit.damage(caster, target, dmg, true)
+        Damage.fire {
+            source = caster, target = target,
+            amount = dmg,
+            type = Damage.TYPE_MAGIC,
+            element = element,
+            spellCritMult = critMult,
+        }
         if onHitFn ~= nil then
             onHitFn(target)
         end
     end
     return targets
+end
+
+---沿圆环放置朝外发散的方向性特效（方向从环心指向特效位置，视觉与位置严格一致）
+---@param x number 环心X
+---@param y number 环心Y
+---@param radius number 环半径
+---@param count number 特效数量
+---@param modelPath string 模型路径
+---@param opts { angleOffset:number|nil, duration:number|nil, scale:number|nil }|nil
+local function radialDirectionalRing(x, y, radius, count, modelPath, opts)
+    local cfg = opts or {}
+    local duration = cfg.duration or 0.7
+    local scale = cfg.scale or 1.0
+    for i = 1, count do
+        local deg = (i - 1) * 360 / count + (cfg.angleOffset or 0)
+        local px, py = Core.Util.polarOffset(x, y, radius, deg)
+        Core.Effect.timed(modelPath, px, py, duration, { scale = scale, yawDeg = deg })
+    end
 end
 
 ---Q 技能：炽焰陨星（陨落预警 -> 爆裂重击 -> 4圈螺旋火墙 + 3跳焦土灼烧）
@@ -159,6 +273,7 @@ end
 local function castBlazingMeteor(caster, tx, ty)
     local owner = Core.jass.GetOwningPlayer(caster)
     local lv, intVal = getHeroPower(caster)
+    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
     local burstDmg = 90 + lv * 18 + intVal * 2.8
     local dotDmg = 25 + lv * 5 + intVal * 0.7
 
@@ -178,7 +293,7 @@ local function castBlazingMeteor(caster, tx, ty)
 
         local hits = damageEnemiesInRange(caster, owner, tx, ty, 280, burstDmg, function(target)
             Core.Effect.onUnit(VFX.flameEmbers, target, "chest", 0.9)
-        end)
+        end, critMult, "fire")
         if #hits > 0 then
             Core.Effect.floatText(string.format("陨星 %d!", math.floor(burstDmg)), tx, ty, {
                 r = 255, g = 90, b = 40, size = 0.026,
@@ -220,7 +335,7 @@ local function castBlazingMeteor(caster, tx, ty)
                 local px, py = Core.Util.polarOffset(tx, ty, 180, deg)
                 Core.Effect.timed(VFX.flameEmbers, px, py, 0.65, 1.1)
             end
-            damageEnemiesInRange(caster, owner, tx, ty, 300, dotDmg)
+            damageEnemiesInRange(caster, owner, tx, ty, 300, dotDmg, nil, critMult, "fire")
             if burnTick >= 3 then
                 return false
             end
@@ -235,6 +350,7 @@ end
 local function castFrostArray(caster, tx, ty)
     local owner = Core.jass.GetOwningPlayer(caster)
     local lv, intVal = getHeroPower(caster)
+    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
     local waveDmg = 42 + lv * 8 + intVal * 1.2
     local shatterDmg = 65 + lv * 12 + intVal * 1.5
 
@@ -269,7 +385,7 @@ local function castFrostArray(caster, tx, ty)
             damageEnemiesInRange(caster, owner, tx, ty, 320, waveDmg, function(target)
                 applySlow(target, 0.40, 3.0)
                 Core.Effect.onUnit(VFX.frostDamage, target, "chest", 0.8)
-            end)
+            end, critMult, "frost")
 
             if waveStep >= 4 then
                 return false
@@ -289,7 +405,7 @@ local function castFrostArray(caster, tx, ty)
         end
         local hits = damageEnemiesInRange(caster, owner, tx, ty, 330, shatterDmg, function(target)
             applySlow(target, 0.40, 3.0)
-        end)
+        end, critMult, "frost")
         if #hits > 0 then
             Core.Effect.floatText(string.format("冰晶碎裂 %d!", math.floor(shatterDmg)), tx, ty, {
                 r = 110, g = 220, b = 255, size = 0.025,
@@ -313,6 +429,7 @@ local function castHolyFlameShield(caster)
     clearShieldState(caster)
 
     local hx, hy = Core.Unit.getXY(caster)
+    local critMult = Equipment.rollSpellCrit(caster, hx, hy)
     Core.Unit.heal(caster, healAmount)
     Core.Effect.onUnit(VFX.holyBolt, caster, "origin", 1.1)
     Core.Effect.timed(VFX.resurrect, hx, hy, 1.2, 1.2)
@@ -326,7 +443,7 @@ local function castHolyFlameShield(caster)
     if baseSpeed == nil or baseSpeed <= 0 then
         baseSpeed = 320
     end
-    adjustArmor(caster, armorBonus)
+    local armorAbils = addShieldArmor(caster)
     Core.jass.SetUnitMoveSpeed(caster, baseSpeed * (1 + speedRatio))
 
     _shieldTokenSeq = _shieldTokenSeq + 1
@@ -341,6 +458,7 @@ local function castHolyFlameShield(caster)
     _shieldState[caster] = {
         baseSpeed = baseSpeed,
         armorBonus = armorBonus,
+        armorAbils = armorAbils,
         token = token,
         orbs = orbs,
     }
@@ -374,7 +492,7 @@ local function castHolyFlameShield(caster)
         if step % 10 == 0 then
             damageEnemiesInRange(caster, owner, cx, cy, 260, pulseDmg, function(target)
                 Core.Effect.onUnit(VFX.flameEmbers, target, "chest", 0.6)
-            end)
+            end, critMult)
         end
 
         if step >= maxSteps then
@@ -391,6 +509,7 @@ end
 local function castAstralJudgment(caster, tx, ty)
     local owner = Core.jass.GetOwningPlayer(caster)
     local lv, intVal = getHeroPower(caster)
+    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
     local tickDmg = 58 + lv * 14 + intVal * 1.8
     local finaleDmg = 160 + lv * 35 + intVal * 4.5
 
@@ -433,7 +552,7 @@ local function castAstralJudgment(caster, tx, ty)
             if frameIdx % 2 == 0 then
                 damageEnemiesInRange(caster, owner, tx, ty, 400, tickDmg, function(target)
                     applySlow(target, 0.30, 1.0)
-                end)
+                end, critMult, "fire")
             end
 
             if frameIdx >= 12 then
@@ -458,7 +577,7 @@ local function castAstralJudgment(caster, tx, ty)
             Core.Effect.timed(edgeModel, px, py, 1.0, 1.1)
         end
 
-        local hits = damageEnemiesInRange(caster, owner, tx, ty, 420, finaleDmg)
+        local hits = damageEnemiesInRange(caster, owner, tx, ty, 420, finaleDmg, nil, critMult, "fire")
         if #hits > 0 then
             Core.Effect.floatText(string.format("天罚终焉 %d!", math.floor(finaleDmg)), tx, ty, {
                 r = 255, g = 215, b = 40, size = 0.028,
@@ -467,7 +586,396 @@ local function castAstralJudgment(caster, tx, ty)
     end)
 end
 
----初始化 4 个自定义技能事件及单位死亡清理
+---Q 斗神旋风斩（无目标）：化身剑刃风暴，三波剑气向外切割并减速
+---@param caster unit
+local function castWhirlwindBlade(caster)
+    local owner = Core.jass.GetOwningPlayer(caster)
+    local lv, strVal = getMeleePower(caster)
+    local critMult = Equipment.rollSpellCrit(caster)
+    local waveDmg = 70 + lv * 15 + strVal * 1.5
+
+    -- 剑刃风暴主体：旋风缠绕 + 起手尘土
+    Core.Effect.onUnit(VFX.whirlwind, caster, "origin", 1.4)
+    local hx0, hy0 = Core.Unit.getXY(caster)
+    Core.Effect.timed(VFX.warStomp, hx0, hy0, 0.8, 1.1)
+    for wave = 1, 3 do
+        Core.Timer.after((wave - 1) * 0.4, function()
+            if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+                return
+            end
+            local cx, cy = Core.Unit.getXY(caster)
+            Core.Effect.timed(VFX.thunderClap, cx, cy, 0.9, 1.2)
+            -- 方向性剑气：随波次旋转的放射冲击波（朝外发散）
+            radialDirectionalRing(cx, cy, 190, 10, VFX.shockwave, {
+                angleOffset = wave * 22, duration = 0.65, scale = 0.9,
+            })
+            -- 风暴尘土点缀
+            Core.Effect.timed(VFX.stampede, cx, cy, 0.45, 0.7)
+            damageEnemiesInRange(caster, owner, cx, cy, 300, waveDmg, function(target)
+                applySlow(target, 0.25, 2.0)
+            end, critMult, "fire")
+        end)
+    end
+end
+
+---W 斗神冲锋（点目标）：沿路径冲刺切割敌人，冲撞点引爆剑气
+---@param caster unit
+---@param tx number
+---@param ty number
+local function castCharge(caster, tx, ty)
+    local owner = Core.jass.GetOwningPlayer(caster)
+    local lv, strVal = getMeleePower(caster)
+    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local hx, hy = Core.Unit.getXY(caster)
+    local dist = math.min(650, Core.Util.distance(hx, hy, tx, ty))
+    local deg = Core.Util.angleBetween(hx, hy, tx, ty)
+    local steps = 6
+    local stepDist = dist / steps
+
+    for step = 1, steps do
+        Core.Timer.after(step * 0.05, function()
+            if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+                return
+            end
+            local nx, ny = Core.Util.polarOffset(hx, hy, stepDist * step, deg)
+            Core.Unit.setXY(caster, nx, ny)
+            -- 冲锋刃光沿冲刺方向（yaw 修正，不再是固定朝向）
+            Core.Effect.timed(VFX.shockwave, nx, ny, 0.4, { scale = 0.95, yawDeg = deg })
+            Core.Effect.timed(VFX.stampede, nx, ny, 0.35, 0.6)
+            damageEnemiesInRange(caster, owner, nx, ny, 180, 45 + lv * 9 + strVal * 0.8, nil, critMult)
+        end)
+    end
+
+    -- 冲撞爆发
+    Core.Timer.after(steps * 0.05 + 0.1, function()
+        if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+            return
+        end
+        local cx, cy = Core.Unit.getXY(caster)
+        Core.Effect.timed(VFX.thunderClap, cx, cy, 1.0, 1.4)
+        Core.Effect.timed(VFX.fireExplode, cx, cy, 0.9, 1.3)
+        -- 冲撞点向外爆发的放射刃光
+        radialDirectionalRing(cx, cy, 190, 8, VFX.shockwave, { duration = 0.6, scale = 0.9 })
+        damageEnemiesInRange(caster, owner, cx, cy, 220, 90 + lv * 18 + strVal * 1.8, function(target)
+            applySlow(target, 0.30, 2.0)
+        end, critMult)
+    end)
+end
+
+---E 斗神战吼（无目标）：回血 + 护甲 + 移速
+---@param caster unit
+local function castWarRoar(caster)
+    local lv, strVal = getMeleePower(caster)
+    local healAmount = 120 + lv * 22 + strVal * 3
+    local duration = 6.0
+
+    local hx, hy = Core.Unit.getXY(caster)
+    Core.Unit.heal(caster, healAmount)
+    -- 战吼：震地尘土 + 金色战意燃烧（更有力量系气势）
+    Core.Effect.timed(VFX.warStomp, hx, hy, 0.9, 1.4)
+    Core.Effect.onUnit(VFX.holyBolt, caster, "origin", 1.0)
+    Core.Effect.onUnit(VFX.innerFire, caster, "origin", duration)
+    Core.Effect.onUnit(VFX.divineShield, caster, "origin", duration)
+    Core.Effect.floatText(string.format("+%d 生命!", math.floor(healAmount)), hx, hy, {
+        r = 110, g = 255, b = 140, size = 0.024,
+    })
+
+    -- 临时 +8 护甲经原生物品护甲技能实现，到期移除并通知装备系统重新断言
+    local added = addArmorValue(caster, 8)
+    local baseSpeed = Core.jass.GetUnitMoveSpeed(caster)
+    Core.jass.SetUnitMoveSpeed(caster, baseSpeed * 1.20)
+
+    Core.Timer.after(duration, function()
+        if Core.Unit.isAlive(caster) then
+            Core.jass.SetUnitMoveSpeed(caster, baseSpeed)
+        end
+        for i = 1, #added do
+            Core.jass.UnitRemoveAbility(caster, added[i])
+        end
+        Core.Event.emit("eq_armor_restore", caster)
+    end)
+end
+
+---R 斗神裂地猛击（点目标）：三连扩大冲击波 + 大幅减速
+---@param caster unit
+---@param tx number
+---@param ty number
+local function castGroundSlam(caster, tx, ty)
+    local owner = Core.jass.GetOwningPlayer(caster)
+    local lv, strVal = getMeleePower(caster)
+    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local slams = {
+        { delay = 0.0,  radius = 260, dmg = 90 + lv * 18 + strVal * 1.5 },
+        { delay = 0.5,  radius = 320, dmg = 125 + lv * 25 + strVal * 2.0 },
+        { delay = 1.0,  radius = 380, dmg = 165 + lv * 32 + strVal * 2.5 },
+    }
+
+    Core.Effect.timed(VFX.markChaos, tx, ty, 1.4, 1.5)
+    for _, slam in ipairs(slams) do
+        Core.Timer.after(slam.delay, function()
+            if Defense.state.isGameOver then
+                return
+            end
+            Core.Effect.timed(VFX.warStomp, tx, ty, 1.0, 1.5)
+            -- 裂地冲击波：从震击中心向外发散（yaw 修正，波纹朝外而非固定朝向）
+            radialDirectionalRing(tx, ty, slam.radius, 10, VFX.shockwave, {
+                duration = 0.7, scale = 1.0,
+            })
+            -- 碎石尘浪
+            Core.Effect.timed(VFX.stampede, tx, ty, 0.5, 0.9)
+            damageEnemiesInRange(caster, owner, tx, ty, slam.radius, slam.dmg, function(target)
+                applySlow(target, 0.40, 2.0)
+            end, critMult, "frost")
+        end)
+    end
+
+    -- 终焉爆裂
+    Core.Timer.after(1.3, function()
+        if Defense.state.isGameOver then
+            return
+        end
+        Core.Effect.timed(VFX.doomDeath, tx, ty, 1.2, 1.8)
+        damageEnemiesInRange(caster, owner, tx, ty, 400, 60 + lv * 10 + strVal * 1.0, nil, critMult, "frost")
+    end)
+end
+
+-- ============ 疾风·千刃技能组（A009~A012，敏捷/攻速系） ============
+
+---@type table<unit, { token:integer, agiBase:number, baseSpeed:number }> 疾风之势状态
+local _galeState = {}
+---@type table<unit, { token:integer, orbs:effect[] }> 剑刃风暴状态
+local _stormState = {}
+local _galeTokenSeq = 0
+local _stormTokenSeq = 0
+
+---还原疾风之势的敏捷与移速加成
+---@param caster unit
+local function clearGaleState(caster)
+    local entry = _galeState[caster]
+    if entry == nil then
+        return
+    end
+    _galeState[caster] = nil
+    if Core.Unit.isAlive(caster) then
+        -- 差量还原：吸收 buff 期间升级获得的基础成长
+        Core.jass.SetHeroAgi(caster, (Core.jass.GetHeroAgi(caster, false) or 0) - 40, true)
+        Core.jass.SetUnitMoveSpeed(caster, entry.baseSpeed)
+    end
+end
+
+---销毁剑刃风暴环绕剑刃
+local function clearStormState(caster)
+    local entry = _stormState[caster]
+    if entry == nil then
+        return
+    end
+    _stormState[caster] = nil
+    destroyOrbs(entry.orbs)
+end
+
+---Q 影刃三连斩（点目标）：三段残影闪身连斩，终段引爆剑气
+---@param caster unit
+---@param tx number
+---@param ty number
+local function castTripleSlash(caster, tx, ty)
+    local owner = Core.jass.GetOwningPlayer(caster)
+    local lv, agiVal = getSwiftPower(caster)
+    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local hx, hy = Core.Unit.getXY(caster)
+    local dist = math.min(360, Core.Util.distance(hx, hy, tx, ty))
+    local deg = Core.Util.angleBetween(hx, hy, tx, ty)
+    local slashDmg = 55 + lv * 10 + agiVal * 0.9
+
+    for step = 1, 3 do
+        Core.Timer.after((step - 1) * 0.09, function()
+            if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+                return
+            end
+            local nx, ny = Core.Util.polarOffset(hx, hy, dist / 3 * step, deg)
+            Core.Unit.setXY(caster, nx, ny)
+            -- 残影刃光沿斩击方向
+            Core.Effect.timed(VFX.shockwave, nx, ny, 0.35, { scale = 0.9, yawDeg = deg })
+            damageEnemiesInRange(caster, owner, nx, ny, 240, slashDmg, nil, critMult)
+        end)
+    end
+
+    -- 终段剑气冲击
+    Core.Timer.after(0.32, function()
+        if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+            return
+        end
+        local cx, cy = Core.Unit.getXY(caster)
+        Core.Effect.timed(VFX.thunderClap, cx, cy, 0.8, 1.2)
+        radialDirectionalRing(cx, cy, 210, 8, VFX.shockwave, { duration = 0.55, scale = 0.85 })
+        local burstDmg = 90 + lv * 18 + agiVal * 1.8
+        local hits = damageEnemiesInRange(caster, owner, cx, cy, 280, burstDmg, function(target)
+            applySlow(target, 0.25, 1.5)
+        end, critMult)
+        if #hits > 0 then
+            Core.Effect.floatText(string.format("三连斩 %d!", math.floor(burstDmg)), cx, cy, {
+                r = 150, g = 230, b = 255, size = 0.024,
+            })
+        end
+    end)
+end
+
+---W 疾风之势（无目标）：+40 敏捷（攻速）与 25% 移速，持续 8 秒
+---@param caster unit
+local function castGaleStance(caster)
+    local duration = 8.0
+
+    -- 重复施放先还原上一段 buff，避免敏捷差量叠加
+    clearGaleState(caster)
+
+    local agiBase = Core.jass.GetHeroAgi(caster, false) or 0
+    Core.jass.SetHeroAgi(caster, agiBase + 40, true)
+    local baseSpeed = Core.jass.GetUnitMoveSpeed(caster)
+    if baseSpeed == nil or baseSpeed <= 0 then
+        baseSpeed = 320
+    end
+    Core.jass.SetUnitMoveSpeed(caster, baseSpeed * 1.25)
+
+    Core.Effect.onUnit(VFX.whirlwind, caster, "origin", 1.2)
+    Core.Effect.onUnit(VFX.innerFire, caster, "origin", duration)
+    local hx, hy = Core.Unit.getXY(caster)
+    Core.Effect.floatText("疾风之势！攻速大幅提升", hx, hy, {
+        r = 140, g = 235, b = 255, size = 0.022,
+    })
+
+    _galeTokenSeq = _galeTokenSeq + 1
+    local token = _galeTokenSeq
+    _galeState[caster] = { token = token, agiBase = agiBase, baseSpeed = baseSpeed }
+
+    Core.Timer.after(duration, function()
+        local entry = _galeState[caster]
+        if entry ~= nil and entry.token == token then
+            clearGaleState(caster)
+        end
+    end)
+end
+
+---E 剑刃风暴（无目标）：四柄寒刃环绕飞旋 5 秒，持续切割周围敌人
+---@param caster unit
+local function castBladeStorm(caster)
+    local owner = Core.jass.GetOwningPlayer(caster)
+    local lv, agiVal = getSwiftPower(caster)
+    local critMult = Equipment.rollSpellCrit(caster)
+    local pulseDmg = 30 + lv * 6 + agiVal * 0.6
+    local duration = 5.0
+
+    -- 重复施放先清理上一轮剑刃
+    clearStormState(caster)
+
+    local hx, hy = Core.Unit.getXY(caster)
+    Core.Effect.onUnit(VFX.whirlwind, caster, "origin", 1.0)
+
+    _stormTokenSeq = _stormTokenSeq + 1
+    local token = _stormTokenSeq
+    local orbs = {}
+    for i = 1, 4 do
+        local deg = (i - 1) * 90
+        local ox, oy = Core.Util.polarOffset(hx, hy, 165, deg)
+        orbs[i] = Core.Effect.create(VFX.frostOrb, ox, oy, { scale = 1.15, z = 55 })
+    end
+    _stormState[caster] = { token = token, orbs = orbs }
+
+    -- 每 0.05s 更新环绕轨迹，每 0.5s 一次切割脉冲（共 10 次）
+    local step = 0
+    local maxSteps = 100
+    Core.Timer.every(0.05, function()
+        local entry = _stormState[caster]
+        if entry == nil or entry.token ~= token then
+            return false
+        end
+        if Defense.state.isGameOver or not Core.Unit.isAlive(caster) or step >= maxSteps then
+            clearStormState(caster)
+            return false
+        end
+
+        step = step + 1
+        local cx, cy = Core.Unit.getXY(caster)
+        local baseAngle = step * 10
+        for i = 1, 4 do
+            local orb = entry.orbs[i]
+            if orb ~= nil then
+                local deg = baseAngle + (i - 1) * 90
+                local ox, oy = Core.Util.polarOffset(cx, cy, 165, deg)
+                local oz = 45 + 20 * math.sin(math.rad(deg * 3))
+                Core.Effect.move(orb, ox, oy, oz)
+            end
+        end
+
+        if step % 10 == 0 then
+            damageEnemiesInRange(caster, owner, cx, cy, 250, pulseDmg, function(target)
+                applySlow(target, 0.20, 1.0)
+                Core.Effect.onUnit(VFX.frostDamage, target, "chest", 0.6)
+            end, critMult, "frost")
+        end
+
+        if step >= maxSteps then
+            clearStormState(caster)
+            return false
+        end
+    end)
+end
+
+---R 无双乱舞（点目标）：沿黄金螺旋轨迹高速穿行 3.2 秒连续斩击，终段大范围剑气爆发
+---@param caster unit
+---@param tx number
+---@param ty number
+local function castBladeDance(caster, tx, ty)
+    local owner = Core.jass.GetOwningPlayer(caster)
+    local lv, agiVal = getSwiftPower(caster)
+    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local tickDmg = 60 + lv * 12 + agiVal * 1.1
+    local finaleDmg = 140 + lv * 28 + agiVal * 2.4
+
+    Core.Effect.timed(VFX.whirlwind, tx, ty, 0.9, 1.3)
+
+    -- 0.15s 起共 8 跳穿行斩击（每 0.4s，确定性黄金角螺旋，多人绝对同步）
+    local stepIdx = 0
+    Core.Timer.after(0.15, function()
+        Core.Timer.every(0.4, function()
+            stepIdx = stepIdx + 1
+            if stepIdx > 8 or Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+                return false
+            end
+            local radius = 300 * (1 - stepIdx / 9) + 40
+            local deg = stepIdx * 137.508
+            local nx, ny = Core.Util.polarOffset(tx, ty, radius, deg)
+            Core.Unit.setXY(caster, nx, ny)
+            Core.Effect.timed(VFX.thunderClap, nx, ny, 0.55, 0.95)
+            -- 双向螺旋刃光（方向跟随轨迹角度）
+            Core.Effect.timed(VFX.shockwave, nx, ny, 0.45, { scale = 0.9, yawDeg = deg })
+            Core.Effect.timed(VFX.shockwave, nx, ny, 0.45, { scale = 0.9, yawDeg = deg + 180 })
+            damageEnemiesInRange(caster, owner, nx, ny, 300, tickDmg, function(target)
+                applySlow(target, 0.20, 1.0)
+            end, critMult, "fire")
+            if stepIdx >= 8 then
+                return false
+            end
+        end)
+    end)
+
+    -- 终焉剑气爆发
+    Core.Timer.after(3.5, function()
+        if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
+            return
+        end
+        local fx, fy = Core.Unit.getXY(caster)
+        Core.Effect.timed(VFX.doomDeath, fx, fy, 1.3, 1.7)
+        Core.Effect.timed(VFX.fireExplode, fx, fy, 1.2, 2.0)
+        radialDirectionalRing(fx, fy, 330, 12, VFX.shockwave, { duration = 0.7, scale = 1.05 })
+        local hits = damageEnemiesInRange(caster, owner, fx, fy, 420, finaleDmg, nil, critMult, "fire")
+        if #hits > 0 then
+            Core.Effect.floatText(string.format("无双乱舞 %d!", math.floor(finaleDmg)), fx, fy, {
+                r = 170, g = 240, b = 255, size = 0.028,
+            })
+        end
+    end)
+end
+
+---初始化自定义技能事件及单位死亡清理
 function Skills.init()
     Core.Event.onSpellEffect(Config.skills.q, function(caster, _, tx, ty)
         castBlazingMeteor(caster, tx, ty)
@@ -481,15 +989,47 @@ function Skills.init()
     Core.Event.onSpellEffect(Config.skills.r, function(caster, _, tx, ty)
         castAstralJudgment(caster, tx, ty)
     end)
+    -- 斗神·破军技能组（A005~A008）
+    Core.Event.onSpellEffect("A005", function(caster)
+        castWhirlwindBlade(caster)
+    end)
+    Core.Event.onSpellEffect("A006", function(caster, _, tx, ty)
+        castCharge(caster, tx, ty)
+    end)
+    Core.Event.onSpellEffect("A007", function(caster)
+        castWarRoar(caster)
+    end)
+    Core.Event.onSpellEffect("A008", function(caster, _, tx, ty)
+        castGroundSlam(caster, tx, ty)
+    end)
+    -- 疾风·千刃技能组（A009~A012）
+    Core.Event.onSpellEffect("A009", function(caster, _, tx, ty)
+        castTripleSlash(caster, tx, ty)
+    end)
+    Core.Event.onSpellEffect("A010", function(caster)
+        castGaleStance(caster)
+    end)
+    Core.Event.onSpellEffect("A011", function(caster)
+        castBladeStorm(caster)
+    end)
+    Core.Event.onSpellEffect("A012", function(caster, _, tx, ty)
+        castBladeDance(caster, tx, ty)
+    end)
 
     Core.Event.onUnitDeath(function(dyingUnit)
         _slowState[dyingUnit] = nil
         if _shieldState[dyingUnit] ~= nil then
             clearShieldState(dyingUnit)
         end
+        if _galeState[dyingUnit] ~= nil then
+            clearGaleState(dyingUnit)
+        end
+        if _stormState[dyingUnit] ~= nil then
+            clearStormState(dyingUnit)
+        end
     end)
 
-    Core.Log.info("[Skills] 已注册 4 个自定义英雄技能 (Q/W/E/R)")
+    Core.Log.info("[Skills] 已注册 12 个自定义英雄技能（3 英雄 × Q/W/E/R）")
 end
 
 return Skills

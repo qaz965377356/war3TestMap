@@ -3,6 +3,7 @@
 local Core = require "core.init"
 local Config = require "game.config"
 local Defense = require "game.defense"
+local Equipment = require "game.equipment"
 
 ---@class GameHero
 local Hero = {}
@@ -10,15 +11,19 @@ local Hero = {}
 ---@type table<integer, unit>
 local _heroesByPlayerId = {}
 
----确保英雄携带全部 4 个自定义技能
+---确保英雄携带其对应的 4 个自定义技能（不同英雄技能组不同）
 ---@param hero unit
-local function ensureCustomSkills(hero)
+---@param option table|nil 选人配置（含 skills 技能组）
+local function ensureCustomSkills(hero, option)
     local orderKeys = { "q", "w", "e", "r" }
+    local skills = (option ~= nil and option.skills ~= nil) and option.skills or Config.skills
     for i = 1, #orderKeys do
-        local abilId = Config.skills[orderKeys[i]]
-        local numId = Core.Util.s2id(abilId)
-        if Core.jass.GetUnitAbilityLevel(hero, numId) <= 0 then
-            Core.Unit.addAbility(hero, abilId, 1)
+        local abilId = skills[orderKeys[i]] or (type(skills) == "table" and skills[i]) or nil
+        if abilId ~= nil then
+            local numId = Core.Util.s2id(abilId)
+            if Core.jass.GetUnitAbilityLevel(hero, numId) <= 0 then
+                Core.Unit.addAbility(hero, abilId, 1)
+            end
         end
     end
 end
@@ -116,22 +121,57 @@ function Hero.upgradeStats(p)
     return true
 end
 
----初始化所有在线玩家英雄及自动复活事件
-function Hero.init()
-    Core.Player.forEachUser(function(p, pid)
-        local x = Config.hero.spawnX + pid * 90
-        local y = Config.hero.spawnY
-        local hero = Core.Unit.create(p, Config.hero.typeId, x, y, 90)
-        if hero ~= nil then
-            ensureCustomSkills(hero)
-            local maxMana = Core.jass.GetUnitState(hero, Core.jass.UNIT_STATE_MAX_MANA)
-            Core.jass.SetUnitState(hero, Core.jass.UNIT_STATE_MANA, maxMana)
-            _heroesByPlayerId[pid] = hero
-            Core.Player.selectUnit(p, hero)
-            Core.Player.panCamera(p, x, y, 0.2)
-        end
-    end)
+---为指定玩家创建其选中的英雄
+---@param p player|nil 玩家
+---@param option table|nil 英雄配置（Config.heroSelect.options 中的一项）
+---@return unit|nil 创建成功的英雄
+function Hero.createForPlayer(p, option)
+    if p == nil or option == nil then
+        return nil
+    end
 
+    local pid = Core.jass.GetPlayerId(p)
+    local x = Config.hero.spawnX + pid * 90
+    local y = Config.hero.spawnY
+    local hero = Core.Unit.create(p, option.id, x, y, 90)
+    if hero == nil then
+        Core.Log.warn("[Hero] 创建英雄失败:", option.id)
+        return nil
+    end
+
+    local attrs = option.attrs
+    if attrs ~= nil then
+        if attrs.str ~= nil then
+            Core.jass.SetHeroStr(hero, attrs.str, true)
+        end
+        if attrs.agi ~= nil then
+            Core.jass.SetHeroAgi(hero, attrs.agi, true)
+        end
+        if attrs.int ~= nil then
+            Core.jass.SetHeroInt(hero, attrs.int, true)
+        end
+    end
+    if option.stats ~= nil then
+        Core.Unit.setStats(hero, option.stats)
+    end
+
+    ensureCustomSkills(hero, option)
+    local maxMana = Core.jass.GetUnitState(hero, Core.jass.UNIT_STATE_MAX_MANA)
+    Core.jass.SetUnitState(hero, Core.jass.UNIT_STATE_MANA, maxMana)
+
+    -- 注册到装备系统（记录属性基线并应用初始装备）
+    Equipment.registerHero(p, hero)
+
+    _heroesByPlayerId[pid] = hero
+    Core.Player.selectUnit(p, hero)
+    Core.Player.panCamera(p, x, y, 0.2)
+    Core.Effect.burst(Config.hero.levelupModel, x, y)
+    Core.Log.info("[Hero] 玩家", pid, "创建英雄:", option.name or option.id)
+    return hero
+end
+
+---初始化英雄阵亡自动复活事件（英雄由选人流程创建）
+function Hero.init()
     -- 英雄阵亡自动复活
     Core.Event.onUnitDeath(function(dyingUnit)
         if not Core.Unit.isHero(dyingUnit) then
@@ -160,13 +200,14 @@ function Hero.init()
             Core.Unit.reviveHero(dyingUnit, rx, ry, true)
             local maxMana = Core.jass.GetUnitState(dyingUnit, Core.jass.UNIT_STATE_MAX_MANA)
             Core.jass.SetUnitState(dyingUnit, Core.jass.UNIT_STATE_MANA, maxMana)
+            Equipment.onHeroRevived(owner)
             Core.Player.panCamera(owner, rx, ry, 0.3)
             Core.Player.selectUnit(owner, dyingUnit)
             Core.Player.msg(owner, Core.Util.colorText("66ff66", "英雄已复活！"), 5)
         end)
     end)
 
-    Core.Log.info("[Hero] 自定义玩家英雄初始化完成:", Config.hero.typeId)
+    Core.Log.info("[Hero] 英雄阵亡自动复活事件初始化完成")
 end
 
 return Hero

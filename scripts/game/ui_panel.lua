@@ -6,12 +6,15 @@ local Config = require "game.config"
 local Defense = require "game.defense"
 local Hero = require "game.hero"
 local Waves = require "game.waves"
+local Shop = require "game.shop"
+local EquipUI = require "game.equip_ui"
+local Army = require "game.army"
 
 ---@class GameUIPanel
 local UIPanel = {}
 
 local PANEL_W = 0.128
-local PANEL_FULL_H = 0.242
+local PANEL_FULL_H = 0.380
 local PANEL_MINI_H = 0.028
 
 ---@type CoreActionButton[]
@@ -36,13 +39,20 @@ local _tooltipBuilders = {}
 ---@return string
 local function buildHelpContent()
     return table.concat({
-        "|cffffcc00【胜利目标】|r|n保护基地城堡（3000 生命），抵御三路 5 波亡灵并击败第 5 波恐惧魔王 BOSS。",
+        "|cffffcc00【胜利目标】|r|n保护基地城堡，抵御 10 波亡灵进攻；与 AI 队友一起推进，摧毁地图上方亡灵主城即可获胜。",
         "|n|n|cff66ccff【英雄自定义技能 · 烈阳星术师】|r",
         "|n|cffff9933[Q] 炽焰陨星|r：天火坠落爆裂 + 4 圈螺旋烈焰 + 3 跳焦土灼烧（冷却 6s / 耗蓝 45）",
         "|n|cff66ddff[W] 极寒星阵|r：六芒冰阵 + 4 波暴雪 40% 减速 + 终结冰晶碎裂（冷却 8s / 耗蓝 55）",
         "|n|cff66ff88[E] 圣炎灵盾|r：立即回血 +6护甲 +20%移速，4 颗凤凰火球环绕灼烧 5s（冷却 11s / 耗蓝 50）",
         "|n|cffffdd44[R] 星辰天罚|r：2.6 秒星陨天雷火柱轰击 + 终焉超新星大爆裂（冷却 22s / 耗蓝 100）",
-        "|n|n|cffcccccc【快捷键备用指令】|r|n-hg 回城  |  -up 强化属性  |  -tower 建塔  |  -repair 修基地  |  -next 立即出怪",
+        "|n|n|cffff88cc【装备系统】|r|n击杀怪物概率掉落装备：普通怪 0.8%、精英 35%、BOSS 必掉；「装备商店」出售基础装备（三合一可合成二阶）。点击左侧「装备面板」打开纸娃娃界面：点背包中的装备穿戴到对应部位，点已穿戴部位卸下；集齐 3 件同名装备（身上+背包合计）自动合成进阶；一键穿戴可快速换装。",
+        "|n|n|cff66ffcc【战斗加成】|r|n装备提供 攻击/护甲/生命/三围/物理暴击/法术暴击/吸血/反伤/回复/移速/冷却缩减。|n|cffff5555红色大字=物理暴击|r，|cff5599ff蓝色大字=法术暴击|r（放大整次 Q/W/E/R 伤害），绿色=吸血，紫色=反伤；冷却缩减直接降低技能冷却（上限 40%）。",
+        "|n|n|cff66ffcc【升级三选一】|r|n英雄每次升级随机抽 3 项天赋：强化自己/强化军团/削弱敌人，点击即生效（-talent 可重开面板）。",
+        "|n|n|cff66ffcc【挑战与悬赏】|r|n基地西侧「魔法宝库」售卖黄金/经验/装备/天赋四类挑战令：选中单位右键宝库购买，立即召唤首领，击杀领奖（-chal 查看详情）；多面板悬赏任务完成给全员金币；装备面板可强化已穿装备（每星 +6%）。",
+        "|n|n|cffff6633【元素反应】|r|n火/冰属性技能与附魔武器（霜华冰刃/烈焰战刃等）命中敌人会附着元素 6 秒：|n火+冰互触 = 融化 ×2 伤害；无属性技能命中附着目标 = 灵息 +15% 伤害；|n同一敌人 6 秒内只承受一次反应，同属性命中只刷新附着。",
+        "|n|n|cff66ffcc【军团强化与亡灵进化】|r|n「强化部队」花钱提升 AI 部队与 AI 英雄；亡灵大军每 90 秒进化一档，越拖越难，尽早推进！",
+        "|n|n|cff66ffcc【后勤与敌方要塞】|r|nAI 队友在基地后方持续造兵并在第 3/6/9 波遭遇敌方英雄；波次间隙可能触发黄金雨/突袭/祝福。",
+        "|n|n|cffcccccc【快捷指令】|r|n-hg 回城 | -up 强化 | -tower 建塔 | -repair 修基地 | -next 提前出怪|n-eq 装备面板 | -eqw N 穿戴背包N | -equ 部位 卸下 | -sell N 出售",
     })
 end
 
@@ -160,10 +170,31 @@ local function refreshPanel()
         end
     end
 
-    -- 6. 玩法说明
-    local btnHelp = _buttons[6]
+    -- 6. 装备面板
+    local btnEquip = _buttons[6]
+    if btnEquip ~= nil then
+        btnEquip.setSubText(Core.Util.colorText("cc88ff", "按部位穿戴 / -eq"))
+        btnEquip.setEnabledStyle(not gameOver)
+    end
+
+    -- 7. 军团强化
+    local btnArmy = _buttons[7]
+    if btnArmy ~= nil then
+        btnArmy.setSubText(Core.Util.colorText("66ddff", "强化 AI 部队 / -army"))
+        btnArmy.setEnabledStyle(not gameOver)
+    end
+
+    -- 8. 装备商店
+    local btnShop = _buttons[8]
+    if btnShop ~= nil then
+        btnShop.setSubText(Core.Util.colorText("66ff66", "药水 / 基础装备"))
+        btnShop.setEnabledStyle(not gameOver)
+    end
+
+    -- 9. 玩法说明
+    local btnHelp = _buttons[9]
     if btnHelp ~= nil then
-        btnHelp.setSubText(_isHelpOpen and "|cffffcc00点击关闭详情|r" or "|cffcccccc技能/数值/指令|r")
+        btnHelp.setSubText(_isHelpOpen and "|cffffcc00点击关闭详情|r" or "|cffcccccc技能/装备/指令|r")
         btnHelp.setEnabledStyle(true)
     end
 
@@ -182,9 +213,10 @@ local function createHelpModal(gameUI)
     local modalTex = [[UI\Widgets\EscMenu\Human\human-options-menu-background.blp]]
     local btnTex = [[UI\Widgets\Console\Human\human-inventory-slotfiller.blp]]
 
-    _helpBg = Core.UI.createBackdrop("def_help_modal", gameUI, modalTex, 0.34, 0.27)
-    Core.UI.setAbsPos(_helpBg, Core.UI.Anchor.CENTER, 0.40, 0.34)
-    Core.UI.setAlpha(_helpBg, 245)
+    -- 帮助弹窗：内容较多，加高加大并降低底板透明度提升可读性（样式参数见 ui_style.lua）
+    _helpBg = Core.UI.createBackdrop("def_help_modal", gameUI, modalTex, 0.40, 0.47)
+    Core.UI.setAbsPos(_helpBg, Core.UI.Anchor.CENTER, 0.40, 0.315)
+    Core.UI.setAlpha(_helpBg, 236)
 
     local helpTitle = Core.UI.createText(
         "def_help_title",
@@ -192,21 +224,21 @@ local function createHelpModal(gameUI)
         "|cffffcc00烈阳守望 · 玩法与技能说明|r",
         0.013,
         Core.UI.Align.CENTER,
-        0.31,
+        0.33,
         0.022
     )
-    Core.UI.setRelPos(helpTitle, Core.UI.Anchor.TOP, _helpBg, Core.UI.Anchor.TOP, 0, -0.012)
+    Core.UI.setRelPos(helpTitle, Core.UI.Anchor.TOP, _helpBg, Core.UI.Anchor.TOP, 0, -0.010)
 
     local helpBody = Core.UI.createText(
         "def_help_body",
         _helpBg,
         buildHelpContent(),
-        0.0098,
+        0.0092,
         Core.UI.Align.LEFT_TOP,
-        0.308,
-        0.195
+        0.368,
+        0.375
     )
-    Core.UI.setRelPos(helpBody, Core.UI.Anchor.TOP_LEFT, _helpBg, Core.UI.Anchor.TOP_LEFT, 0.016, -0.038)
+    Core.UI.setRelPos(helpBody, Core.UI.Anchor.TOP_LEFT, _helpBg, Core.UI.Anchor.TOP_LEFT, 0.016, -0.036)
 
     local closeBg = Core.UI.createBackdrop("def_help_close_bg", _helpBg, btnTex, 0.085, 0.024)
     Core.UI.setRelPos(closeBg, Core.UI.Anchor.BOTTOM, _helpBg, Core.UI.Anchor.BOTTOM, 0, 0.012)
@@ -287,9 +319,21 @@ local function initTooltipBuilders()
                     Config.costs.skipWaveBonus
                 )
         end,
+        equip = function()
+            return "|cffffcc00装备面板 [-eq]|r",
+                "打开纸娃娃装备面板：背包点击穿戴到部位，|n已穿部位点击卸下，支持出售模式。|n集齐 3 件同名装备自动合成进阶。"
+        end,
+        army = function()
+            return "|cffffcc00军团强化 [-army]|r",
+                "花费金币强化 AI 队友部队与 AI 英雄：|n攻击/生命/护甲三条线，全队共享等级。|n注意：亡灵大军也会随时间不断进化！"
+        end,
         help = function()
             return "|cffffcc00玩法说明 [-help]|r",
-                "展开或收起中央详细说明窗，|n查看过关目标、Q/W/E/R 四大自定义技能数值与指令。"
+                "展开或收起中央详细说明窗，|n查看过关目标、Q/W/E/R 技能、装备系统与指令。"
+        end,
+        shop = function()
+            return "|cffffcc00装备商店 [-shop]|r",
+                "打开商店面板，花费金币购买药水与基础装备。|n装备购买后进入背包，经装备面板穿戴生效。"
         end,
     }
 end
@@ -350,7 +394,7 @@ function UIPanel.init()
     -- 按钮列表容器
     _contentBox = Core.japi.DzCreateFrameByTagName("FRAME", "def_ui_content", _panelBg, "", 0)
     if _contentBox ~= nil and _contentBox ~= 0 then
-        Core.japi.DzFrameSetSize(_contentBox, PANEL_W - 0.008, 0.210)
+        Core.japi.DzFrameSetSize(_contentBox, PANEL_W - 0.008, 0.348)
         Core.UI.setRelPos(_contentBox, Core.UI.Anchor.TOP_LEFT, _panelBg, Core.UI.Anchor.TOP_LEFT, 0.004, -0.027)
     end
 
@@ -386,6 +430,24 @@ function UIPanel.init()
             syncAction = "next",
         },
         {
+            id = "equip",
+            title = "装备面板",
+            icon = [[ReplaceableTextures\CommandButtons\BTNHelmutPurple.blp]],
+            localAction = "equip",
+        },
+        {
+            id = "army",
+            title = "强化部队",
+            icon = [[ReplaceableTextures\CommandButtons\BTNGauntletsOfOgrePower.blp]],
+            localAction = "army",
+        },
+        {
+            id = "shop",
+            title = "装备商店",
+            icon = [[ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp]],
+            localAction = "shop",
+        },
+        {
             id = "help",
             title = "玩法说明",
             icon = [[ReplaceableTextures\CommandButtons\BTNTomeOfRetraining.blp]],
@@ -405,7 +467,13 @@ function UIPanel.init()
             title = item.title,
             subTitle = "...",
             onClick = function()
-                if item.isLocalModal then
+                if item.localAction == "shop" then
+                    Shop.toggleModal()
+                elseif item.localAction == "equip" then
+                    EquipUI.toggleModal()
+                elseif item.localAction == "army" then
+                    Army.toggleModal()
+                elseif item.isLocalModal then
                     _isHelpOpen = not _isHelpOpen
                     Core.UI.setVisible(_helpBg, _isHelpOpen)
                 else

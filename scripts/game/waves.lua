@@ -1,17 +1,49 @@
----进攻波次、刷怪、BOSS 技能与赏金结算模块
+---进攻波次、刷怪、精英词缀、BOSS 技能与赏金结算模块
+---精英部队随机获得 狂暴/迅捷/坚韧 词缀，击杀必掉装备；BOSS 技能由波次配置驱动
 
 local Core = require "core.init"
 local Config = require "game.config"
 local Defense = require "game.defense"
+local Equipment = require "game.equipment"
+local EnemyScaling = require "game.enemy_scaling"
+local Damage = require "game.damage"
+local Talent = require "game.talent"
 
 ---@class GameWaves
 local Waves = {}
 
 local BOSS_VFX_DOOM = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]]
 local BOSS_VFX_STOMP = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]]
+local ELITE_VFX_WAVE = [[Abilities\Spells\Orc\Shockwave\ShockwaveMissile.mdx]]
 
----@type table<unit, { bounty:integer, isBoss:boolean|nil }>
+-- 精英词缀定义（每波随机抽取一种作用于全部精英）
+local ELITE_AFFIXES = {
+    {
+        key = "furious",
+        name = "狂暴",
+        dmgMul = 1.25,
+        aoe = true,
+        color = "ff4444",
+    },
+    {
+        key = "swift",
+        name = "迅捷",
+        spdMul = 1.35,
+        color = "66ddff",
+    },
+    {
+        key = "tough",
+        name = "坚韧",
+        hpMul = 1.3,
+        armorBonus = 3,
+        color = "ffcc44",
+    },
+}
+
+---@type table<unit, { bounty:integer, isBoss:boolean|nil, elite:boolean|nil, wave:integer }>
 local _activeMonsters = {}
+---@type table<unit, { damage:number, aoe:boolean, tick:integer }> 精英单位 -> AoE 行为状态
+local _eliteUnits = {}
 ---@type CoreCountdownHandle|nil
 local _countdownHandle = nil
 ---@type CoreTimerHandle|nil
@@ -19,13 +51,16 @@ local _spawnTimer = nil
 ---@type unit|nil
 local _bossUnit = nil
 local _spawningFinished = false
+---@type table|nil 当前波精英词缀
+local _waveAffix = nil
 
 local startCountdown
 
 ---构建单波展平后的出怪队列（按三路轮流分配出生点）
 ---@param waveCfg table
+---@param waveIdx integer
 ---@return table[]
-local function buildSpawnQueue(waveCfg)
+local function buildSpawnQueue(waveCfg, waveIdx)
     local queue = {}
     local laneCount = #Config.spawnPoints
     local idx = 0
@@ -42,6 +77,9 @@ local function buildSpawnQueue(waveCfg)
                 bounty = grp.bounty,
                 scale = grp.scale,
                 isBoss = grp.isBoss,
+                elite = grp.elite,
+                bossCfg = grp.bossCfg,
+                wave = waveIdx,
                 x = lane.x,
                 y = lane.y,
             }
@@ -50,13 +88,44 @@ local function buildSpawnQueue(waveCfg)
     return queue
 end
 
----第5波恐惧魔王 BOSS 周期范围震荡波技能
+---BOSS 召唤援军并计入本波清场统计
 ---@param boss unit
-local function startBossSkillLoop(boss)
+---@param summon table { typeId, count, hp, damage }
+local function summonBossMinions(boss, summon)
+    local owner = Core.jass.GetOwningPlayer(boss)
+    local bx, by = Core.Unit.getXY(boss)
+    local waveIdx = Defense.state.currentWave
+    local sm = EnemyScaling.getSpawnMult()
+    for i = 1, summon.count do
+        local deg = ((i - 1) / summon.count) * 360
+        local px, py = Core.Util.polarOffset(bx, by, 200, deg)
+        local u = Core.Unit.create(owner, summon.typeId, px, py, 270)
+        if u ~= nil then
+            Core.Unit.setStats(u, { maxHp = summon.hp * sm.hp, damage = summon.damage * sm.dmg, armor = 4 + sm.armor })
+            _activeMonsters[u] = { bounty = 15, wave = waveIdx }
+            Defense.state.aliveMonsters = Defense.state.aliveMonsters + 1
+            Equipment.watchUnit(u)
+            Core.Unit.issueAttackMove(u, Config.base.x, Config.base.y)
+        end
+    end
+    Core.Effect.timed(BOSS_VFX_DOOM, bx, by, 1.2, 1.5)
+end
+
+---BOSS 周期技能循环：范围震荡 + 70%/40% 召唤援军 + 半血狂暴（参数由波次配置驱动）
+---@param boss unit
+---@param cfg table bossCfg 或 Config.bossSkill
+local function startBossSkillLoop(boss, cfg)
     local fountainType = Core.Util.s2id(Config.fountain.typeId)
-    local interval = Config.bossSkill.interval or 7.0
-    local radius = Config.bossSkill.radius or 280
-    local damage = Config.bossSkill.damage or 90
+    local interval = cfg.interval or 7.0
+    local radius = cfg.radius or 280
+    local baseDamage = cfg.damage or 90
+    local summon1 = cfg.summon1
+    local summon2 = cfg.summon2
+    local enrageRatio = cfg.enrageRatio or 0.5
+    local enrageMul = cfg.enrageMul or 1.6
+    local summoned70 = false
+    local summoned40 = false
+    local enraged = false
 
     Core.Timer.every(interval, function()
         if Defense.state.isGameOver or _bossUnit ~= boss or not Core.Unit.isAlive(boss) then
@@ -65,6 +134,32 @@ local function startBossSkillLoop(boss)
 
         local bossOwner = Core.jass.GetOwningPlayer(boss)
         local bx, by = Core.Unit.getXY(boss)
+        local hp = Core.Unit.getHp(boss)
+        local maxHp = Core.Unit.getMaxHp(boss)
+        local ratio = maxHp > 0 and (hp / maxHp) or 1
+
+        -- 70% / 40% 血量召唤援军
+        if not summoned70 and summon1 ~= nil and ratio <= 0.7 then
+            summoned70 = true
+            summonBossMinions(boss, summon1)
+            Core.Player.broadcast(Core.Util.colorText("ff9933",
+                string.format("【BOSS召唤】%s 召唤了 %d 只 %s援军！", Core.jass.GetUnitName(boss), summon1.count, "亡灵")), 6)
+        end
+        if not summoned40 and summon2 ~= nil and ratio <= 0.4 then
+            summoned40 = true
+            summonBossMinions(boss, summon2)
+            Core.Player.broadcast(Core.Util.colorText("ff9933",
+                string.format("【BOSS召唤】%s 召唤了 %d 只 %s援军！", Core.jass.GetUnitName(boss), summon2.count, "恶魔")), 6)
+        end
+
+        -- 半血狂暴，震荡伤害提升
+        if not enraged and ratio <= enrageRatio then
+            enraged = true
+            Core.Effect.timed(BOSS_VFX_STOMP, bx, by, 1.2, 2.0)
+            Core.Player.broadcast(Core.Util.colorText("ff33cc",
+                string.format("【BOSS狂暴】%s 陷入狂暴，暗影震荡伤害大幅提升！", Core.jass.GetUnitName(boss))), 8)
+        end
+
         local targets = Core.Unit.enumInRange(bx, by, radius, function(u)
             return Core.Unit.isAlive(u)
                 and Core.Unit.isEnemy(u, bossOwner)
@@ -75,11 +170,74 @@ local function startBossSkillLoop(boss)
             Core.Effect.timed(BOSS_VFX_DOOM, bx, by, 1.2, 1.4)
             Core.Effect.timed(BOSS_VFX_STOMP, bx, by, 1.0, 1.2)
             Core.Effect.floatText("暗影震荡!", bx, by, { r = 220, g = 80, b = 255, size = 0.025 })
+            local dmg = baseDamage * (enraged and enrageMul or 1.0)
             for i = 1, #targets do
-                Core.Unit.damage(boss, targets[i], damage, true)
+                Damage.fire { source = boss, target = targets[i], amount = dmg, type = Damage.TYPE_MAGIC }
             end
         end
     end)
+end
+
+---应用精英词缀到单位（体型、染色、词缀加成）
+---@param u unit
+---@param item table 出怪队列项
+---@param affix table
+local function applyElite(u, item, affix)
+    local maxHp = Core.Unit.getMaxHp(u)
+    if affix.hpMul ~= nil then
+        Core.Unit.setMaxHp(u, maxHp * affix.hpMul, true)
+    end
+    local damage = item.damage
+    if affix.dmgMul ~= nil then
+        damage = damage * affix.dmgMul
+        Core.Unit.setBaseDamage(u, damage)
+    end
+    if affix.armorBonus ~= nil then
+        Core.Unit.addArmor(u, affix.armorBonus)
+    end
+    if affix.spdMul ~= nil then
+        local spd = Core.jass.GetUnitMoveSpeed(u) or 270
+        Core.jass.SetUnitMoveSpeed(u, math.min(522, spd * affix.spdMul))
+    end
+    Core.jass.SetUnitScale(u, item.scale * 1.18, item.scale * 1.18, item.scale * 1.18)
+    pcall(Core.jass.SetUnitColor, u, Core.jass.PLAYER_COLOR_RED)
+
+    _eliteUnits[u] = {
+        damage = damage,
+        aoe = affix.aoe == true,
+        tick = math.random(0, 5),
+    }
+end
+
+---精英共享行为循环：狂暴精英每 6 秒释放一次震荡波
+local function eliteTick()
+    if Defense.state.isGameOver then
+        return false
+    end
+    for u, st in Core.Util.safePairs(_eliteUnits) do
+        if not Core.Unit.isAlive(u) then
+            _eliteUnits[u] = nil
+        else
+            st.tick = st.tick + 1
+            if st.aoe and st.tick % 6 == 0 then
+                local owner = Core.jass.GetOwningPlayer(u)
+                local ux, uy = Core.Unit.getXY(u)
+                local targets = Core.Unit.enumInRange(ux, uy, 320, function(t)
+                    return Core.Unit.isAlive(t)
+                        and Core.Unit.isEnemy(t, owner)
+                        and not Core.Unit.isStructure(t)
+                end)
+                if #targets > 0 then
+                    Core.Effect.timed(BOSS_VFX_STOMP, ux, uy, 1.0, 1.3)
+                    Core.Effect.timed(ELITE_VFX_WAVE, ux, uy, 0.9, 1.2)
+                    Core.Effect.floatText("精英震荡!", ux, uy, { r = 255, g = 90, b = 60, size = 0.022 })
+                    for i = 1, #targets do
+                        Damage.fire { source = u, target = targets[i], amount = st.damage * 1.6, type = Damage.TYPE_MAGIC }
+                    end
+                end
+            end
+        end
+    end
 end
 
 ---检查当前波次是否全部清空
@@ -104,8 +262,17 @@ local function checkWaveClear()
         6
     )
 
+    -- 清波三选一：全员额外获得一次天赋选择（15% 紫卡）
+    Talent.grantWavePicks()
+
     if waveIdx >= st.totalWaves then
-        Defense.onVictory()
+        st.wavePhase = "波次结束"
+        Defense.refreshBoard()
+        Core.Player.broadcast(
+            Core.Util.colorText("ffcc00",
+                string.format("【波次结束】%d 波进攻已全部击退！摧毁地图上方亡灵主城即可获胜！", st.totalWaves)),
+            12
+        )
     else
         startCountdown(waveIdx + 1, Config.prepareNextWave)
     end
@@ -126,6 +293,7 @@ local function spawnWave(waveIdx)
     Defense.state.currentWave = waveIdx
     Defense.state.wavePhase = "进攻中"
     _spawningFinished = false
+    _waveAffix = nil
     Defense.refreshBoard()
 
     Core.Player.broadcast(
@@ -137,12 +305,27 @@ local function spawnWave(waveIdx)
         Core.Player.pingMinimap(pt.x, pt.y, 4, 255, 160, 40)
     end
 
-    local queue = buildSpawnQueue(waveCfg)
+    -- 有精英时随机抽取本波词缀并播报
+    local hasElite = false
+    for g = 1, #waveCfg.groups do
+        if waveCfg.groups[g].elite then
+            hasElite = true
+            break
+        end
+    end
+    if hasElite then
+        _waveAffix = ELITE_AFFIXES[math.random(#ELITE_AFFIXES)]
+        Core.Player.broadcast(Core.Util.colorText(_waveAffix.color,
+            string.format("【精英来袭】本波出现「%s」精英部队！击杀精英大概率掉落装备！", _waveAffix.name)), 7)
+    end
+
+    local queue = buildSpawnQueue(waveCfg, waveIdx)
     local total = #queue
     local cursor = 0
     local enemy = Core.Player.get(Config.enemyPlayerIndex)
+    local sm = EnemyScaling.getSpawnMult()
 
-    Core.Log.info("[Waves] 开始刷出第", waveIdx, "波, 数量=", total)
+    Core.Log.info("[Waves] 开始刷出第", waveIdx, "波, 数量=", total, "词缀=", _waveAffix ~= nil and _waveAffix.key or "无")
 
     if total == 0 then
         _spawningFinished = true
@@ -162,20 +345,26 @@ local function spawnWave(waveIdx)
             local u = Core.Unit.create(enemy, item.typeId, item.x, item.y, 270)
             if u ~= nil then
                 Core.Unit.setStats(u, {
-                    maxHp = item.hp,
-                    damage = item.damage,
-                    armor = item.armor,
+                    maxHp = item.hp * sm.hp,
+                    damage = item.damage * sm.dmg,
+                    armor = item.armor + sm.armor,
                     scale = item.scale,
                 })
                 _activeMonsters[u] = {
                     bounty = item.bounty,
                     isBoss = item.isBoss,
+                    elite = item.elite,
+                    wave = item.wave,
                 }
                 Defense.state.aliveMonsters = Defense.state.aliveMonsters + 1
+                Equipment.watchUnit(u)
+                if item.elite and _waveAffix ~= nil then
+                    applyElite(u, item, _waveAffix)
+                end
                 Core.Unit.issueAttackMove(u, Config.base.x, Config.base.y)
                 if item.isBoss then
                     _bossUnit = u
-                    startBossSkillLoop(u)
+                    startBossSkillLoop(u, item.bossCfg or Config.bossSkill)
                     Core.Log.info(
                         "[Waves] BOSS属性生效校验 HP=",
                         Core.Unit.getHp(u),
@@ -185,7 +374,8 @@ local function spawnWave(waveIdx)
                         Core.Unit.getArmor(u)
                     )
                     Core.Player.broadcast(
-                        Core.Util.colorText("ff33cc", "【BOSS登场】恐惧魔王已经现身！注意走位躲避暗影震荡！"),
+                        Core.Util.colorText("ff33cc",
+                            string.format("【BOSS登场】%s 现身！注意走位躲避暗影震荡！", Core.jass.GetUnitName(u))),
                         7
                     )
                 end
@@ -218,9 +408,12 @@ startCountdown = function(waveIdx, seconds)
         _countdownHandle = nil
         spawnWave(waveIdx)
     end)
+
+    -- 通知随机事件模块：准备阶段开启
+    Core.Event.emit("wave.countdown", waveIdx, seconds)
 end
 
----处理波次怪物死亡：发放赏金并检测清波
+---处理波次怪物死亡：发放赏金、装备掉落并检测清波
 ---@param dyingUnit unit
 ---@param killingUnit unit
 local function onUnitDeath(dyingUnit, killingUnit)
@@ -230,6 +423,7 @@ local function onUnitDeath(dyingUnit, killingUnit)
     end
 
     _activeMonsters[dyingUnit] = nil
+    _eliteUnits[dyingUnit] = nil
     if _bossUnit == dyingUnit then
         _bossUnit = nil
     end
@@ -245,6 +439,23 @@ local function onUnitDeath(dyingUnit, killingUnit)
             Core.Effect.floatText("+" .. info.bounty .. "G", dx, dy, { r = 255, g = 215, b = 40 })
         end
     end
+
+    -- 装备掉落：BOSS/精英/普通分层概率
+    local dropKind = "normal"
+    if info.isBoss then
+        dropKind = (info.wave ~= nil and info.wave >= Defense.state.totalWaves) and "finalboss" or "boss"
+    elseif info.elite then
+        dropKind = "elite"
+    end
+    Equipment.dropFromKill(killingUnit, dyingUnit, dropKind)
+
+    -- 击杀 BOSS：全员获得金卡三选一
+    if info.isBoss then
+        Talent.grantGoldToAll()
+    end
+
+    -- 悬赏击杀事件
+    Core.Event.emit("enemy.killed", dropKind)
 
     checkWaveClear()
 end
@@ -288,6 +499,7 @@ end
 function Waves.start()
     Core.Event.onUnitDeath(onUnitDeath)
     Core.Timer.every(Config.reissueInterval, reissueMonsterOrders)
+    Core.Timer.every(1.0, eliteTick)
     startCountdown(1, Config.prepareFirstWave)
 end
 
