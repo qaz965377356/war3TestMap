@@ -29,8 +29,13 @@ local ARMOR_ABILITY_SET = {
     { 1, "AId1" },
 }
 
--- japi EX 技能数据字段：冷却时间（EXABILITY_DATA_REAL.COOL，见 docs/rules/02-xmapi.md）
-local EX_ABILITY_DATA_COOL = 105
+-- japi EX 技能数据字段：冷却时间。
+-- 字段ID在不同平台实现（旧 XM 文档 105 / KKWE yd_jass_api）可能不一致，
+-- 故不做硬编码假设：首次使用时按候选字段「读回校验」自动锁定真实冷却字段
+local EX_ABILITY_DATA_COOL = nil      -- 校准后的字段ID（nil = 尚未校准）
+local EX_COOL_CALIBRATED = false      -- 校准是否已执行（含失败）
+local _japiCdrUsable = nil            -- japi 冷却缩减是否可用（nil=未校准 true/false）
+local CANDIDATE_COOL_FIELDS = { 105, 104, 106, 102, 103, 107, 108 }
 
 ---@type table<integer, { player:player, hero:unit, bag:string[], equipped:table<string,string|nil> }>
 local _players = {}
@@ -250,22 +255,77 @@ local function applyArmorAbilities(hero, armorTotal)
     end
 end
 
----把冷却缩减写进英雄 Q/W/E/R 技能实例的冷却数据（japi EX 接口，tooltip 同步显示缩减后冷却）
+---校准 japi 冷却字段：以 A001 的物编基准冷却为锚，在候选字段上读回比对，
+---锁定本平台真实的 COOL 字段ID；结果缓存，整局只校准一次
+---@param hero unit
+---@return integer|nil 校准成功的字段ID（失败返回 nil）
+local function calibrateCooldownField(hero)
+    if EX_COOL_CALIBRATED then
+        return EX_ABILITY_DATA_COOL
+    end
+    if type(Core.japi.EXGetAbilityDataReal) ~= "function"
+        or type(Core.japi.EXGetUnitAbility) ~= "function" then
+        Core.Log.warn("[Equipment] KKWE 缺少 EXGetAbilityDataReal/EXGetUnitAbility，japi 冷却缩减不可用")
+        _japiCdrUsable = false
+        return nil
+    end
+    local abil = Core.japi.EXGetUnitAbility(hero, Core.Util.s2id("A001"))
+    if abil == nil or abil == 0 then
+        -- 英雄尚未持有 Q 技能实例：不缓存失败，待下次装备变更时重试
+        _japiCdrUsable = false
+        return nil
+    end
+    local baseCd = (Config.skillCooldowns or {}).A001 or 6
+    for _, field in ipairs(CANDIDATE_COOL_FIELDS) do
+        local ok, readback = pcall(Core.japi.EXGetAbilityDataReal, abil, 1, field)
+        if ok and type(readback) == "number" and math.abs(readback - baseCd) <= 0.05 then
+            EX_ABILITY_DATA_COOL = field
+            EX_COOL_CALIBRATED = true
+            _japiCdrUsable = true
+            Core.Log.info("[Equipment] 冷却字段校准成功：字段", field, "（A001 基准读回", readback, "）")
+            return field
+        end
+    end
+    Core.Log.warn("[Equipment] 冷却字段校准失败（候选字段读回均不符基准），japi 冷却缩减走施法重挂兜底")
+    _japiCdrUsable = false
+    return nil
+end
+
+---把冷却缩减写进英雄 Q/W/E/R 技能实例的冷却数据（japi EX 接口，写后读回验证）
 ---@param hero unit
 ---@param cdr number 冷却缩减百分比 0..maxCooldownReduction
 local function applyAbilityCooldowns(hero, cdr)
     if Core.japi == nil
         or type(Core.japi.EXGetUnitAbility) ~= "function"
         or type(Core.japi.EXSetAbilityDataReal) ~= "function" then
+        _japiCdrUsable = false
+        return
+    end
+    local field = calibrateCooldownField(hero)
+    if field == nil then
         return
     end
     local ratio = 1 - math.min(cdr, EquipConfig.maxCooldownReduction) / 100
     for abilId, baseCd in Core.Util.safePairs(Config.skillCooldowns or {}) do
         local abil = Core.japi.EXGetUnitAbility(hero, Core.Util.s2id(abilId))
         if abil ~= nil and abil ~= 0 then
-            pcall(Core.japi.EXSetAbilityDataReal, abil, 1, EX_ABILITY_DATA_COOL, baseCd * ratio)
+            local target = baseCd * ratio
+            local ok = pcall(Core.japi.EXSetAbilityDataReal, abil, 1, field, target)
+            -- 写后读回验证：一次不符即告警并停用 japi 通道（后续走施法重挂兜底）
+            if ok then
+                local readOk, readback = pcall(Core.japi.EXGetAbilityDataReal, abil, 1, field)
+                if not readOk or type(readback) ~= "number" or math.abs(readback - target) > 0.05 then
+                    _japiCdrUsable = false
+                    Core.Log.warn("[Equipment] japi 冷却写入读回不符（字段", field, "），停用 japi 通道改走兜底")
+                    return
+                end
+            else
+                _japiCdrUsable = false
+                return
+            end
         end
     end
+    _japiCdrUsable = true
 end
 
 ---把聚合后的装备属性应用到英雄身上（幂等，可重复刷新）
@@ -1135,6 +1195,10 @@ function Equipment.init()
     ---@type table<unit, table<string, CoreTimerHandle>>
     local cdRefreshPlans = {}
     Core.Event.onSpellEffect(nil, function(caster, abilId)
+        -- japi 冷却通道可用时不做兜底（英雄注册时已完成字段校准）
+        if _japiCdrUsable ~= false then
+            return
+        end
         local pid = _pidByHero[caster]
         if pid == nil then
             return
