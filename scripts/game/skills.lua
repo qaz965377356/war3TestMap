@@ -786,6 +786,10 @@ local function castTripleSlash(caster, tx, ty)
     local deg = Core.Util.angleBetween(hx, hy, tx, ty)
     local slashDmg = 55 + lv * 10 + agiVal * 0.9
 
+    -- 目标区预视：光刃落点标记 + 终段剑气作用范围环（与 280 伤害半径一致）
+    Core.Effect.timed(VFX.holyBolt, tx, ty, 0.7, 1.1)
+    radialDirectionalRing(tx, ty, 270, 10, VFX.holyBolt, { duration = 0.6, scale = 0.7 })
+
     for step = 1, 3 do
         Core.Timer.after((step - 1) * 0.09, function()
             if Defense.state.isGameOver or not Core.Unit.isAlive(caster) then
@@ -795,7 +799,7 @@ local function castTripleSlash(caster, tx, ty)
             Core.Unit.setXY(caster, nx, ny)
             -- 残影刃光沿斩击方向
             Core.Effect.timed(VFX.shockwave, nx, ny, 0.35, { scale = 0.9, yawDeg = deg })
-            damageEnemiesInRange(caster, owner, nx, ny, 240, slashDmg, nil, critMult)
+            damageEnemiesInRange(caster, owner, nx, ny, 240, slashDmg, nil, critMult, "light")
         end)
     end
 
@@ -806,11 +810,11 @@ local function castTripleSlash(caster, tx, ty)
         end
         local cx, cy = Core.Unit.getXY(caster)
         Core.Effect.timed(VFX.thunderClap, cx, cy, 0.8, 1.2)
-        radialDirectionalRing(cx, cy, 210, 8, VFX.shockwave, { duration = 0.55, scale = 0.85 })
+        radialDirectionalRing(cx, cy, 270, 12, VFX.shockwave, { duration = 0.55, scale = 0.85 })
         local burstDmg = 90 + lv * 18 + agiVal * 1.8
         local hits = damageEnemiesInRange(caster, owner, cx, cy, 280, burstDmg, function(target)
             applySlow(target, 0.25, 1.5)
-        end, critMult)
+        end, critMult, "light")
         if #hits > 0 then
             Core.Effect.floatText(string.format("三连斩 %d!", math.floor(burstDmg)), cx, cy, {
                 r = 150, g = 230, b = 255, size = 0.024,
@@ -837,6 +841,8 @@ local function castGaleStance(caster)
 
     Core.Effect.onUnit(VFX.whirlwind, caster, "origin", 1.2)
     Core.Effect.onUnit(VFX.innerFire, caster, "origin", duration)
+    -- 武器附着烈焰球：buff 期间武器带特效，状态一目了然
+    Core.Effect.onUnit(VFX.phoenixOrb, caster, "weapon", duration)
     local hx, hy = Core.Unit.getXY(caster)
     Core.Effect.floatText("疾风之势！攻速大幅提升", hx, hy, {
         r = 140, g = 235, b = 255, size = 0.022,
@@ -867,7 +873,9 @@ local function castBladeStorm(caster)
     clearStormState(caster)
 
     local hx, hy = Core.Unit.getXY(caster)
-    Core.Effect.onUnit(VFX.whirlwind, caster, "origin", 1.0)
+    -- 全程旋风缠绕（可见性主来源）+ 起手尘土
+    Core.Effect.onUnit(VFX.whirlwind, caster, "origin", duration)
+    Core.Effect.timed(VFX.stampede, hx, hy, 0.5, 0.9)
 
     _stormTokenSeq = _stormTokenSeq + 1
     local token = _stormTokenSeq
@@ -875,7 +883,7 @@ local function castBladeStorm(caster)
     for i = 1, 4 do
         local deg = (i - 1) * 90
         local ox, oy = Core.Util.polarOffset(hx, hy, 165, deg)
-        orbs[i] = Core.Effect.create(VFX.frostOrb, ox, oy, { scale = 1.15, z = 55 })
+        orbs[i] = Core.Effect.create(VFX.frostOrb, ox, oy, { scale = 1.45, z = 60 })
     end
     _stormState[caster] = { token = token, orbs = orbs }
 
@@ -906,6 +914,12 @@ local function castBladeStorm(caster)
         end
 
         if step % 10 == 0 then
+            -- 范围提示：切割脉冲在 250 伤害半径外圈绽开冰晶
+            for i = 1, 8 do
+                local deg = (i - 1) * 45 + step * 9
+                local px, py = Core.Util.polarOffset(cx, cy, 250, deg)
+                Core.Effect.timed(VFX.frostDamage, px, py, 0.45, 0.9)
+            end
             damageEnemiesInRange(caster, owner, cx, cy, 250, pulseDmg, function(target)
                 applySlow(target, 0.20, 1.0)
                 Core.Effect.onUnit(VFX.frostDamage, target, "chest", 0.6)
@@ -930,7 +944,14 @@ local function castBladeDance(caster, tx, ty)
     local tickDmg = 60 + lv * 12 + agiVal * 1.1
     local finaleDmg = 140 + lv * 28 + agiVal * 2.4
 
+    -- 施放预视：目标区中心阵 + 最大作用范围星环（与终焉 420 伤害半径对应）
     Core.Effect.timed(VFX.whirlwind, tx, ty, 0.9, 1.3)
+    Core.Effect.timed(VFX.markChaos, tx, ty, 1.1, 1.6)
+    for i = 1, 10 do
+        local deg = (i - 1) * 36
+        local px, py = Core.Util.polarOffset(tx, ty, 400, deg)
+        Core.Effect.timed(VFX.holyBolt, px, py, 0.9, 0.9)
+    end
 
     -- 0.15s 起共 8 跳穿行斩击（每 0.4s，确定性黄金角螺旋，多人绝对同步）
     local stepIdx = 0
@@ -965,7 +986,7 @@ local function castBladeDance(caster, tx, ty)
         local fx, fy = Core.Unit.getXY(caster)
         Core.Effect.timed(VFX.doomDeath, fx, fy, 1.3, 1.7)
         Core.Effect.timed(VFX.fireExplode, fx, fy, 1.2, 2.0)
-        radialDirectionalRing(fx, fy, 330, 12, VFX.shockwave, { duration = 0.7, scale = 1.05 })
+        radialDirectionalRing(fx, fy, 400, 14, VFX.shockwave, { duration = 0.7, scale = 1.05 })
         local hits = damageEnemiesInRange(caster, owner, fx, fy, 420, finaleDmg, nil, critMult, "fire")
         if #hits > 0 then
             Core.Effect.floatText(string.format("无双乱舞 %d!", math.floor(finaleDmg)), fx, fy, {

@@ -11,16 +11,16 @@ local Defense = require "game.defense"
 ---@class GameEquipUI
 local EquipUI = {}
 
-local MODAL_W = 0.500
-local MODAL_H = 0.480
-local SLOT_W = 0.140
-local SLOT_H = 0.056
-local SLOT_STEP_X = 0.146
-local SLOT_STEP_Y = 0.060
+local MODAL_W = 0.430
+local MODAL_H = 0.420
+local SLOT_W = 0.126
+local SLOT_H = 0.052
+local SLOT_STEP_X = 0.130
+local SLOT_STEP_Y = 0.056
 local BAG_COLS = 10
-local BAG_ICON = 0.034
-local BAG_STEP = 0.037
-local BAG_ROW_STEP = 0.038
+local BAG_ICON = 0.032
+local BAG_STEP = 0.036
+local BAG_ROW_STEP = 0.036
 
 local TEX_SLOT = [[UI\Widgets\Console\Human\human-inventory-slotfiller.blp]]
 local TEX_PANEL = [[UI\Widgets\EscMenu\Human\human-options-menu-background.blp]]
@@ -293,16 +293,16 @@ local function buildModal()
     Core.UI.setRelPos(_goldText, Core.UI.Anchor.TOP, _modal, Core.UI.Anchor.TOP, 0, -0.030)
 
     -- ===== 左侧：英雄头像 + 装备属性 =====
-    _portrait = track(Core.UI.createBackdrop("eq_panel_portrait", _modal, TEX_SLOT, 0.048, 0.048))
-    Core.UI.setRelPos(_portrait, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.016, -0.050)
+    _portrait = track(Core.UI.createBackdrop("eq_panel_portrait", _modal, TEX_SLOT, 0.044, 0.044))
+    Core.UI.setRelPos(_portrait, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.014, -0.048)
 
     _heroName = track(Core.UI.createText("eq_panel_heroname", _modal, "未选择英雄", 0.0105,
-        Core.UI.Align.LEFT, 0.110, 0.016))
-    Core.UI.setRelPos(_heroName, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.070, -0.058)
+        Core.UI.Align.LEFT, 0.105, 0.016))
+    Core.UI.setRelPos(_heroName, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.064, -0.056)
 
-    _statsText = track(Core.UI.createText("eq_panel_stats", _modal, "", 0.0082,
-        Core.UI.Align.LEFT_TOP, 0.158, 0.180))
-    Core.UI.setRelPos(_statsText, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.016, -0.104)
+    _statsText = track(Core.UI.createText("eq_panel_stats", _modal, "", 0.0078,
+        Core.UI.Align.LEFT_TOP, 0.140, 0.190))
+    Core.UI.setRelPos(_statsText, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.014, -0.098)
 
     -- ===== 右侧：8 个部位穿戴槽（2 列 × 4 行）=====
     for i = 1, #EquipConfig.slots do
@@ -312,20 +312,20 @@ local function buildModal()
 
         local cell = track(Core.UI.createBackdrop("eq_slot_bg_" .. slotKey, _modal, TEX_SLOT, SLOT_W, SLOT_H))
         Core.UI.setRelPos(cell, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT,
-            0.190 + col * SLOT_STEP_X, -0.052 - row * SLOT_STEP_Y)
+            0.162 + col * SLOT_STEP_X, -0.050 - row * SLOT_STEP_Y)
         Core.UI.setAlpha(cell, 200)
 
         local icon = track(Core.UI.createBackdrop("eq_slot_icon_" .. slotKey, cell, TEX_SLOT, 0.036, 0.036))
         Core.UI.setRelPos(icon, Core.UI.Anchor.LEFT, cell, Core.UI.Anchor.LEFT, 0.006, 0)
 
         local label = track(Core.UI.createText("eq_slot_label_" .. slotKey,
-            cell, Core.Util.colorText("999999", EquipConfig.slotNames[slotKey]), 0.0072,
-            Core.UI.Align.LEFT, 0.092, 0.014))
-        Core.UI.setRelPos(label, Core.UI.Anchor.TOP_LEFT, cell, Core.UI.Anchor.TOP_LEFT, 0.047, -0.004)
+            cell, Core.Util.colorText("999999", EquipConfig.slotNames[slotKey]), 0.0070,
+            Core.UI.Align.LEFT, 0.082, 0.013))
+        Core.UI.setRelPos(label, Core.UI.Anchor.TOP_LEFT, cell, Core.UI.Anchor.TOP_LEFT, 0.043, -0.004)
 
         local nameText = track(Core.UI.createText("eq_slot_name_" .. slotKey, cell,
-            Core.Util.colorText("888888", "空"), 0.0090, Core.UI.Align.LEFT, 0.092, 0.016))
-        Core.UI.setRelPos(nameText, Core.UI.Anchor.BOTTOM_LEFT, cell, Core.UI.Anchor.BOTTOM_LEFT, 0.047, 0.003)
+            Core.Util.colorText("888888", "空"), 0.0086, Core.UI.Align.LEFT, 0.082, 0.015))
+        Core.UI.setRelPos(nameText, Core.UI.Anchor.BOTTOM_LEFT, cell, Core.UI.Anchor.BOTTOM_LEFT, 0.043, 0.003)
 
         local btn = Core.japi.DzCreateFrameByTagName("BUTTON", "eq_slot_btn_" .. slotKey, cell, "", 0)
         if btn ~= nil and btn ~= 0 then
@@ -359,7 +359,7 @@ local function buildModal()
     -- ===== 背包区（2 行 × 10 格 = 20 格）=====
     local bagLabel = track(Core.UI.createText("eq_bag_label", _modal,
         Core.Util.colorText("ffcc00", "背包"), 0.0098, Core.UI.Align.LEFT, 0.038, 0.014))
-    Core.UI.setRelPos(bagLabel, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.016, -0.300)
+    Core.UI.setRelPos(bagLabel, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.014, -0.276)
 
     for i = 1, EquipConfig.bagSize do
         local col = (i - 1) % BAG_COLS
@@ -367,7 +367,7 @@ local function buildModal()
 
         local cell = track(Core.UI.createBackdrop("eq_bag_bg_" .. i, _modal, TEX_SLOT, BAG_ICON, BAG_ICON))
         Core.UI.setRelPos(cell, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT,
-            0.056 + col * BAG_STEP, -0.294 - row * BAG_ROW_STEP)
+            0.020 + col * BAG_STEP, -0.270 - row * BAG_ROW_STEP)
         Core.UI.setAlpha(cell, 190)
 
         local icon = track(Core.UI.createBackdrop("eq_bag_icon_" .. i, cell, TEX_SLOT, BAG_ICON - 0.005, BAG_ICON - 0.005))
@@ -403,21 +403,21 @@ local function buildModal()
     end
 
     -- ===== 底部：提示框 + 一键穿戴/出售/关闭按钮 =====
-    local tipBg = track(Core.UI.createBackdrop("eq_tip_bg", _modal, TEX_SLOT, 0.356, 0.072))
-    Core.UI.setRelPos(tipBg, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.016, -0.374)
+    local tipBg = track(Core.UI.createBackdrop("eq_tip_bg", _modal, TEX_SLOT, 0.282, 0.070))
+    Core.UI.setRelPos(tipBg, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.014, -0.352)
     Core.UI.setAlpha(tipBg, 170)
 
-    _tipTitle = track(Core.UI.createText("eq_tip_title", tipBg, "", 0.0096, Core.UI.Align.LEFT, 0.344, 0.016))
-    Core.UI.setRelPos(_tipTitle, Core.UI.Anchor.TOP_LEFT, tipBg, Core.UI.Anchor.TOP_LEFT, 0.006, -0.004)
+    _tipTitle = track(Core.UI.createText("eq_tip_title", tipBg, "", 0.0090, Core.UI.Align.LEFT, 0.272, 0.015))
+    Core.UI.setRelPos(_tipTitle, Core.UI.Anchor.TOP_LEFT, tipBg, Core.UI.Anchor.TOP_LEFT, 0.005, -0.004)
 
-    _tipBody = track(Core.UI.createText("eq_tip_body", tipBg, "", 0.0082, Core.UI.Align.LEFT_TOP, 0.344, 0.048))
-    Core.UI.setRelPos(_tipBody, Core.UI.Anchor.TOP_LEFT, tipBg, Core.UI.Anchor.TOP_LEFT, 0.006, -0.020)
+    _tipBody = track(Core.UI.createText("eq_tip_body", tipBg, "", 0.0076, Core.UI.Align.LEFT_TOP, 0.272, 0.046))
+    Core.UI.setRelPos(_tipBody, Core.UI.Anchor.TOP_LEFT, tipBg, Core.UI.Anchor.TOP_LEFT, 0.005, -0.019)
 
-    createSmallButton("eq_wearall_btn", Core.Util.colorText("66ff66", "一键穿戴"), _modal, 0.380, -0.372, function()
+    createSmallButton("eq_wearall_btn", Core.Util.colorText("66ff66", "一键穿戴"), _modal, 0.302, -0.352, function()
         Core.Sync.send("eqWearAll")
     end)
 
-    local enhBtnText = createSmallButton("eq_enh_btn", Core.Util.colorText("ffaa44", "强化模式：关"), _modal, 0.380, -0.399, function()
+    local enhBtnText = createSmallButton("eq_enh_btn", Core.Util.colorText("ffaa44", "强化模式：关"), _modal, 0.302, -0.379, function()
         _enhMode = not _enhMode
         if enhBtnText ~= nil and enhBtnText ~= 0 then
             Core.japi.DzFrameSetText(enhBtnText, _enhMode
@@ -427,7 +427,7 @@ local function buildModal()
         updateTooltip()
     end)
 
-    _sellBtnText = createSmallButton("eq_sell_btn", Core.Util.colorText("ff8866", "出售模式：关"), _modal, 0.380, -0.426, function()
+    _sellBtnText = createSmallButton("eq_sell_btn", Core.Util.colorText("ff8866", "出售模式：关"), _modal, 0.302, -0.406, function()
         _sellMode = not _sellMode
         if _sellBtnText ~= nil and _sellBtnText ~= 0 then
             Core.japi.DzFrameSetText(_sellBtnText, _sellMode
@@ -437,7 +437,7 @@ local function buildModal()
         updateTooltip()
     end)
 
-    createSmallButton("eq_close_btn", Core.Util.colorText("ffcc00", "关闭装备 [EQ]"), _modal, 0.380, -0.453, function()
+    createSmallButton("eq_close_btn", Core.Util.colorText("ffcc00", "关闭装备 [EQ]"), _modal, 0.302, -0.433, function()
         _isOpen = false
         Core.UI.setVisible(_modal, false)
     end)
@@ -446,7 +446,7 @@ local function buildModal()
     renderAll()
 
     -- 定时刷新金币/属性（打开期间）
-    Core.Timer.every(0.5, function()
+    Core.Timer.every(0.15, function()
         if _isOpen then
             refreshPanel()
             renderSlots()

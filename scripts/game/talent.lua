@@ -357,40 +357,40 @@ local function buildModal()
         return
     end
 
-    _modal = track(Core.UI.createBackdrop("talent_modal", gameUI, PANEL_TEX, 0.380, 0.330))
+    _modal = track(Core.UI.createBackdrop("talent_modal", gameUI, PANEL_TEX, 0.336, 0.296))
     Core.UI.setAbsPos(_modal, Core.UI.Anchor.CENTER, 0.40, 0.330)
     Core.UI.setAlpha(_modal, 236)
 
     local title = track(Core.UI.createText("talent_title", _modal,
-        Core.Util.colorText("ffcc00", "升 级 三 选 一 — 领悟你的天赋"),
-        0.0145, Core.UI.Align.CENTER, 0.360, 0.022))
-    Core.UI.setRelPos(title, Core.UI.Anchor.TOP, _modal, Core.UI.Anchor.TOP, 0, -0.010)
+        Core.Util.colorText("ffcc00", "升级三选一"),
+        0.0135, Core.UI.Align.CENTER, 0.320, 0.020))
+    Core.UI.setRelPos(title, Core.UI.Anchor.TOP, _modal, Core.UI.Anchor.TOP, 0, -0.008)
 
     local hint = track(Core.UI.createText("talent_hint", _modal,
         Core.Util.colorText("aaaaaa", "强化自己 · 强化军团 · 削弱敌人"),
-        0.0095, Core.UI.Align.CENTER, 0.360, 0.014))
-    Core.UI.setRelPos(hint, Core.UI.Anchor.TOP, _modal, Core.UI.Anchor.TOP, 0, -0.032)
+        0.0088, Core.UI.Align.CENTER, 0.320, 0.013))
+    Core.UI.setRelPos(hint, Core.UI.Anchor.TOP, _modal, Core.UI.Anchor.TOP, 0, -0.028)
 
     for slot = 1, 3 do
-        local card = track(Core.UI.createBackdrop("talent_card_" .. slot, _modal, CARD_TEX, 0.344, 0.062))
-        Core.UI.setRelPos(card, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.018, -0.056 - (slot - 1) * 0.070)
+        local card = track(Core.UI.createBackdrop("talent_card_" .. slot, _modal, CARD_TEX, 0.300, 0.056))
+        Core.UI.setRelPos(card, Core.UI.Anchor.TOP_LEFT, _modal, Core.UI.Anchor.TOP_LEFT, 0.018, -0.050 - (slot - 1) * 0.064)
         Core.UI.setAlpha(card, 195)
 
-        local icon = track(Core.UI.createBackdrop("talent_icon_" .. slot, card, CARD_TEX, 0.038, 0.038))
-        Core.UI.setRelPos(icon, Core.UI.Anchor.LEFT, card, Core.UI.Anchor.LEFT, 0.007, 0)
+        local icon = track(Core.UI.createBackdrop("talent_icon_" .. slot, card, CARD_TEX, 0.034, 0.034))
+        Core.UI.setRelPos(icon, Core.UI.Anchor.LEFT, card, Core.UI.Anchor.LEFT, 0.006, 0)
 
-        local name = track(Core.UI.createText("talent_name_" .. slot, card, "", 0.0105,
-            Core.UI.Align.LEFT, 0.290, 0.016))
-        Core.UI.setRelPos(name, Core.UI.Anchor.TOP_LEFT, card, Core.UI.Anchor.TOP_LEFT, 0.052, -0.005)
+        local name = track(Core.UI.createText("talent_name_" .. slot, card, "", 0.0100,
+            Core.UI.Align.LEFT, 0.256, 0.015))
+        Core.UI.setRelPos(name, Core.UI.Anchor.TOP_LEFT, card, Core.UI.Anchor.TOP_LEFT, 0.046, -0.004)
 
-        local desc = track(Core.UI.createText("talent_desc_" .. slot, card, "", 0.0088,
-            Core.UI.Align.LEFT, 0.290, 0.014))
-        Core.UI.setRelPos(desc, Core.UI.Anchor.BOTTOM_LEFT, card, Core.UI.Anchor.BOTTOM_LEFT, 0.052, 0.004)
+        local desc = track(Core.UI.createText("talent_desc_" .. slot, card, "", 0.0082,
+            Core.UI.Align.LEFT, 0.256, 0.013))
+        Core.UI.setRelPos(desc, Core.UI.Anchor.BOTTOM_LEFT, card, Core.UI.Anchor.BOTTOM_LEFT, 0.046, 0.003)
 
         local btn = Core.japi.DzCreateFrameByTagName("BUTTON", "talent_btn_" .. slot, card, "", 0)
         if btn ~= nil and btn ~= 0 then
             track(btn)
-            Core.japi.DzFrameSetSize(btn, 0.344, 0.062)
+            Core.japi.DzFrameSetSize(btn, 0.300, 0.056)
             if type(Core.japi.DzFrameSetAllPoints) == "function" then
                 Core.japi.DzFrameSetAllPoints(btn, card)
             end

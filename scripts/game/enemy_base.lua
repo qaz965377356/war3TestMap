@@ -21,21 +21,36 @@ local VFX_SPAWN = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]]
 
 -- 波数对应的敌方英雄配置（波次扩展为 10 波后移至 3/6/9 波）
 local HERO_CONFIG = {
-    [3] = { id = "Udea", name = "死亡骑士", level = 5 },
-    [6] = { id = "Ulic", name = "巫妖", level = 8 },
-    [9] = { id = "Udre", name = "恐惧魔王", level = 12 },
+    [3] = { id = "Udea", name = "死亡骑士", level = 7 },
+    [6] = { id = "Ulic", name = "巫妖", level = 11 },
+    [9] = { id = "Udre", name = "恐惧魔王", level = 15 },
 }
 
 -- 常驻防守英雄（偏弱，驻守要塞；被击杀后 RESPAWN_DELAY 秒复活）
 local RESPAWN_DELAY = 40.0
-local GUARD_RADIUS = 1100    -- 常驻英雄警戒半径（以驻点为圆心）
+local GUARD_RADIUS = 1300    -- 常驻英雄警戒半径（以驻点为圆心）
 local GUARD_LEASH = 450      -- 离驻点超过该距离且无敌情时返回驻点
 local RESIDENT_HEROES = {
-    { id = "Ucrl", name = "守墓·石卫", level = 3, offsetX = -250, offsetY = -350,
-      maxHp = 1500, damage = 40, armor = 5, moveSpeed = 280, bounty = 150 },
-    { id = "Udea", name = "巡魂·暗骑", level = 3, offsetX = 250, offsetY = -350,
-      maxHp = 1350, damage = 44, armor = 4, moveSpeed = 300, bounty = 150 },
+    { id = "Ucrl", name = "守墓·石卫", level = 5, offsetX = -250, offsetY = -350,
+      maxHp = 2400, damage = 62, armor = 7, moveSpeed = 280, bounty = 200 },
+    { id = "Udea", name = "巡魂·暗骑", level = 5, offsetX = 250, offsetY = -350,
+      maxHp = 2200, damage = 68, armor = 6, moveSpeed = 300, bounty = 200 },
 }
+
+-- 三条进攻路的地穴（定时产出当前波次部队，仿照我方 AI 兵营）
+local LANE_CRYPTS = {
+    { x = -2450, y = 1850 },
+    { x = 0,     y = 2050 },
+    { x = 2450,  y = 1850 },
+}
+local LANE_UNIT_CAP = 40      -- 路上存活敌兵上限（防止堆积卡死）
+
+-- 恶魔传送门（主城后方，第 3 波起传送少量强力恶魔）
+local PORTAL_X = 0
+local PORTAL_Y = 2880
+local PORTAL_WAVE = 3
+local PORTAL_INTERVAL = 24.0
+local PORTAL_DEMON_CAP = 3    -- 同时存活的恶魔上限（强而少）
 
 ---@type unit|nil 亡灵主城（被摧毁即我方胜利）
 local _necropolis = nil
@@ -47,6 +62,18 @@ local _altar = nil
 local _abattoir = nil
 ---@type unit|nil 埋骨地（冰龙产线）
 local _boneyard = nil
+---@type unit|nil 恶魔传送门
+local _portal = nil
+---@type table[] 三路地穴状态 { unit, accum }
+local _laneCrypts = {}
+---@type integer 三路产线的轮转计数（确定性选兵种）
+local _laneTick = 0
+---@type boolean 恶魔入侵是否已首次播报
+local _portalAnnounced = false
+---@type number 传送门累计计时
+local _portalAccum = 0
+---@type table<unit, boolean> 传送门恶魔 -> true
+local _portalDemons = {}
 ---@type table<unit, integer> 额外产出单位 -> 击杀赏金
 local _units = {}
 ---@type table<unit, table> 敌方英雄 -> 机制状态
@@ -88,10 +115,19 @@ local function buildFortress()
     _altar = createBuilding("uaod", BASE_BUILD_X + 450, BASE_BUILD_Y, 3200, 5)
     _abattoir = createBuilding("uslh", BASE_BUILD_X - 950, BASE_BUILD_Y, 2600, 5) -- 屠场（憎恶线）
     _boneyard = createBuilding("ubon", BASE_BUILD_X + 950, BASE_BUILD_Y, 2600, 5) -- 埋骨地（冰龙线）
+    _portal = createBuilding("ndke", PORTAL_X, PORTAL_Y, 4200, 8) -- 恶魔传送门（主城后方）
     createBuilding("uzg1", BASE_BUILD_X - 950, BASE_BUILD_Y + 280, 1600, 6, 55)
     createBuilding("uzg1", BASE_BUILD_X + 950, BASE_BUILD_Y + 280, 1600, 6, 55)
 
-    Core.Log.info("[EnemyBase] 亡灵要塞已建立于地图上方（地穴/祭坛/屠场/埋骨地）")
+    for i = 1, #LANE_CRYPTS do
+        local cfg = LANE_CRYPTS[i]
+        _laneCrypts[#_laneCrypts + 1] = {
+            unit = createBuilding("usep", cfg.x, cfg.y, 3600, 6),
+            accum = 0,
+        }
+    end
+
+    Core.Log.info("[EnemyBase] 亡灵要塞已建立（主城/祭坛/屠场/埋骨地/传送门/三路地穴）")
 end
 
 ---从指定产线建筑放出小队（进攻玩家基地，独立于波次判定）
@@ -131,7 +167,7 @@ local function spawnSquad(wave)
 
     local enemy = Core.Player.get(Config.enemyPlayerIndex)
     local cx, cy = Core.Unit.getXY(_crypt)
-    local count = 2 + math.floor((wave - 1) / 2)
+    local count = 3 + math.floor((wave - 1) / 2)
     local typeId = "ugho"
     if wave >= 4 then
         typeId = "uabo"
@@ -139,9 +175,9 @@ local function spawnSquad(wave)
         typeId = "ucry"
     end
 
-    local maxHp = (400 + wave * 210) * EnemyScaling.getSpawnMult().hp
-    local damage = (18 + wave * 9) * EnemyScaling.getSpawnMult().dmg
-    local armor = 2 + wave + EnemyScaling.getSpawnMult().armor
+    local maxHp = (520 + wave * 260) * EnemyScaling.getSpawnMult().hp
+    local damage = (24 + wave * 11) * EnemyScaling.getSpawnMult().dmg
+    local armor = 3 + wave + EnemyScaling.getSpawnMult().armor
 
     for i = 1, count do
         local x = cx + (i - (count + 1) / 2) * 80
@@ -175,12 +211,12 @@ local function spawnHero(wave)
 
     pcall(Core.jass.SetHeroLevel, hero, cfg.level, true)
     local sm = EnemyScaling.getSpawnMult()
-    local heroDamage = (100 + wave * 34) * sm.dmg
+    local heroDamage = (130 + wave * 42) * sm.dmg
     Core.Unit.setStats(hero, {
-        maxHp = (1800 + wave * 800) * sm.hp,
+        maxHp = (2600 + wave * 1000) * sm.hp,
         maxMana = 400 + wave * 100,
         damage = heroDamage,
-        armor = 5 + wave + sm.armor,
+        armor = 7 + wave + sm.armor,
         moveSpeed = 300,
     })
     _units[hero] = 250
@@ -219,6 +255,115 @@ local function summonHeroMinions(hero, count)    local enemy = Core.Player.get(C
         end
     end
     Core.Effect.timed(VFX_SPAWN, hx, hy, 1.2, 1.3)
+end
+
+---三路地穴：定时产出当前波次部队（兵种按波次配置轮换，确定性选取）
+local function updateLaneCrypts()
+    local wave = Defense.state.currentWave
+    if wave <= 0 then
+        return
+    end
+    local waveCfg = Config.waves[wave]
+    local groups = waveCfg ~= nil and waveCfg.groups or nil
+    if groups == nil or #groups == 0 then
+        return
+    end
+    local sm = EnemyScaling.getSpawnMult()
+    _laneTick = _laneTick + 1
+    local interval = math.max(7.0, 16.0 - wave * 1.2)
+
+    -- 路上额外敌兵总量上限（含恶魔/憎恶等，防止无限堆积）
+    local alive = 0
+    for u in Core.Util.safePairs(_units) do
+        if Core.Unit.isAlive(u) then
+            alive = alive + 1
+        end
+    end
+    if alive >= LANE_UNIT_CAP then
+        return
+    end
+
+    for i = 1, #_laneCrypts do
+        local st = _laneCrypts[i]
+        if st.unit ~= nil and Core.Unit.isAlive(st.unit) then
+            st.accum = st.accum + 1
+            if st.accum >= interval then
+                st.accum = 0
+                -- 确定性兵种轮转：与crypt序号、全局tick绑定，多人同步一致
+                local group = groups[((_laneTick + i) % #groups) + 1]
+                local count = 2 + (group.count ~= nil and group.count >= 12 and 1 or 0)
+                local enemy = Core.Player.get(Config.enemyPlayerIndex)
+                local cx, cy = Core.Unit.getXY(st.unit)
+                for k = 1, count do
+                    local u = Core.Unit.create(enemy, group.typeId,
+                        cx + (k - (count + 1) / 2) * 70, cy - 100 - (k % 2) * 30, 270)
+                    if u ~= nil then
+                        Core.Unit.setStats(u, {
+                            maxHp = group.hp * sm.hp,
+                            damage = group.damage * sm.dmg,
+                            armor = group.armor + sm.armor,
+                            scale = group.scale,
+                        })
+                        _units[u] = math.max(8, math.floor(group.bounty / 2))
+                        Equipment.watchUnit(u)
+                        Core.Unit.issueAttackMove(u, Config.base.x, Config.base.y)
+                    end
+                end
+                Core.Effect.timed(VFX_SPAWN, cx, cy - 60, 0.9, 0.9)
+            end
+        end
+    end
+end
+
+---恶魔传送门：第 3 波起定时传送少量强力深渊恶魔（数量受限，威胁大）
+local function updatePortal()
+    if _portal == nil or not Core.Unit.isAlive(_portal) then
+        return
+    end
+    local wave = Defense.state.currentWave
+    if wave < PORTAL_WAVE then
+        return
+    end
+    _portalAccum = _portalAccum + 1
+    if _portalAccum < PORTAL_INTERVAL then
+        return
+    end
+    _portalAccum = 0
+
+    local aliveDemons = 0
+    for u in pairs(_portalDemons) do
+        if Core.Unit.isAlive(u) then
+            aliveDemons = aliveDemons + 1
+        else
+            _portalDemons[u] = nil
+        end
+    end
+    if aliveDemons >= PORTAL_DEMON_CAP then
+        return
+    end
+
+    local enemy = Core.Player.get(Config.enemyPlayerIndex)
+    local sm = EnemyScaling.getSpawnMult()
+    local px, py = Core.Unit.getXY(_portal)
+    local demon = Core.Unit.create(enemy, "ninf", px, py - 150, 270)
+    if demon ~= nil then
+        Core.Unit.setStats(demon, {
+            maxHp = (2400 + wave * 500) * sm.hp,
+            damage = (65 + wave * 12) * sm.dmg,
+            armor = 6 + math.floor(wave / 2) + sm.armor,
+            scale = 1.35,
+        })
+        _units[demon] = 80 + wave * 8
+        _portalDemons[demon] = true
+        Equipment.watchUnit(demon)
+        Core.Unit.issueAttackMove(demon, Config.base.x, Config.base.y)
+        Core.Effect.timed([[Units\Demon\Infernal\InfernalBirth.mdx]], px, py - 150, 1.6, 1.5)
+        if not _portalAnnounced then
+            _portalAnnounced = true
+            Core.Player.broadcast(Core.Util.colorText("ff6644",
+                "【恶魔传送门】深渊之门开启，恶魔开始入侵！摧毁传送门可终止入侵！"), 8)
+        end
+    end
 end
 
 ---创建常驻防守英雄（偏弱，驻守要塞）
@@ -295,10 +440,10 @@ local function updateHeroMechanics()
             local hx, hy = Core.Unit.getXY(hero)
             st.skillAccum = st.skillAccum + 1
 
-            -- 每 6 秒释放一次范围暗影冲击
-            if st.skillAccum >= 6 then
+            -- 每 5 秒释放一次范围暗影冲击
+            if st.skillAccum >= 5 then
                 st.skillAccum = 0
-                local targets = Core.Unit.enumInRange(hx, hy, 320, function(u)
+                local targets = Core.Unit.enumInRange(hx, hy, 380, function(u)
                     return Core.Unit.isAlive(u)
                         and Core.Unit.isEnemy(u, enemy)
                         and not Core.Unit.isStructure(u)
@@ -306,7 +451,7 @@ local function updateHeroMechanics()
                 if #targets > 0 then
                     Core.Effect.timed(VFX_SPAWN, hx, hy, 1.0, 1.5)
                     Core.Effect.floatText("暗影冲击!", hx, hy, { r = 200, g = 80, b = 255, size = 0.024 })
-                    local dmg = 65 + st.wave * 22
+                    local dmg = 90 + st.wave * 28
                     for i = 1, #targets do
                         Damage.fire { source = hero, target = targets[i], amount = dmg, type = Damage.TYPE_MAGIC }
                     end
@@ -320,8 +465,8 @@ local function updateHeroMechanics()
             -- 50% 血量召唤食尸鬼
             if not st.summoned and ratio <= 0.5 then
                 st.summoned = true
-                summonHeroMinions(hero, 4)
-                Core.Player.broadcast(Core.Util.colorText("cc66ff", "【敌方英雄】召唤了 4 只食尸鬼助战！"), 6)
+                summonHeroMinions(hero, 6)
+                Core.Player.broadcast(Core.Util.colorText("cc66ff", "【敌方英雄】召唤了 6 只食尸鬼助战！"), 6)
             end
 
             -- 25% 血量狂暴
@@ -393,6 +538,8 @@ local function productionTick()
 
     updateHeroMechanics()
     updateResidentHeroes()
+    updateLaneCrypts()
+    updatePortal()
 end
 
 ---敌方基地单位死亡：建筑被摧毁提示与额外单位赏金
@@ -417,6 +564,17 @@ local function onEnemyDeath(dyingUnit, killingUnit)
     elseif dyingUnit == _boneyard then
         _boneyard = nil
         Core.Player.broadcast(Core.Util.colorText("66ff66", "【敌方基地】埋骨地被摧毁，冰龙增援停止！"), 10)
+    elseif dyingUnit == _portal then
+        _portal = nil
+        Core.Player.broadcast(Core.Util.colorText("66ff66", "【敌方基地】恶魔传送门被摧毁，深渊入侵终止！"), 10)
+    end
+
+    for i = #_laneCrypts, 1, -1 do
+        if _laneCrypts[i].unit == dyingUnit then
+            table.remove(_laneCrypts, i)
+            Core.Player.broadcast(Core.Util.colorText("66ff66",
+                "【敌方基地】一路地穴被摧毁，该路增援停止！"), 8)
+        end
     end
 
     _heroStates[dyingUnit] = nil

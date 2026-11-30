@@ -9,9 +9,10 @@ local Timer = require "core.timer"
 local Effect = {}
 
 ---方向特效模型基准朝向修正（度）。
----YD 系 EXEffectMatRotateZ 为增量弧度旋转；不同特效模型在未旋转时的默认朝向可能相差
----90/180 度，若某类方向特效整体偏转，调整此常量即可全局对齐。
-Effect.YAW_OFFSET_DEG = 0
+---War3 模型（含特效 mdx）的默认朝向对应单位面向角 270°（正南），而技能代码里的世界角
+---以 0°=正东计，故统一偏移 -270° 对齐：实际旋转 = 世界角 + YAW_OFFSET_DEG。
+---若个别模型仍整体偏转（差 90/180 度），调整此常量即可全局对齐。
+Effect.YAW_OFFSET_DEG = -270
 
 ---应用 yd_jass_api 特效变换参数（不支持时安全跳过）
 ---@param e effect 特效句柄

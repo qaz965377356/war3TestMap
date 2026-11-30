@@ -206,7 +206,7 @@ local function buildModal()
     Core.UI.setVisible(_modal, false)
 
     -- 打开期间定时刷新等级/费用/金币显示
-    Core.Timer.every(0.5, function()
+    Core.Timer.every(0.15, function()
         if not _isOpen or _modal == nil or _modal == 0 then
             return
         end

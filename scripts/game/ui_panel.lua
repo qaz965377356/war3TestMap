@@ -13,7 +13,7 @@ local Army = require "game.army"
 ---@class GameUIPanel
 local UIPanel = {}
 
-local PANEL_W = 0.128
+local PANEL_W = 0.116
 local PANEL_FULL_H = 0.380
 local PANEL_MINI_H = 0.028
 
@@ -500,7 +500,15 @@ function UIPanel.init()
     createHelpModal(gameUI)
 
     refreshPanel()
-    Core.Timer.every(0.5, refreshPanel)
+    Core.Timer.every(0.15, refreshPanel)
+
+    -- 默认收起面板：需要时点「展开」（减少占屏，避免遮挡操作）
+    if _collapseBtn ~= nil and _collapseBtn ~= 0 and _contentBox ~= nil and _contentBox ~= 0 then
+        _isCollapsed = true
+        Core.UI.setVisible(_contentBox, false)
+        Core.japi.DzFrameSetSize(_panelBg, PANEL_W, PANEL_MINI_H)
+        Core.japi.DzFrameSetText(_collapseText, "展开")
+    end
     Core.Log.info("[UIPanel] 左侧战术指令 UI 面板初始化完成")
 end
 

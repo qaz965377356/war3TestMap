@@ -554,7 +554,7 @@ SKILL_RECORDS = [
         "levels": 1,
         "Buttonpos": 3,
         "Buttonpos1": 2,
-        "Art": r"ReplaceableTextures\CommandButtons\BTNBladeMaster.blp",
+        "Art": r"ReplaceableTextures\CommandButtons\BTNWhirlwind.blp",
         "CasterArt": "_",
         "TargetArt": "_",
         "SpecialArt": "_",

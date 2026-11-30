@@ -343,7 +343,7 @@ function Shop.init()
         handleBuy(p, items[num].id)
     end)
 
-    Core.Timer.every(0.5, Shop.refreshGold)
+    Core.Timer.every(0.15, Shop.refreshGold)
     Core.Log.info("[Shop] 装备商店初始化完成，商品数:", #getItems())
 end
 
