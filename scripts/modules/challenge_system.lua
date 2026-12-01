@@ -517,6 +517,49 @@ local function onChalBossDeath(dyingUnit, killingUnit)
     -- 经验挑战：击杀经验由引擎按首领等级结算，无需额外发放
 end
 
+---读取挑战入口状态（HUD 挑战按钮/面板渲染用）
+---@return table { gear={tier,maxTier,ready,remain}, trial={...}, goblin={...} }
+function Challenge.getEntryStates()
+    local function entry(kind, cfg)
+        local ready, remain = cooldownReady(kind)
+        return { ready = ready, remain = remain, wave = cfg.wave, cost = cfg.cost or 0 }
+    end
+    return {
+        gear = {
+            tier = Challenge.getGearTier(),
+            maxTier = Challenge.getMaxGearTier(),
+            ready = select(1, cooldownReady("gear")),
+            remain = select(2, cooldownReady("gear")),
+            wave = ChallengesCfg.challenges.gear.wave,
+            cost = ChallengesCfg.challenges.gear.cost,
+            busy = _activeBoss ~= nil,
+        },
+        trial = entry("trial", ChallengesCfg.trial),
+        goblin = entry("goblin", ChallengesCfg.goblin),
+        busy = _activeBoss ~= nil,
+    }
+end
+
+---金币直购挑战（挑战面板用；与 NPC 挑战令同管线，失败自动退款）
+---@param p player
+---@param kind string
+---@return boolean
+function Challenge.purchaseDirect(p, kind)
+    local cfg = ChallengesCfg.challenges[kind]
+    if cfg == nil or p == nil then
+        return false
+    end
+    if not Bridge.Player.spendGold(p, cfg.cost) then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
+            string.format("金币不足（%s 需要 %d 金币）。", cfg.name, cfg.cost)), 4)
+        return false
+    end
+    if not Challenge.purchase(p, kind) then
+        -- purchase 内部已退款（含冷却/解锁/占用路径）
+    end
+    return true
+end
+
 ---输出挑战列表到聊天区（说明与解锁条件）
 ---@param p player
 local function sendChallengeList(p)
@@ -568,6 +611,9 @@ function Challenge.init()
     Bridge.Event.onSellItem(onSellItem)
 
     -- 挑战面板同步通道 + 1s 心跳（试炼/哥布林倒计时与冷却计数）
+    UiSync.register("challengeBuy", function(p, payload)
+        Challenge.purchaseDirect(p, tostring(payload or ""))
+    end)
     UiSync.register("challengeTrial", function(p)
         Challenge.startTrial(p)
     end)

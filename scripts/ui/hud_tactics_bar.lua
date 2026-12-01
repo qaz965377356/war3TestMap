@@ -20,6 +20,12 @@ local PANEL_MINI_H = 0.028
 
 ---@type CoreActionButton[]
 local _buttons = {}
+---@type table<string, any> 按钮 id -> 按钮对象（新增战术/挑战按钮按 id 刷新）
+local _buttonsById = {}
+---@type any|nil 三路兵团兵力显示文本
+local _laneCountsText = nil
+---@type any|nil 挑战就绪小红点
+local _challengeDot = nil
 ---@type string|nil 仅本机 UI 悬停态，禁止被同步游戏逻辑读取
 local _hoveredId = nil
 local _isCollapsed = false
@@ -210,6 +216,47 @@ local function refreshPanel()
         updateHoveredTooltip(lp)
     end
 
+    -- 三路兵团兵力 + 战术按钮冷却 + 挑战红点（附加区；数据源均为同步状态）
+    if _laneCountsText ~= nil and _laneCountsText ~= 0 then
+        local AITeam = require "modules.ally_ai"
+        local counts = AITeam.getLaneFighterCounts()
+        Bridge.japi.DzFrameSetText(_laneCountsText, Bridge.Util.colorText("a7b0c0",
+            string.format("三路兵团 |cffff6a3d%d|r |cff5ce1e6%d|r |cffb86bff%d|r",
+                counts[1] or 0, counts[2] or 0, counts[3] or 0)))
+    end
+    do
+        local AITeam = require "modules.ally_ai"
+        local ts = AITeam.getTacticState()
+        local defs = { { id = "tacticHold", key = "hold" }, { id = "tacticPush", key = "push_all" }, { id = "tacticVolley", key = "volley" } }
+        for i = 1, #defs do
+            local btn = _buttonsById[defs[i].id]
+            if btn ~= nil and btn.setSubText ~= nil then
+                local cd = ts.ready[defs[i].key] or 0
+                local def = ts.defs[defs[i].key]
+                if cd > 0 then
+                    btn.setSubText(Bridge.Util.colorText("e5484d", "冷却 " .. cd .. "s"))
+                elseif (def.cost or 0) > 0 then
+                    btn.setSubText(Bridge.Util.colorText("f5c451", def.cost .. "G"))
+                else
+                    btn.setSubText(Bridge.Util.colorText("66ff66", "免费"))
+                end
+            end
+        end
+        local Challenge = require "modules.challenge_system"
+        local st = Challenge.getEntryStates()
+        if _challengeDot ~= nil and _challengeDot ~= 0 then
+            local anyReady = (st.gear.ready and not st.busy)
+                or (st.trial.ready and not st.busy and Defense.state.currentWave >= st.trial.wave)
+                or (st.goblin.ready and not st.busy and Defense.state.currentWave >= st.goblin.wave)
+            Bridge.UI.setVisible(_challengeDot, anyReady == true)
+        end
+        local chBtn = _buttonsById["challenge"]
+        if chBtn ~= nil and chBtn.setSubText ~= nil then
+            chBtn.setSubText(st.busy and Bridge.Util.colorText("e5484d", "占用中")
+                or Bridge.Util.colorText("a7b0c0", "T" .. st.gear.tier .. " 就绪"))
+        end
+    end
+
     if gameOver then
         return false
     end
@@ -347,6 +394,22 @@ local function initTooltipBuilders()
             return "|cffffcc00装备商城 [-eqshop]|r",
                 "网格商城购买基础与附魔装备（含顺劈/分裂/元素附魔流派）。|n装备入背包后经装备面板穿戴生效。"
         end,
+        tacticHold = function()
+            return "|cff5ce1e6铁壁固守（免费，冷却 120s）|r",
+                "全部友军部队回防主基地固守 25 秒。|n波次高压时保住基地与箭塔。"
+        end,
+        tacticPush = function()
+            return "|cff66ff66全线反推（150G，冷却 90s）|r",
+                "守卫部队也加入进攻，全线压制推进 20 秒。|n清完波次后反推进攻亡灵要塞。"
+        end,
+        tacticVolley = function()
+            return "|cffb86bff元素齐射（200G，冷却 60s）|r",
+                "三路友军对防区内敌人打出五系元素齐射，|n英雄周围出现可见锁定特效圈。"
+        end,
+        challenge = function()
+            return "|cfff5c451战场挑战|r",
+                "打开挑战面板：传奇装备 Boss（T1~T5 阶位）、|n元素试炼碑、贪婪秘境哥布林。|n开启挑战不会暂停波次倒计时！"
+        end,
     }
 end
 
@@ -471,6 +534,30 @@ function UIPanel.init()
             icon = [[ReplaceableTextures\CommandButtons\BTNTomeOfRetraining.blp]],
             isLocalModal = true,
         },
+        {
+            id = "tacticHold",
+            title = "铁壁固守",
+            icon = [[ReplaceableTextures\CommandButtons\BTNHumanArmorUpThree.blp]],
+            syncAction = "tacticHold",
+        },
+        {
+            id = "tacticPush",
+            title = "全线反推",
+            icon = [[ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp]],
+            syncAction = "tacticPush",
+        },
+        {
+            id = "tacticVolley",
+            title = "元素齐射",
+            icon = [[ReplaceableTextures\CommandButtons\BTNOrbOfLightning.blp]],
+            syncAction = "tacticVolley",
+        },
+        {
+            id = "challenge",
+            title = "战场挑战",
+            icon = [[ReplaceableTextures\CommandButtons\BTNChestOfGold.blp]],
+            localAction = "challenge",
+        },
     }
 
     local parentBox = (_contentBox ~= nil and _contentBox ~= 0) and _contentBox or _panelBg
@@ -493,6 +580,9 @@ function UIPanel.init()
                     EquipUI.toggleModal()
                 elseif item.localAction == "army" then
                     Army.toggleModal()
+                elseif item.localAction == "challenge" then
+                    local ChallengeUI = require "ui.panel_challenge"
+                    ChallengeUI.toggleModal()
                 elseif item.isLocalModal then
                     _isHelpOpen = not _isHelpOpen
                     Bridge.UI.setVisible(_helpBg, _isHelpOpen)
@@ -514,6 +604,20 @@ function UIPanel.init()
         })
         Bridge.UI.setRelPos(btn.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0.001, -(idx - 1) * 0.0345)
         _buttons[idx] = btn
+        _buttonsById[item.id] = btn
+    end
+
+    -- 三路协防兵团兵力显示（面板顶部；0.15s 节流刷新）
+    _laneCountsText = Bridge.UI.createText("def_ui_lanes", _panelBg,
+        "", 0.0088, Bridge.UI.Align.LEFT, PANEL_W - 0.05, 0.014)
+    Bridge.UI.setRelPos(_laneCountsText, Bridge.UI.Anchor.TOP_LEFT, _panelBg, Bridge.UI.Anchor.TOP_LEFT, 0.036, -0.0065)
+
+    -- 战场挑战就绪小红点（挑战按钮右上角）
+    local chBtn = _buttonsById["challenge"]
+    if chBtn ~= nil and chBtn.root ~= nil and chBtn.root ~= 0 then
+        _challengeDot = Bridge.UI.createBackdrop("def_ui_ch_dot", chBtn.root,
+            [[ReplaceableTextures\CommandButtons\BTNTimeWarP.blp]], 0.010, 0.010)
+        Bridge.UI.setRelPos(_challengeDot, Bridge.UI.Anchor.TOP_RIGHT, chBtn.root, Bridge.UI.Anchor.TOP_RIGHT, -0.004, -0.002)
     end
 
     createTooltipWindow(gameUI)

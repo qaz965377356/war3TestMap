@@ -3,6 +3,8 @@
 ---所有点击/悬停均为本机 UI 行为：穿戴/卸下/出售/一键穿戴通过 Bridge.Sync 广播后在同步回调中执行
 
 local Bridge = require "bridge.engine_bridge"
+local UiPool = require "ui.ui_pool"
+local UiKit = require "ui.ui_kit"
 local UiSync = require "core.ui_sync"
 local Config = require "config.init"
 local EquipConfig = require "config.items_cfg"
@@ -44,6 +46,14 @@ local _slotCells = {}
 local _bagCells = {}
 
 local _isOpen = false
+---@type any|nil 强化石/洗炼石货币文本
+local _stonesText = nil
+---@type any|nil 自动熔炼按钮文本
+local _autoBtnText = nil
+local _autoSalvageOn = false
+---@type table[] 已选天赋图标带槽位
+local _talentBand = {}
+local renderTalentBand -- 前向声明（0.15s 循环在其定义前引用）
 local _sellMode = false
 local _enhMode = false
 ---@type table|nil 本机悬停状态 { kind="slot"|"bag", key/idx } 仅用于本机提示
@@ -447,12 +457,43 @@ local function buildModal()
         updateTooltip()
     end)
 
+    -- ===== 养成扩展条（规格书 组件 E·1：货币 / 熔炼 / 已选天赋带）=====
+    _stonesText = track(Bridge.UI.createText("eq_stones", _modal, "", 0.0088,
+        Bridge.UI.Align.LEFT, 0.280, 0.014))
+    Bridge.UI.setRelPos(_stonesText, Bridge.UI.Anchor.TOP_LEFT, _modal, Bridge.UI.Anchor.TOP_LEFT, 0.014, -0.336)
+
+    createSmallButton("eq_salvage_btn", Bridge.Util.colorText("f5c451", "一键熔炼≤蓝装"), _modal, 0.166, -0.460, function()
+        UiSync.request("eqSalvageAll", "2")
+    end)
+    _autoBtnText = createSmallButton("eq_auto_btn", Bridge.Util.colorText("cccccc", "自动熔炼：关"), _modal, 0.302, -0.460, function()
+        _autoSalvageOn = not _autoSalvageOn
+        UiSync.request("eqAutoSalvage", _autoSalvageOn and "2" or "0")
+        if _autoBtnText ~= nil and _autoBtnText ~= 0 then
+            Bridge.japi.DzFrameSetText(_autoBtnText, _autoSalvageOn
+                and Bridge.Util.colorText("f5c451", "自动熔炼：开")
+                or Bridge.Util.colorText("cccccc", "自动熔炼：关"))
+        end
+    end)
+
+    -- 已选天赋图标带（左外竖排 2 列；最多 8 个，含等级角标文字）
+    for ti = 1, 8 do
+        local col = (ti - 1) % 2
+        local row = math.floor((ti - 1) / 2)
+        local icon = track(Bridge.UI.createBackdrop("eq_talent_" .. ti, _modal,
+            [[UI\Widgets\Console\Human\human-inventory-slotfiller.blp]], 0.024, 0.024))
+        Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.TOP_RIGHT, _modal, Bridge.UI.Anchor.TOP_LEFT, -(0.004 + col * 0.026), -(0.030 + row * 0.027))
+        local tcount = track(Bridge.UI.createText("eq_talent_n_" .. ti, icon, "", 0.0072,
+            Bridge.UI.Align.RIGHT, 0.024, 0.010))
+        Bridge.UI.setRelPos(tcount, Bridge.UI.Anchor.BOTTOM_RIGHT, icon, Bridge.UI.Anchor.BOTTOM_RIGHT, -0.001, 0.0005)
+        _talentBand[ti] = { icon = icon, count = tcount }
+    end
+
     createSmallButton("eq_close_btn", Bridge.Util.colorText("ffcc00", "关闭装备 [EQ]"), _modal, 0.302, -0.433, function()
-        _isOpen = false
-        Bridge.UI.setVisible(_modal, false)
+        UiPool.close("equip")
     end)
 
     Bridge.UI.setVisible(_modal, false)
+    UiPool.register("equip", _modal, { layer = 2, group = "drawer", visible = false })
     renderAll()
 
     -- 定时刷新金币/属性（打开期间）
@@ -461,27 +502,69 @@ local function buildModal()
             refreshPanel()
             renderSlots()
             renderBag()
+            -- 货币 + 自动熔炼状态
+            if _stonesText ~= nil and _stonesText ~= 0 then
+                Bridge.japi.DzFrameSetText(_stonesText,
+                    UiKit.Color("gold", "强化石 " .. UiKit.FormatNumber(Equipment.getForgeStones()))
+                    .. "  " .. UiKit.Color("textSub", "洗炼石 " .. Equipment.getRerollStones())
+                    .. "  " .. UiKit.Color("textSub", "（熔炼装备得强化石；哥布林掉洗炼石）"))
+            end
+            local autoR = require("modules.defense").state.autoSalvageRarity or 0
+            local shown = autoR > 0
+            if _autoBtnText ~= nil and _autoBtnText ~= 0 then
+                Bridge.japi.DzFrameSetText(_autoBtnText, shown
+                    and Bridge.Util.colorText("f5c451", "自动熔炼：开")
+                    or Bridge.Util.colorText("cccccc", "自动熔炼：关"))
+            end
+            renderTalentBand()
         end
     end)
 end
 
+---渲染已选天赋图标带（本机；数据 Defense.state.heroTalentList[pid] = { {id, count}... }）
+function renderTalentBand()
+    local lp = Bridge.Player.localPlayer()
+    local pid = lp ~= nil and Bridge.Player.idOf(lp) or -1
+    local Defense = require "modules.defense"
+    local list = Defense.state.heroTalentList ~= nil and Defense.state.heroTalentList[pid] or nil
+    local TalentsCfg = require "config.talents_cfg"
+    local shown = 0
+    if list ~= nil then
+        for i = 1, #list do
+            local item = list[i]
+            if shown < 8 then
+                shown = shown + 1
+                local slot = _talentBand[shown]
+                local def = TalentsCfg.poolById[item.id]
+                if def ~= nil then
+                    Bridge.UI.setTexture(slot.icon, def.icon)
+                    Bridge.japi.DzFrameSetText(slot.count, Bridge.Util.colorText("f5c451", tostring(item.count or 1)))
+                end
+                Bridge.UI.setVisible(slot.icon, true)
+            end
+        end
+    end
+    for i = shown + 1, 8 do
+        if _talentBand[i] ~= nil then
+            Bridge.UI.setVisible(_talentBand[i].icon, false)
+        end
+    end
+end
+
 ---本机打开/关闭装备面板
 function EquipUI.toggleModal()
+    buildModal()
     if _modal == nil or _modal == 0 then
-        Bridge.Player.msg(Bridge.Player.localPlayer(),
-            Bridge.Util.colorText("ffcc00", "当前环境无法打开装备面板，请使用指令：-eqw 背包号 穿戴 / -equ 部位 卸下。"), 5)
         return
     end
-    _isOpen = not _isOpen
+    UiPool.toggle("equip")
+    _isOpen = UiPool.isVisible("equip")
     Bridge.UI.setVisible(_modal, _isOpen)
     if _isOpen then
-        _sellMode = false
-        _enhMode = false
-        if _sellBtnText ~= nil and _sellBtnText ~= 0 then
-            Bridge.japi.DzFrameSetText(_sellBtnText, Bridge.Util.colorText("ff8866", "出售模式：关"))
-        end
+        refreshPanel()
         renderAll()
     end
+
 end
 
 ---初始化装备面板

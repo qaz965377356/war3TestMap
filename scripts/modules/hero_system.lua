@@ -172,6 +172,10 @@ function Hero.createForPlayer(p, option)
     -- 注册到装备系统（记录属性基线并应用初始装备）
     Equipment.registerHero(p, hero)
 
+    -- 英雄专属微件类型（维拉/霍克；widget_hero_spec 读取）
+    Defense.state.heroSpecWidget = Defense.state.heroSpecWidget or {}
+    Defense.state.heroSpecWidget[pid] = option.specWidget
+
     _heroesByPlayerId[pid] = hero
     Bridge.Player.selectUnit(p, hero)
     Bridge.Player.panCamera(p, x, y, 0.2)

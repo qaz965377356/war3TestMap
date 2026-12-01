@@ -193,14 +193,30 @@ local function buildUI()
     end
 
     local options = getOptions()
-    local rows = math.ceil(#options / 2)
+    -- 3+3+2 行布局（规格书 3+2 的 8 英雄适配；无需压缩单卡宽度）
+    local ROW_COUNTS = { 3, 3, 2 }
+    local rows = 0
+    do
+        local remaining = #options
+        for ri = 1, #ROW_COUNTS do
+            if remaining > 0 then
+                rows = rows + 1
+                remaining = remaining - ROW_COUNTS[ri]
+            end
+        end
+        while remaining > 0 do
+            rows = rows + 1
+            remaining = remaining - 3
+        end
+    end
+    local panelW = 0.570
     local panelH = 0.056 + rows * 0.078 + 0.050
 
     _uiRoot = track(Bridge.UI.createBackdrop(
         "hero_pick_root",
         gameUI,
         UIStyle.PANEL_TEX,
-        0.380,
+        panelW,
         panelH
     ))
     Bridge.UI.setAbsPos(_uiRoot, Bridge.UI.Anchor.CENTER, 0.40, UIStyle.PANEL_CENTER_Y)
@@ -220,21 +236,31 @@ local function buildUI()
     _uiTimer = track(Bridge.UI.createText("hero_pick_timer", _uiRoot, "", 0.0105, Bridge.UI.Align.CENTER, 0.360, 0.016))
     Bridge.UI.setRelPos(_uiTimer, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.030)
 
-    for idx = 1, #options do
-        local col = (idx - 1) % 2
-        local row = math.floor((idx - 1) / 2)
-        createCard(_uiRoot, idx, options[idx])
-        Bridge.UI.setRelPos(
-            _cards[idx].bg,
-            Bridge.UI.Anchor.TOP_LEFT,
-            _uiRoot,
-            Bridge.UI.Anchor.TOP_LEFT,
-            0.009 + col * 0.186,
-            -0.052 - row * 0.078
-        )
+    do
+        local idx = 1
+        for row = 0, rows - 1 do
+            local count = ROW_COUNTS[row + 1] or 3
+            -- 本行居中：总宽 = count*0.186，起始 x = (panelW - 总宽 - 0.018)/2
+            local totalW = count * 0.186
+            local startX = (panelW - totalW) / 2
+            for col = 0, count - 1 do
+                if idx <= #options then
+                    createCard(_uiRoot, idx, options[idx])
+                    Bridge.UI.setRelPos(
+                        _cards[idx].bg,
+                        Bridge.UI.Anchor.TOP_LEFT,
+                        _uiRoot,
+                        Bridge.UI.Anchor.TOP_LEFT,
+                        startX + col * 0.186,
+                        -0.052 - row * 0.078
+                    )
+                    idx = idx + 1
+                end
+            end
+        end
     end
 
-    _uiStatus = track(Bridge.UI.createText("hero_pick_status", _uiRoot, "", 0.0098, Bridge.UI.Align.CENTER, 0.360, 0.030))
+    _uiStatus = track(Bridge.UI.createText("hero_pick_status", _uiRoot, "", 0.0098, Bridge.UI.Align.CENTER, panelW - 0.020, 0.030))
     Bridge.UI.setRelPos(_uiStatus, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -(0.052 + rows * 0.078 + 0.006))
 end
 
@@ -354,6 +380,13 @@ finishSelection = function(isTimeout)
     end
 
     UIPanel.init()
+    local TopBar = require "ui.hud_top_bar"
+    TopBar.init()
+    local SpecWidget = require "ui.widget_hero_spec"
+    SpecWidget.init()
+    local ChallengeUI = require "ui.panel_challenge"
+    ChallengeUI.open()
+    ChallengeUI.close() -- 预创建进复用池
     Waves.start()
 
     Bridge.Log.info("[HeroSelect] 选人结束, 超时=", isTimeout, "自动分配=", autoCount)
@@ -433,6 +466,13 @@ function HeroSelect.start()
     if total == 0 then
         _finished = true
         UIPanel.init()
+    local TopBar = require "ui.hud_top_bar"
+    TopBar.init()
+    local SpecWidget = require "ui.widget_hero_spec"
+    SpecWidget.init()
+    local ChallengeUI = require "ui.panel_challenge"
+    ChallengeUI.open()
+    ChallengeUI.close() -- 预创建进复用池
         Waves.start()
         Bridge.Log.warn("[HeroSelect] 无在线玩家，直接开启战斗")
         return

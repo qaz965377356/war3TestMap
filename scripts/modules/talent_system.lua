@@ -199,6 +199,22 @@ function Talent.pick(p, id)
         return math.floor(v * mult + 0.5)
     end
 
+    -- 记录已选天赋列表（装备面板已选天赋图标带数据源）
+    Defense.state.heroTalentList = Defense.state.heroTalentList or {}
+    Defense.state.heroTalentList[pid] = Defense.state.heroTalentList[pid] or {}
+    local talentList = Defense.state.heroTalentList[pid]
+    local found = false
+    for ti = 1, #talentList do
+        if talentList[ti].id == id then
+            talentList[ti].count = (talentList[ti].count or 1) + 1
+            found = true
+            break
+        end
+    end
+    if not found then
+        talentList[#talentList + 1] = { id = id, count = 1 }
+    end
+
     if opt.kind == "hero" then
         local talents = getHeroTalents(pid)
         -- 词条键排序后累加（收集-排序-遍历，防异步铁律）
@@ -387,6 +403,15 @@ local function buildModal()
     _modal = track(Bridge.UI.createBackdrop("talent_modal", gameUI, PANEL_TEX, 0.336, 0.336))
     Bridge.UI.setAbsPos(_modal, Bridge.UI.Anchor.CENTER, 0.40, 0.330)
     Bridge.UI.setAlpha(_modal, 236)
+    -- 暗色底叠加（规格书 Tokens：黑曜石底观感）
+    do
+        local dark = track(Bridge.UI.createBackdrop("talent_modal_dark", _modal,
+            [[ReplaceableTextures\CameraMasks\Black_Mask.blp]], 0.336, 0.336))
+        Bridge.UI.setAlpha(dark, 120)
+        if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
+            Bridge.japi.DzFrameSetAllPoints(dark, _modal)
+        end
+    end
 
     local title = track(Bridge.UI.createText("talent_title", _modal,
         Bridge.Util.colorText("ffcc00", "升级三选一"),
