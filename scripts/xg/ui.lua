@@ -261,10 +261,15 @@ end
 
 ---将子控件设为不拦截鼠标追踪事件（确保顶层 BUTTON 稳定响应悬停与点击）
 ---@param frame any 界面句柄
-local function ignoreTrackEvents(frame)
+---@param ignore boolean|nil 默认 true（穿透鼠标）
+function UI.setIgnoreTrackEvents(frame, ignore)
     if frame ~= nil and frame ~= 0 and type(japi.DzFrameSetIgnoreTrackEvents) == "function" then
-        pcall(japi.DzFrameSetIgnoreTrackEvents, frame, true)
+        pcall(japi.DzFrameSetIgnoreTrackEvents, frame, ignore ~= false)
     end
+end
+
+local function ignoreTrackEvents(frame)
+    UI.setIgnoreTrackEvents(frame, true)
 end
 
 ---@class CoreActionButton

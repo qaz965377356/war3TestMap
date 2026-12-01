@@ -81,6 +81,10 @@ VFX.phoenixOrb = [[Abilities\Weapons\PhoenixMissile\Phoenix_Missile.mdx]]
 -- Buff key：技能减速 / 圣炎灵盾（生命周期承载于 core.buff_manager，死亡自动回收）
 local KEY_SLOW = "skill_slow"
 local KEY_HOLY_SHIELD = "skill_holy_shield"
+-- 展示用 Buff key：特效由各自技能逻辑负责，此处只为状态栏提供图标与倒计时（见 config/buff_vfx_cfg）
+local KEY_WAR_ROAR = "skill_war_roar"
+local KEY_GALE_STANCE = "skill_gale_stance"
+local KEY_BLADE_STORM = "skill_blade_storm"
 
 ---读取英雄当前等级与总智力（含绿字属性）
 ---@param caster unit
@@ -245,7 +249,7 @@ local function radialDirectionalRing(x, y, radius, count, modelPath, opts)
     for i = 1, count do
         local deg = (i - 1) * 360 / count + (cfg.angleOffset or 0)
         local px, py = Bridge.Util.polarOffset(x, y, radius, deg)
-        Bridge.Effect.timed(modelPath, px, py, duration, { scale = scale, yawDeg = deg })
+        Bridge.Effect.timed(modelPath, px, py, duration, { scale = scale, yawDeg = deg }, { core = true })
     end
 end
 
@@ -261,18 +265,20 @@ local function castBlazingMeteor(caster, tx, ty)
     local dotDmg = 25 + lv * 5 + intVal * 0.7
 
     -- 0.0s 施法与落地预警阵 + 天火陨石
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
     Bridge.Effect.onUnit(VFX.markChaos, caster, "origin", 0.9)
-    Bridge.Effect.timed(VFX.flameTarget, tx, ty, 1.3, 1.35)
-    Bridge.Effect.timed(VFX.infernal, tx, ty, 1.4, 1.2)
+    Bridge.Effect.timed(VFX.flameTarget, tx, ty, 1.3, 1.35, { core = true })
+    Bridge.Effect.timed(VFX.infernal, tx, ty, 1.4, 1.25, { core = true })
+    Bridge.Effect.floatText("炽焰陨星!", tx, ty, { r = 255, g = 120, b = 45, size = 0.025, z = 60 })
 
     -- 0.35s 中心剧烈爆裂与主伤害
     Bridge.Timer.after(0.35, function()
         if Defense.state.isGameOver then
             return
         end
-        Bridge.Effect.timed(VFX.fireExplode, tx, ty, 1.2, 1.65)
-        Bridge.Effect.timed(VFX.volcano, tx, ty, 1.2, 1.0)
-        Bridge.Effect.timed(VFX.thunderClap, tx, ty, 1.0, 1.3)
+        Bridge.Effect.timed(VFX.fireExplode, tx, ty, 1.2, 1.7, { core = true })
+        Bridge.Effect.timed(VFX.volcano, tx, ty, 1.2, 1.05, { core = true })
+        Bridge.Effect.timed(VFX.thunderClap, tx, ty, 1.0, 1.3, { core = true })
 
         local hits = damageEnemiesInRange(caster, owner, tx, ty, 280, burstDmg, function(target)
             Bridge.Effect.onUnit(VFX.flameEmbers, target, "chest", 0.9)
@@ -338,10 +344,13 @@ local function castFrostArray(caster, tx, ty)
     local shatterDmg = 65 + lv * 12 + intVal * 1.5
 
     -- 0.0s 六角星阵初始化
-    Bridge.Effect.timed(VFX.blizzard, tx, ty, 1.3, 1.4)
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
+    Bridge.Effect.onUnit(VFX.brilliance, caster, "origin", 0.8)
+    Bridge.Effect.timed(VFX.blizzard, tx, ty, 1.3, 1.45, { core = true })
+    Bridge.Effect.floatText("极寒星阵!", tx, ty, { r = 110, g = 220, b = 255, size = 0.025, z = 60 })
     for i = 1, 6 do
         local px, py = Bridge.Util.polarOffset(tx, ty, 240, (i - 1) * 60)
-        Bridge.Effect.timed(VFX.frostNova, px, py, 1.0, 0.9)
+        Bridge.Effect.timed(VFX.frostNova, px, py, 1.0, 0.95, { core = true })
     end
 
     -- 0.15s 起共 4 波旋转暴雪（每 0.30s）
@@ -381,10 +390,10 @@ local function castFrostArray(caster, tx, ty)
         if Defense.state.isGameOver then
             return
         end
-        Bridge.Effect.timed(VFX.frostNova, tx, ty, 1.1, 1.8)
+        Bridge.Effect.timed(VFX.frostNova, tx, ty, 1.1, 1.85, { core = true })
         for i = 1, 8 do
             local px, py = Bridge.Util.polarOffset(tx, ty, 220, (i - 1) * 45)
-            Bridge.Effect.timed(VFX.frostNova, px, py, 0.9, 1.0)
+            Bridge.Effect.timed(VFX.frostNova, px, py, 0.9, 1.0, { core = true })
         end
         local hits = damageEnemiesInRange(caster, owner, tx, ty, 330, shatterDmg, function(target)
             applySlow(target, 0.40, 3.0)
@@ -413,13 +422,14 @@ local function castHolyFlameShield(caster)
 
     local hx, hy = Bridge.Unit.getXY(caster)
     local critMult = Equipment.rollSpellCrit(caster, hx, hy)
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
     Bridge.Unit.heal(caster, healAmount)
     Bridge.Effect.onUnit(VFX.holyBolt, caster, "origin", 1.1)
-    Bridge.Effect.timed(VFX.resurrect, hx, hy, 1.2, 1.2)
+    Bridge.Effect.timed(VFX.resurrect, hx, hy, 1.2, 1.3, { core = true })
     Bridge.Effect.onUnit(VFX.divineShield, caster, "origin", duration)
     Bridge.Effect.onUnit(VFX.brilliance, caster, "origin", duration)
-    Bridge.Effect.floatText(string.format("+%d 生命!", math.floor(healAmount)), hx, hy, {
-        r = 110, g = 255, b = 140, size = 0.024,
+    Bridge.Effect.floatText(string.format("圣炎灵盾 +%d!", math.floor(healAmount)), hx, hy, {
+        r = 110, g = 255, b = 140, size = 0.025, z = 60,
     })
 
     local baseSpeed = Bridge.Unit.getMoveSpeed(caster)
@@ -502,12 +512,15 @@ local function castAstralJudgment(caster, tx, ty)
     local skyPool = { VFX.starfallTarget, VFX.monsoonBolt, VFX.infernal }
 
     -- 0.0s 中心星坠主阵 + 半径 380 十点星芒阵
-    Bridge.Effect.timed(VFX.starfallCaster, tx, ty, 2.8, 2.0)
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
+    Bridge.Effect.onUnit(VFX.starfallCaster, caster, "origin", 1.0)
+    Bridge.Effect.timed(VFX.starfallCaster, tx, ty, 2.8, 2.0, { core = true })
+    Bridge.Effect.floatText("星辰天罚!", tx, ty, { r = 255, g = 215, b = 60, size = 0.028, z = 68 })
     for i = 1, 10 do
         local deg = (i - 1) * 36
         local px, py = Bridge.Util.polarOffset(tx, ty, 380, deg)
-        Bridge.Effect.timed(VFX.holyBolt, px, py, 1.0, 1.1)
-        Bridge.Effect.timed(VFX.starfallTarget, px, py, 1.1, 0.9)
+        Bridge.Effect.timed(VFX.holyBolt, px, py, 1.0, 1.1, { core = true })
+        Bridge.Effect.timed(VFX.starfallTarget, px, py, 1.1, 0.9, { core = true })
     end
 
     -- 0.2s ~ 2.6s 每 0.2s 共 12 帧天罚轰击（确定性黄金角螺旋落点，保持多人绝对同步）
@@ -552,9 +565,9 @@ local function castAstralJudgment(caster, tx, ty)
         if Defense.state.isGameOver then
             return
         end
-        Bridge.Effect.timed(VFX.doomDeath, tx, ty, 1.5, 1.8)
-        Bridge.Effect.timed(VFX.fireExplode, tx, ty, 1.5, 2.2)
-        Bridge.Effect.timed(VFX.resurrect, tx, ty, 1.4, 1.8)
+        Bridge.Effect.timed(VFX.doomDeath, tx, ty, 1.5, 1.85, { core = true })
+        Bridge.Effect.timed(VFX.fireExplode, tx, ty, 1.5, 2.2, { core = true })
+        Bridge.Effect.timed(VFX.resurrect, tx, ty, 1.4, 1.8, { core = true })
 
         for i = 1, 12 do
             local deg = (i - 1) * 30
@@ -581,16 +594,18 @@ local function castWhirlwindBlade(caster)
     local waveDmg = 70 + lv * 15 + strVal * 1.5
 
     -- 剑刃风暴主体：旋风缠绕 + 起手尘土
+    pcall(Bridge.Unit.setAnimation, caster, "attack")
     Bridge.Effect.onUnit(VFX.whirlwind, caster, "origin", 1.4)
     local hx0, hy0 = Bridge.Unit.getXY(caster)
-    Bridge.Effect.timed(VFX.warStomp, hx0, hy0, 0.8, 1.1)
+    Bridge.Effect.timed(VFX.warStomp, hx0, hy0, 0.85, 1.25, { core = true })
+    Bridge.Effect.floatText("斗神旋风斩!", hx0, hy0, { r = 255, g = 140, b = 60, size = 0.025, z = 60 })
     for wave = 1, 3 do
         Bridge.Timer.after((wave - 1) * 0.4, function()
             if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
                 return
             end
             local cx, cy = Bridge.Unit.getXY(caster)
-            Bridge.Effect.timed(VFX.thunderClap, cx, cy, 0.9, 1.2)
+            Bridge.Effect.timed(VFX.thunderClap, cx, cy, 0.9, 1.25, { core = true })
             -- 方向性剑气：随波次旋转的放射冲击波（朝外发散）
             radialDirectionalRing(cx, cy, 190, 10, VFX.shockwave, {
                 angleOffset = wave * 22, duration = 0.65, scale = 0.9,
@@ -616,6 +631,10 @@ local function castCharge(caster, tx, ty)
     local steps = 6
     local stepDist = dist / steps
 
+    pcall(Bridge.Unit.setAnimation, caster, "attack")
+    Bridge.Effect.onUnit(VFX.innerFire, caster, "origin", 0.6)
+    Bridge.Effect.floatText("斗神冲锋!", hx, hy, { r = 255, g = 190, b = 70, size = 0.024, z = 58 })
+
     for step = 1, steps do
         Bridge.Timer.after(step * 0.05, function()
             if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
@@ -624,7 +643,7 @@ local function castCharge(caster, tx, ty)
             local nx, ny = Bridge.Util.polarOffset(hx, hy, stepDist * step, deg)
             Bridge.Unit.setXY(caster, nx, ny)
             -- 冲锋刃光沿冲刺方向（yaw 修正，不再是固定朝向）
-            Bridge.Effect.timed(VFX.shockwave, nx, ny, 0.4, { scale = 0.95, yawDeg = deg })
+            Bridge.Effect.timed(VFX.shockwave, nx, ny, 0.4, { scale = 0.95, yawDeg = deg }, { core = true })
             damageEnemiesInRange(caster, owner, nx, ny, 180, 45 + lv * 9 + strVal * 0.8, nil, critMult)
         end)
     end
@@ -635,8 +654,8 @@ local function castCharge(caster, tx, ty)
             return
         end
         local cx, cy = Bridge.Unit.getXY(caster)
-        Bridge.Effect.timed(VFX.thunderClap, cx, cy, 1.0, 1.4)
-        Bridge.Effect.timed(VFX.fireExplode, cx, cy, 0.9, 1.3)
+        Bridge.Effect.timed(VFX.thunderClap, cx, cy, 1.0, 1.45, { core = true })
+        Bridge.Effect.timed(VFX.fireExplode, cx, cy, 0.9, 1.35, { core = true })
         -- 冲撞点向外爆发的放射刃光
         radialDirectionalRing(cx, cy, 190, 8, VFX.shockwave, { duration = 0.6, scale = 0.9 })
         damageEnemiesInRange(caster, owner, cx, cy, 220, 90 + lv * 18 + strVal * 1.8, function(target)
@@ -653,15 +672,18 @@ local function castWarRoar(caster)
     local duration = 6.0
 
     local hx, hy = Bridge.Unit.getXY(caster)
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
     Bridge.Unit.heal(caster, healAmount)
     -- 战吼：震地尘土 + 金色战意燃烧（更有力量系气势）
-    Bridge.Effect.timed(VFX.warStomp, hx, hy, 0.9, 1.4)
+    Bridge.Effect.timed(VFX.warStomp, hx, hy, 0.9, 1.45, { core = true })
     Bridge.Effect.onUnit(VFX.holyBolt, caster, "origin", 1.0)
     Bridge.Effect.onUnit(VFX.innerFire, caster, "origin", duration)
     Bridge.Effect.onUnit(VFX.divineShield, caster, "origin", duration)
-    Bridge.Effect.floatText(string.format("+%d 生命!", math.floor(healAmount)), hx, hy, {
-        r = 110, g = 255, b = 140, size = 0.024,
+    Bridge.Effect.floatText(string.format("斗神战吼 +%d!", math.floor(healAmount)), hx, hy, {
+        r = 110, g = 255, b = 140, size = 0.025, z = 62,
     })
+    -- 状态栏展示用 Buff（图标 + 倒计时；特效已在上方挂载，登记表不重复挂）
+    BuffManager.apply(caster, { key = KEY_WAR_ROAR, duration = duration })
 
     -- 临时 +8 护甲经原生物品护甲技能实现，到期移除并通知装备系统重新断言
     local added = addArmorValue(caster, 8)
@@ -669,6 +691,7 @@ local function castWarRoar(caster)
     Bridge.Unit.setMoveSpeed(caster, baseSpeed * 1.20)
 
     Bridge.Timer.after(duration, function()
+        BuffManager.remove(caster, KEY_WAR_ROAR)
         if Bridge.Unit.isAlive(caster) then
             Bridge.Unit.setMoveSpeed(caster, baseSpeed)
         end
@@ -693,13 +716,16 @@ local function castGroundSlam(caster, tx, ty)
         { delay = 1.0,  radius = 380, dmg = 165 + lv * 32 + strVal * 2.5 },
     }
 
-    Bridge.Effect.timed(VFX.markChaos, tx, ty, 1.4, 1.5)
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
+    Bridge.Effect.onUnit(VFX.markChaos, caster, "origin", 1.0)
+    Bridge.Effect.timed(VFX.markChaos, tx, ty, 1.4, 1.55, { core = true })
+    Bridge.Effect.floatText("裂地猛击!", tx, ty, { r = 255, g = 180, b = 70, size = 0.027, z = 64 })
     for _, slam in ipairs(slams) do
         Bridge.Timer.after(slam.delay, function()
             if Defense.state.isGameOver then
                 return
             end
-            Bridge.Effect.timed(VFX.warStomp, tx, ty, 1.0, 1.5)
+            Bridge.Effect.timed(VFX.warStomp, tx, ty, 1.0, 1.55, { core = true })
             -- 裂地冲击波：从震击中心向外发散（yaw 修正，波纹朝外而非固定朝向）
             radialDirectionalRing(tx, ty, slam.radius, 10, VFX.shockwave, {
                 duration = 0.7, scale = 1.0,
@@ -715,7 +741,7 @@ local function castGroundSlam(caster, tx, ty)
         if Defense.state.isGameOver then
             return
         end
-        Bridge.Effect.timed(VFX.doomDeath, tx, ty, 1.2, 1.8)
+        Bridge.Effect.timed(VFX.doomDeath, tx, ty, 1.2, 1.85, { core = true })
         damageEnemiesInRange(caster, owner, tx, ty, 400, 60 + lv * 10 + strVal * 1.0, nil, critMult, "frost")
     end)
 end
@@ -737,6 +763,7 @@ local function clearGaleState(caster)
         return
     end
     _galeState[caster] = nil
+    BuffManager.remove(caster, KEY_GALE_STANCE)
     if Bridge.Unit.isAlive(caster) then
         -- 差量还原：吸收 buff 期间升级获得的基础成长
         Bridge.Hero.setAgi(caster, (Bridge.Hero.getAgi(caster, false) or 0) - 40, true)
@@ -751,6 +778,7 @@ local function clearStormState(caster)
         return
     end
     _stormState[caster] = nil
+    BuffManager.remove(caster, KEY_BLADE_STORM)
     destroyOrbs(entry.orbs)
 end
 
@@ -768,8 +796,9 @@ local function castLeapSlash(caster, tx, ty)
     local slashDmg = 55 + lv * 10 + agiVal * 0.9
 
     -- 目标区预视：光刃落点标记 + 落点作用范围环（与 280 伤害半径一致）
-    Bridge.Effect.timed(VFX.holyBolt, tx, ty, 0.7, 1.1)
-    radialDirectionalRing(tx, ty, 270, 10, VFX.holyBolt, { duration = 0.6, scale = 0.7 })
+    Bridge.Effect.timed(VFX.holyBolt, tx, ty, 0.7, 1.15, { core = true })
+    radialDirectionalRing(tx, ty, 270, 10, VFX.holyBolt, { duration = 0.6, scale = 0.75 })
+    Bridge.Effect.floatText("影刃跳劈!", tx, ty, { r = 160, g = 240, b = 255, size = 0.025, z = 60 })
 
     -- 起跳腾空：施法动作 + 乌鸦形态(Amrf)使地面单位获得真实飞行高度，落地后移除恢复
     pcall(Bridge.Unit.setAnimation, caster, "spell")
@@ -864,6 +893,8 @@ local function castGaleStance(caster)
     _galeTokenSeq = _galeTokenSeq + 1
     local token = _galeTokenSeq
     _galeState[caster] = { token = token, agiBase = agiBase, baseSpeed = baseSpeed }
+    -- 状态栏展示用 Buff（图标 + 倒计时）
+    BuffManager.apply(caster, { key = KEY_GALE_STANCE, duration = duration })
 
     Bridge.Timer.after(duration, function()
         local entry = _galeState[caster]
@@ -887,7 +918,9 @@ local function castBladeStorm(caster)
 
     local hx, hy = Bridge.Unit.getXY(caster)
     -- 全程旋风缠绕（可见性主来源）
+    pcall(Bridge.Unit.setAnimation, caster, "attack")
     Bridge.Effect.onUnit(VFX.whirlwind, caster, "origin", duration)
+    Bridge.Effect.floatText("剑刃风暴!", hx, hy, { r = 140, g = 235, b = 255, size = 0.025, z = 62 })
 
     _stormTokenSeq = _stormTokenSeq + 1
     local token = _stormTokenSeq
@@ -898,6 +931,8 @@ local function castBladeStorm(caster)
         orbs[i] = Bridge.Effect.create(VFX.frostOrb, ox, oy, { scale = 1.5, z = 55 })
     end
     _stormState[caster] = { token = token, orbs = orbs }
+    -- 状态栏展示用 Buff（图标 + 倒计时；到期/死亡随 Buff 引擎回收）
+    BuffManager.apply(caster, { key = KEY_BLADE_STORM, duration = duration })
 
     -- 每 0.05s 更新环绕轨迹，每 0.5s 一次切割脉冲（共 10 次）
     local step = 0
@@ -958,12 +993,15 @@ local function castBladeDance(caster, tx, ty)
     local finaleDmg = 140 + lv * 28 + agiVal * 2.4
 
     -- 施放预视：目标区中心阵 + 最大作用范围星环（与终焉 420 伤害半径对应）
-    Bridge.Effect.timed(VFX.whirlwind, tx, ty, 0.9, 1.3)
-    Bridge.Effect.timed(VFX.markChaos, tx, ty, 1.1, 1.6)
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
+    Bridge.Effect.onUnit(VFX.whirlwind, caster, "origin", 1.0)
+    Bridge.Effect.timed(VFX.whirlwind, tx, ty, 0.9, 1.35, { core = true })
+    Bridge.Effect.timed(VFX.markChaos, tx, ty, 1.1, 1.65, { core = true })
+    Bridge.Effect.floatText("无双乱舞!", tx, ty, { r = 170, g = 240, b = 255, size = 0.028, z = 68 })
     for i = 1, 10 do
         local deg = (i - 1) * 36
         local px, py = Bridge.Util.polarOffset(tx, ty, 400, deg)
-        Bridge.Effect.timed(VFX.holyBolt, px, py, 0.9, 0.9)
+        Bridge.Effect.timed(VFX.holyBolt, px, py, 0.9, 0.95, { core = true })
     end
 
     -- 0.15s 起共 12 跳穿行斩击（每 0.2s，节奏快）

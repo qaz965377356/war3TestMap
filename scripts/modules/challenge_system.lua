@@ -16,6 +16,7 @@ local ChallengesCfg = require "config.challenges_cfg"
 local Defense = require "modules.defense"
 local Equipment = require "modules.equip_system"
 local Talent = require "modules.talent_system"
+local UnitMarker = require "core.unit_marker"
 
 ---@class GameChallenge
 local Challenge = {}
@@ -214,6 +215,14 @@ function Challenge.purchase(p, kind)
     restock(kind)
 
     local tierNote = kind == "gear" and string.format("（T%d）", tier) or ""
+    UnitMarker.attach(boss, {
+        overheadFx = [[Abilities\Spells\Other\TalkToMe\TalkToMe.mdl]],
+        originFx = [[Abilities\Spells\Other\Doom\DoomTarget.mdl]],
+        label = "【挑战首领" .. tierNote .. "】",
+        color = { 255, 190, 70 },
+        size = 0.025,
+        z = 78,
+    })
     Bridge.Effect.timed(ChallengesCfg.vfxByKind[kind] or ChallengesCfg.vfxSummon, ChallengesCfg.spawnX, ChallengesCfg.spawnY, 1.5, 1.6, { core = true })
     Bridge.Player.broadcast(Bridge.Util.colorText("ffaa44",
         string.format("【挑战训练场】%s%s 已降临训练场！击杀可获：%s！", cfg.name, tierNote, cfg.desc)), 7)
@@ -255,12 +264,24 @@ function Challenge.startTrial(p)
         return false
     end
 
-    -- 试炼碑实体（物编就绪后自动显示；未就绪时以元素法阵特效代替）
+    -- 试炼碑实体（中立被动 15 号玩家）+ 4 只高血低攻试炼靶怪
     local stele = nil
     if cfg.typeId ~= nil then
-        stele = Bridge.Unit.create(Bridge.Player.get(23), cfg.typeId, cfg.x, cfg.y, 270)
+        stele = Bridge.Unit.create(Bridge.Player.get(15), cfg.typeId, cfg.x, cfg.y, 270)
         if stele ~= nil then
             Bridge.Unit.setInvulnerable(stele, true)
+        end
+    end
+    local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
+    local wave = math.max(1, Defense.state.currentWave)
+    local dummies = {}
+    for i = 1, 4 do
+        local px, py = Bridge.Util.polarOffset(cfg.x, cfg.y, 220, (i - 1) * 90)
+        local d = Bridge.Unit.create(enemy, "ugho", px, py, 270)
+        if d ~= nil then
+            Bridge.Unit.setStats(d, { maxHp = 2800 + wave * 600, damage = 8 + wave * 2, armor = 2, moveSpeed = 120 })
+            Equipment.watchUnit(d)
+            dummies[#dummies + 1] = d
         end
     end
 
@@ -271,14 +292,60 @@ function Challenge.startTrial(p)
         remainTicks = cfg.window,
         radius = cfg.radius,
         stele = stele,
+        dummies = dummies,
     }
     markCooldown("trial")
+    if stele ~= nil then
+        UnitMarker.attach(stele, {
+            overheadFx = [[Abilities\Spells\Other\TalkToMe\TalkToMe.mdl]],
+            originFx = [[Abilities\Spells\Human\Brilliance\Brilliance.mdl]],
+            labelFn = function()
+                if _trial == nil then
+                    return nil
+                end
+                return string.format("【元素试炼 %d/%d】", _trial.count, _trial.need)
+            end,
+            color = { 92, 225, 230 },
+            size = 0.025,
+            z = 80,
+        })
+    end
+    for i = 1, #dummies do
+        UnitMarker.attach(dummies[i], {
+            originFx = [[Abilities\Spells\Human\Brilliance\Brilliance.mdl]],
+            tint = { 120, 225, 255, 255 },
+            label = "【试炼靶怪】",
+            color = { 120, 225, 255 },
+            size = 0.021,
+        })
+    end
     Bridge.Effect.timed([[Abilities\Spells\NightElf\Starfall\StarfallTarget.mdx]], cfg.x, cfg.y, 2.0, 2.0, { core = true })
     Bridge.Player.broadcast(Bridge.Util.colorText("5CE1E6",
         string.format("【元素试炼碑】试炼开启！%d 秒内对石碑区域敌人完成 %d 次元素反应，全员获天赋三选一！",
             cfg.window, cfg.need)), 8)
     Bridge.Player.pingMinimap(cfg.x, cfg.y, 5, 90, 220, 230)
     return true
+end
+
+---清理试炼碑与靶怪
+local function cleanupTrial()
+    if _trial == nil then
+        return
+    end
+    if _trial.stele ~= nil then
+        UnitMarker.clear(_trial.stele)
+        Bridge.Unit.remove(_trial.stele)
+    end
+    if _trial.dummies ~= nil then
+        for i = 1, #_trial.dummies do
+            local d = _trial.dummies[i]
+            if d ~= nil and d ~= 0 then
+                UnitMarker.clear(d)
+                Bridge.Unit.remove(d)
+            end
+        end
+    end
+    _trial = nil
 end
 
 ---试炼每秒推进（倒计时/进度播报）
@@ -288,14 +355,11 @@ local function trialTick()
     end
     _trial.remainTicks = _trial.remainTicks - 1
     if _trial.remainTicks <= 0 then
-        if _trial.stele ~= nil then
-            Bridge.Unit.remove(_trial.stele)
-        end
         if _trial.count < _trial.need then
             Bridge.Player.broadcast(Bridge.Util.colorText("ff6666",
                 string.format("【元素试炼碑】试炼失败（%d/%d）！石碑黯然熄灭。", _trial.count, _trial.need)), 6)
         end
-        _trial = nil
+        cleanupTrial()
     elseif _trial.remainTicks % 10 == 0 and _trial.count < _trial.need then
         Bridge.Player.broadcast(Bridge.Util.colorText("5CE1E6",
             string.format("【元素试炼碑】进度 %d/%d，剩余 %d 秒", _trial.count, _trial.need, _trial.remainTicks)), 4)
@@ -312,7 +376,7 @@ local function onElementReact(ctx)
         return
     end
     local owner = Bridge.Player.owner(ctx.target)
-    if owner == nil or not Bridge.Player.isComputer(owner) then
+    if owner ~= Bridge.Player.get(Config.enemyPlayerIndex) then
         return
     end
     local tx, ty = Bridge.Unit.getXY(ctx.target)
@@ -325,10 +389,7 @@ local function onElementReact(ctx)
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66",
             "【元素试炼碑】试炼达成！全员获得天赋三选一！"), 7)
         Talent.grantWavePicks()
-        if _trial.stele ~= nil then
-            Bridge.Unit.remove(_trial.stele)
-        end
-        _trial = nil
+        cleanupTrial()
     end
 end
 
@@ -402,6 +463,21 @@ function Challenge.releaseGoblin(p)
     _activeKind = "goblin"
     markCooldown("goblin")
     Equipment.watchUnit(goblin)
+    UnitMarker.attach(goblin, {
+        overheadFx = [[Abilities\Spells\Other\TalkToMe\TalkToMe.mdl]],
+        originFx = [[Abilities\Spells\Human\InnerFire\InnerFireTarget.mdl]],
+        tint = { 255, 230, 80, 255 },
+        scale = 1.15,
+        labelFn = function()
+            if _goblin == nil then
+                return nil
+            end
+            return string.format("【秘境哥布林 %ds】", _goblin.remainTicks)
+        end,
+        color = { 255, 225, 70 },
+        size = 0.025,
+        z = 75,
+    })
 
     Bridge.Effect.timed([[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]], cfg.x, cfg.y, 1.5, 1.6, { core = true })
     Bridge.Player.broadcast(Bridge.Util.colorText("f5c451",
@@ -418,17 +494,27 @@ local function goblinTick()
     end
     _goblin.remainTicks = _goblin.remainTicks - 1
     local u = _goblin.unit
-    if u ~= nil and Bridge.Unit.isAlive(u) and _goblin.remainTicks % 4 == 0 then
-        -- 每 4 秒向西南逃窜一段（模拟卷款跑路）
+    if u ~= nil and Bridge.Unit.isAlive(u) then
         local ux, uy = Bridge.Unit.getXY(u)
-        Bridge.Unit.orderPoint(u, "move", ux - 260, uy - 200)
+        if _goblin.remainTicks % 4 == 0 then
+            -- 每 4 秒向西南逃窜一段（模拟卷款跑路）
+            Bridge.Unit.orderPoint(u, "move", ux - 260, uy - 200)
+        end
+        if _goblin.remainTicks % 2 == 0 then
+            Bridge.Effect.timed([[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]], ux, uy, 0.9, 1.0)
+        end
+        if _goblin.remainTicks % 3 == 0 then
+            Bridge.Player.pingMinimap(ux, uy, 2.5, 255, 215, 70)
+        end
     end
     if _goblin.remainTicks <= 0 then
         Bridge.Player.broadcast(Bridge.Util.colorText("ff9933",
             "【贪婪秘境】哥布林卷款逃逸！下次别让它跑了！"), 6)
         if u ~= nil and Bridge.Unit.isAlive(u) then
+            local gx, gy = Bridge.Unit.getXY(u)
             Bridge.Effect.timed([[Abilities\Spells\Human\MassTeleport\MassTeleportTarget.mdx]],
-                Bridge.Unit.getXY(u), 1.0, 1.2)
+                gx, gy, 1.0, 1.2)
+            UnitMarker.clear(u)
             Bridge.Unit.remove(u)
         end
         _bossKind[u] = nil
@@ -500,25 +586,32 @@ local function onChalBossDeath(dyingUnit, killingUnit)
     elseif kind == "talent" then
         Talent.grantGoldToAll()
     elseif kind == "goblin" then
-        local cfg = ChallengesCfg.goblin
-        Defense.state.stones = (Defense.state.stones or 0) + _goblin.stones
-        -- 奖励发放：金币给击杀者，洗炼石进全队仓库（洗炼/升星消耗）
-        if killingUnit ~= nil then
-            local owner = Bridge.Player.owner(killingUnit)
-            if owner ~= nil and Bridge.Player.isUser(owner) then
-                Bridge.Player.addGold(owner, _goblin.gold)
-                Bridge.Player.msg(owner, Bridge.Util.colorText("ffdd44",
-                    string.format("贪婪秘境完成！获得 %d 金币！全队洗炼石 +%d（当前 %d）",
-                        _goblin.gold, _goblin.stones, Defense.state.stones)), 6)
+        if _goblin ~= nil then
+            Equipment.addRerollStones(_goblin.stones)
+            -- 奖励发放：金币给击杀者，洗炼石进全队仓库（与装备洗炼同源）
+            if killingUnit ~= nil then
+                local owner = Bridge.Player.owner(killingUnit)
+                if owner ~= nil and Bridge.Player.isUser(owner) then
+                    Bridge.Player.addGold(owner, _goblin.gold)
+                    Bridge.Player.msg(owner, Bridge.Util.colorText("ffdd44",
+                        string.format("贪婪秘境完成！获得 %d 金币！全队洗炼石 +%d（当前 %d）",
+                            _goblin.gold, _goblin.stones, Equipment.getRerollStones())), 6)
+                end
             end
         end
         _goblin = nil
     end
+    EventBus.emitUnitKill({
+        killer = killingUnit,
+        victim = dyingUnit,
+        kind = (kind == "goblin" and "elite" or "challenge"),
+        wave = wave,
+    })
     -- 经验挑战：击杀经验由引擎按首领等级结算，无需额外发放
 end
 
 ---读取挑战入口状态（HUD 挑战按钮/面板渲染用）
----@return table { gear={tier,maxTier,ready,remain}, trial={...}, goblin={...} }
+---@return table { gear={tier,maxTier,ready,remain}, trial={...}, goblin={...}, hasActive=boolean }
 function Challenge.getEntryStates()
     local function entry(kind, cfg)
         local ready, remain = cooldownReady(kind)
@@ -537,7 +630,33 @@ function Challenge.getEntryStates()
         trial = entry("trial", ChallengesCfg.trial),
         goblin = entry("goblin", ChallengesCfg.goblin),
         busy = _activeBoss ~= nil,
+        hasActive = (_activeBoss ~= nil or _trial ~= nil or _goblin ~= nil),
     }
+end
+
+---传送玩家英雄至挑战台入口（同步回调）
+---@param p player
+---@return boolean
+function Challenge.teleportToArena(p)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    if _activeBoss == nil and _trial == nil and _goblin == nil then
+        Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "当前没有进行中的挑战。"), 4)
+        return false
+    end
+    local Hero = require "modules.hero_system"
+    local hero = Hero.get(p)
+    if not Bridge.Unit.isAlive(hero) then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "英雄正在复活中，无法传送！"), 4)
+        return false
+    end
+    local tx, ty = ChallengesCfg.spawnX + 180, ChallengesCfg.spawnY
+    Bridge.Unit.setXY(hero, tx, ty)
+    Bridge.Effect.burst(Config.hero.reviveModel, tx, ty)
+    Bridge.Player.panCamera(p, tx, ty, 0.25)
+    Bridge.Player.selectUnit(p, hero)
+    return true
 end
 
 ---金币直购挑战（挑战面板用；与 NPC 挑战令同管线，失败自动退款）
@@ -622,6 +741,9 @@ function Challenge.init()
     end)
     UiSync.register("challengeGearTier", function(p, payload)
         Challenge.setGearTier(p, tonumber(payload) or 1)
+    end)
+    UiSync.register("challengeTeleport", function(p)
+        Challenge.teleportToArena(p)
     end)
     Bridge.Timer.every(1.0, function()
         _tick = _tick + 1

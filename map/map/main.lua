@@ -3,12 +3,12 @@
 
 package.path = "scripts\\?.lua;scripts\\?\\init.lua;scripts/?.lua;scripts/?/init.lua;" .. (package.path or "?.lua")
 
-local Core = require "core.init"
+local Core = require "xg.init"
 
 local ok, err = xpcall(function()
     -- 延迟 0.1 秒启动游戏逻辑，避开 War3 0.00 秒无法显示 Multiboard / TimerDialog 的限制
     Core.Timer.after(0.1, function()
-        local Game = require "game.main"
+        local Game = require "modules.main"
         Game.start()
     end)
 end, Core.Log.errorHandle)

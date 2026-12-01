@@ -245,7 +245,9 @@ function Commands.init()
     Bridge.Event.onChat("-repair", true, Commands.repairBase)
     Bridge.Event.onChat("-next", true, Commands.nextWave)
     Bridge.Event.onChat("-eq", true, function(p)
-        EquipUI.toggleModal()
+        if Bridge.Player.isLocal(p) then
+            EquipUI.toggleModal()
+        end
     end)
     Bridge.Event.onChat("-eqw", false, function(p, msg)
         local num = tonumber(string.match(msg, "%-eqw%s+(%d+)"))
@@ -275,6 +277,22 @@ function Commands.init()
     Bridge.Event.onChat("-gold", true, function(p)
         Bridge.Player.addGold(p, Config.costs.testGold)
         Bridge.Player.msg(p, Bridge.Util.colorText("ffdd44", string.format("测试指令：获得 %d 金币。", Config.costs.testGold)), 4)
+    end)
+
+    -- 调试：导出原生界面框架树（名称 / 层级 / 矩形）到日志，用于校准自绘英雄状态栏的原生控件名与布局。
+    -- 只读取本机框架信息并写日志，不改任何游戏状态；仅指令发送者本机执行。
+    Bridge.Event.onChat("-uidump", true, function(p)
+        if not Bridge.Player.isLocal(p) then
+            return
+        end
+        local lines = Bridge.UI.describeFrameTree(Bridge.UI.getGameUI(), 6, 600)
+        Bridge.Log.info("[UIDump] 原生框架树开始，共 " .. #lines .. " 行")
+        for i = 1, #lines do
+            Bridge.Log.info("[UIDump] " .. lines[i])
+        end
+        Bridge.Log.info("[UIDump] 原生框架树结束")
+        Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
+            "原生框架树已写入日志（" .. #lines .. " 行），请在 log 目录查看。"), 5)
     end)
 
     Bridge.Log.info("[Commands] UI 同步处理器与聊天快捷指令注册完成")

@@ -10,6 +10,9 @@
 ---联机确定性：时长按中心 tick 计数递减（不使用 os.clock，各端 tick 数一致），
 ---活跃 Buff 存于有序数组，派发用数字 for，严禁 pairs（防异步铁律）。
 ---同 key 重复 apply 默认「刷新时长 + 叠层」，旧 handle 原地续用，不重复挂载。
+---
+---表现层：key 在 config/buff_vfx_cfg 登记过的 buff，挂载成功后自动在目标身上挂常驻特效，
+---到期/被移除/死亡时自动销毁；managed=true 的 key 只登记图标（特效由其生命周期回调自管）。
 
 local Bridge = require "bridge.engine_bridge"
 
@@ -25,6 +28,62 @@ local _byUnit = {}
 ---@type table<unit, string[]> unit -> key 有序数组（遍历/清理用，防异步）
 local _unitKeys = {}
 local _inited = false
+
+---@type table<string, integer> key -> 当前常驻特效数（并发上限用）
+local _vfxCountByKey = {}
+local _vfxTotal = 0
+
+---读取增益表现登记表（每次 require：-reload 重载配置后新登记立即生效）
+---@return table|nil
+local function vfxConfig()
+    local ok, cfg = pcall(require, "config.buff_vfx_cfg")
+    if not ok or type(cfg) ~= "table" then
+        return nil
+    end
+    return cfg
+end
+
+---@param key string
+---@return table|nil
+local function visualOf(key)
+    local cfg = vfxConfig()
+    return cfg ~= nil and cfg.visuals ~= nil and cfg.visuals[key] or nil
+end
+
+---为刚挂载的 buff 挂常驻特效（未登记 / managed / 已挂 / 超并发上限 时跳过）
+local function attachVisual(handle)
+    if handle.vfx ~= nil then
+        return
+    end
+    local v = visualOf(handle.key)
+    if v == nil or v.managed or v.model == nil then
+        return
+    end
+    local cfg = vfxConfig()
+    local caps = cfg.caps or {}
+    local perKey = _vfxCountByKey[handle.key] or 0
+    if _vfxTotal >= (caps.total or 120) or perKey >= (caps.perKey or 40) then
+        return
+    end
+    local e = Bridge.Effect.attach(v.model, handle.target, v.point or "origin")
+    if e ~= nil then
+        handle.vfx = e
+        _vfxTotal = _vfxTotal + 1
+        _vfxCountByKey[handle.key] = perKey + 1
+    end
+end
+
+---销毁 buff 的常驻特效
+local function detachVisual(handle)
+    local e = handle.vfx
+    if e == nil then
+        return
+    end
+    handle.vfx = nil
+    _vfxTotal = math.max(0, _vfxTotal - 1)
+    _vfxCountByKey[handle.key] = math.max(0, (_vfxCountByKey[handle.key] or 1) - 1)
+    Bridge.Effect.destroy(e)
+end
 
 ---登记单位的 key（有序，防重复）
 local function addUnitKey(target, key)
@@ -86,6 +145,7 @@ local function detach(handle)
         idx[handle.key] = nil
         removeUnitKey(handle.target, handle.key)
     end
+    detachVisual(handle)
     if handle.def.onDetach ~= nil then
         local ok, err = pcall(handle.def.onDetach, handle)
         if not ok then
@@ -125,6 +185,8 @@ function BuffManager.apply(target, def)
         end
         local maxStacks = def.maxStacks or handle.def.maxStacks or 1
         handle.stacks = math.min(handle.stacks + (def.stackDelta or 0), maxStacks)
+        -- 首次挂载时若因并发上限跳过了特效，刷新时再尝试补挂
+        attachVisual(handle)
         if def.onRefresh ~= nil then
             local ok, err = pcall(def.onRefresh, handle)
             if not ok then
@@ -156,7 +218,68 @@ function BuffManager.apply(target, def)
             return nil
         end
     end
+    attachVisual(handle)
     return handle
+end
+
+---读取目标身上「可见」的状态（已登记表现的 buff；有序数组快照，纯读，供状态栏 UI 使用）
+---@param target unit
+---@return table[] { key, name, kind, icon, tip, remain, stacks }
+function BuffManager.listVisual(target)
+    local out = {}
+    if target == nil or target == 0 then
+        return out
+    end
+    local keys = _unitKeys[target]
+    if keys == nil then
+        return out
+    end
+    local idx = _byUnit[target]
+    if idx == nil then
+        return out
+    end
+    for i = 1, #keys do
+        local h = idx[keys[i]]
+        if h ~= nil and not h.detached then
+            local v = visualOf(h.key)
+            if v ~= nil then
+                local name, icon = v.name, v.icon
+                local byData = v.byData
+                if byData ~= nil and h.data ~= nil and byData[h.data[byData.field]] ~= nil then
+                    local alt = byData[h.data[byData.field]]
+                    name = alt.name or name
+                    icon = alt.icon or icon
+                end
+                out[#out + 1] = {
+                    key = h.key,
+                    name = name or h.key,
+                    kind = v.kind or "buff",
+                    icon = icon,
+                    tip = v.tip,
+                    remain = math.max(0, h.expireTick * TICK),
+                    stacks = h.stacks or 1,
+                    hideRemain = v.noCountdown == true,
+                }
+            end
+        end
+    end
+    return out
+end
+
+---查询目标身上某 buff 是否带有常驻特效（测试/审计用）
+---@param target unit
+---@param key string
+---@return boolean
+function BuffManager.hasVisual(target, key)
+    local idx = _byUnit[target]
+    local h = idx ~= nil and idx[key] or nil
+    return h ~= nil and not h.detached and h.vfx ~= nil
+end
+
+---当前常驻 buff 特效总数（测试/审计用）
+---@return integer
+function BuffManager.visualCount()
+    return _vfxTotal
 end
 
 ---移除目标身上指定 key 的 Buff

@@ -3,6 +3,7 @@
 
 local Bridge = require "bridge.engine_bridge"
 local UiSync = require "core.ui_sync"
+local UiLayoutCfg = require "config.ui_layout_cfg"
 local Config = require "config.init"
 local Defense = require "modules.defense"
 local Hero = require "modules.hero_system"
@@ -14,9 +15,9 @@ local Army = require "modules.army"
 ---@class GameUIPanel
 local UIPanel = {}
 
-local PANEL_W = 0.116
-local PANEL_FULL_H = 0.380
-local PANEL_MINI_H = 0.028
+local PANEL_W = 0.214
+local PANEL_FULL_H = 0.276
+local PANEL_MINI_H = 0.026
 
 ---@type CoreActionButton[]
 local _buttons = {}
@@ -32,6 +33,8 @@ local _isCollapsed = false
 local _isHelpOpen = false
 
 local _panelBg = nil
+local _panelDark = nil
+local _headerLine = nil
 local _contentBox = nil
 local _collapseBtn = nil
 local _collapseText = nil
@@ -113,7 +116,7 @@ local function refreshPanel()
     local btnRecall = _buttons[1]
     if btnRecall ~= nil then
         local ok = (not gameOver) and heroAlive
-        btnRecall.setSubText(ok and "|cff66ccff传送回基地 (-hg)|r" or "|cff999999英雄复活中...|r")
+        btnRecall.setSubText(ok and "|cff66ccff回城 (-hg)|r" or "|cff999999复活中...|r")
         btnRecall.setEnabledStyle(ok)
     end
 
@@ -124,7 +127,7 @@ local function refreshPanel()
         local upCnt = Hero.getUpgradeCount(lp)
         local ok = (not gameOver) and heroAlive and gold >= upCost
         local color = (not gameOver and heroAlive) and (gold >= upCost and "66ff66" or "ff6666") or "999999"
-        btnUp.setSubText(Bridge.Util.colorText(color, string.format("%dG | 第%d层 (+%d)", upCost, upCnt, Config.costs.upgradeAmount)))
+        btnUp.setSubText(Bridge.Util.colorText(color, string.format("%dG|Lv%d(+%d)", upCost, upCnt, Config.costs.upgradeAmount)))
         btnUp.setEnabledStyle(ok)
     end
 
@@ -135,12 +138,12 @@ local function refreshPanel()
         local tMax = Config.costs.maxTowersPerPlayer
         local tCost = getNextTowerCost(lp)
         if tCnt >= tMax then
-            btnTower.setSubText(Bridge.Util.colorText("ffaa33", string.format("已满 %d/%d 座", tCnt, tMax)))
+            btnTower.setSubText(Bridge.Util.colorText("ffaa33", string.format("已满 %d/%d", tCnt, tMax)))
             btnTower.setEnabledStyle(false)
         else
             local ok = (not gameOver) and heroAlive and gold >= tCost
             local color = (not gameOver and heroAlive) and (gold >= tCost and "66ff66" or "ff6666") or "999999"
-            btnTower.setSubText(Bridge.Util.colorText(color, string.format("%dG | %d/%d 座", tCost, tCnt, tMax)))
+            btnTower.setSubText(Bridge.Util.colorText(color, string.format("%dG | %d/%d", tCost, tCnt, tMax)))
             btnTower.setEnabledStyle(ok)
         end
     end
@@ -151,15 +154,15 @@ local function refreshPanel()
         local base = Defense.state.baseUnit
         local rCost = Config.costs.repairBase
         if not Bridge.Unit.isAlive(base) then
-            btnRepair.setSubText(Bridge.Util.colorText("999999", "基地已摧毁"))
+            btnRepair.setSubText(Bridge.Util.colorText("999999", "基地被毁"))
             btnRepair.setEnabledStyle(false)
         elseif Bridge.Unit.getHp(base) >= Bridge.Unit.getMaxHp(base) - 1 then
-            btnRepair.setSubText(Bridge.Util.colorText("aaaaaa", string.format("%dG | 已满血", rCost)))
+            btnRepair.setSubText(Bridge.Util.colorText("aaaaaa", string.format("%dG|满血", rCost)))
             btnRepair.setEnabledStyle(false)
         else
             local ok = (not gameOver) and gold >= rCost
             local color = ok and "66ff66" or "ff6666"
-            btnRepair.setSubText(Bridge.Util.colorText(color, string.format("%dG | +%d HP", rCost, Config.costs.repairAmount)))
+            btnRepair.setSubText(Bridge.Util.colorText(color, string.format("%dG|+%d", rCost, Config.costs.repairAmount)))
             btnRepair.setEnabledStyle(ok)
         end
     end
@@ -169,10 +172,10 @@ local function refreshPanel()
     if btnNext ~= nil then
         local counting = Waves.isCountingDown()
         if counting then
-            btnNext.setSubText(Bridge.Util.colorText("66ddff", string.format("点击提前开波 +%dG", Config.costs.skipWaveBonus)))
+            btnNext.setSubText(Bridge.Util.colorText("66ddff", string.format("提前 +%dG", Config.costs.skipWaveBonus)))
             btnNext.setEnabledStyle(true)
         else
-            btnNext.setSubText(Bridge.Util.colorText("999999", "战斗进行中"))
+            btnNext.setSubText(Bridge.Util.colorText("999999", "战斗中"))
             btnNext.setEnabledStyle(false)
         end
     end
@@ -180,14 +183,14 @@ local function refreshPanel()
     -- 6. 装备面板
     local btnEquip = _buttons[6]
     if btnEquip ~= nil then
-        btnEquip.setSubText(Bridge.Util.colorText("cc88ff", "按部位穿戴 / -eq"))
+        btnEquip.setSubText(Bridge.Util.colorText("cc88ff", "穿戴 / -eq"))
         btnEquip.setEnabledStyle(not gameOver)
     end
 
     -- 7. 军团强化
     local btnArmy = _buttons[7]
     if btnArmy ~= nil then
-        btnArmy.setSubText(Bridge.Util.colorText("66ddff", "强化 AI 部队 / -army"))
+        btnArmy.setSubText(Bridge.Util.colorText("66ddff", "强化 / -army"))
         btnArmy.setEnabledStyle(not gameOver)
     end
 
@@ -201,14 +204,14 @@ local function refreshPanel()
     -- 9. 装备商城
     local btnShop = _buttons[9]
     if btnShop ~= nil then
-        btnShop.setSubText(Bridge.Util.colorText("ffaa44", "装备 / 附魔"))
+        btnShop.setSubText(Bridge.Util.colorText("ffaa44", "购买 / 附魔"))
         btnShop.setEnabledStyle(not gameOver)
     end
 
     -- 10. 玩法说明
     local btnHelp = _buttons[10]
     if btnHelp ~= nil then
-        btnHelp.setSubText(_isHelpOpen and "|cffffcc00点击关闭详情|r" or "|cffcccccc技能/装备/指令|r")
+        btnHelp.setSubText(_isHelpOpen and "|cffffcc00点击关闭|r" or "|cffcccccc查看说明|r")
         btnHelp.setEnabledStyle(true)
     end
 
@@ -283,6 +286,7 @@ local function createHelpModal(gameUI)
         0.022
     )
     Bridge.UI.setRelPos(helpTitle, Bridge.UI.Anchor.TOP, _helpBg, Bridge.UI.Anchor.TOP, 0, -0.010)
+    Bridge.UI.setIgnoreTrackEvents(helpTitle, true)
 
     local helpBody = Bridge.UI.createText(
         "def_help_body",
@@ -294,6 +298,7 @@ local function createHelpModal(gameUI)
         0.375
     )
     Bridge.UI.setRelPos(helpBody, Bridge.UI.Anchor.TOP_LEFT, _helpBg, Bridge.UI.Anchor.TOP_LEFT, 0.016, -0.036)
+    Bridge.UI.setIgnoreTrackEvents(helpBody, true)
 
     local closeBg = Bridge.UI.createBackdrop("def_help_close_bg", _helpBg, btnTex, 0.085, 0.024)
     Bridge.UI.setRelPos(closeBg, Bridge.UI.Anchor.BOTTOM, _helpBg, Bridge.UI.Anchor.BOTTOM, 0, 0.012)
@@ -301,6 +306,7 @@ local function createHelpModal(gameUI)
 
     local closeTxt = Bridge.UI.createText("def_help_close_txt", closeBg, "|cffffcc00关闭窗口|r", 0.011, Bridge.UI.Align.CENTER, 0.08, 0.02)
     Bridge.UI.setRelPos(closeTxt, Bridge.UI.Anchor.CENTER, closeBg, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(closeTxt, true)
 
     local closeBtn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "def_help_close_btn", closeBg, "", 0)
     if closeBtn ~= nil and closeBtn ~= 0 then
@@ -324,14 +330,17 @@ end
 local function createTooltipWindow(gameUI)
     local tipTex = [[UI\Widgets\ToolTips\Human\human-tooltip-background.blp]]
     _tipBg = Bridge.UI.createBackdrop("def_ui_tip", gameUI, tipTex, 0.18, 0.092)
-    Bridge.UI.setAbsPos(_tipBg, Bridge.UI.Anchor.TOP_LEFT, 0.138, 0.445)
+    Bridge.UI.setAbsPos(_tipBg, Bridge.UI.Anchor.TOP_LEFT, 0.224, 0.475)
     Bridge.UI.setAlpha(_tipBg, 240)
+    Bridge.UI.setIgnoreTrackEvents(_tipBg, true)
 
     _tipTitle = Bridge.UI.createText("def_ui_tip_title", _tipBg, "", 0.0115, Bridge.UI.Align.LEFT, 0.164, 0.018)
     Bridge.UI.setRelPos(_tipTitle, Bridge.UI.Anchor.TOP_LEFT, _tipBg, Bridge.UI.Anchor.TOP_LEFT, 0.008, -0.008)
+    Bridge.UI.setIgnoreTrackEvents(_tipTitle, true)
 
     _tipBody = Bridge.UI.createText("def_ui_tip_body", _tipBg, "", 0.0096, Bridge.UI.Align.LEFT_TOP, 0.164, 0.058)
     Bridge.UI.setRelPos(_tipBody, Bridge.UI.Anchor.TOP_LEFT, _tipBg, Bridge.UI.Anchor.TOP_LEFT, 0.008, -0.028)
+    Bridge.UI.setIgnoreTrackEvents(_tipBody, true)
 
     Bridge.UI.setVisible(_tipBg, false)
 end
@@ -428,23 +437,41 @@ function UIPanel.init()
 
     initTooltipBuilders()
 
-    local panelTex = [[UI\Widgets\ToolTips\Human\human-tooltip-background.blp]]
-    local miniBtnTex = [[UI\Widgets\Console\Human\human-inventory-slotfiller.blp]]
+    local panelTex = UiLayoutCfg.tex.panelTex
+    local miniBtnTex = UiLayoutCfg.tex.cardTex
 
     _panelBg = Bridge.UI.createBackdrop("def_ui_panel", gameUI, panelTex, PANEL_W, PANEL_FULL_H)
-    Bridge.UI.setAbsPos(_panelBg, Bridge.UI.Anchor.TOP_LEFT, 0.006, 0.445)
-    Bridge.UI.setAlpha(_panelBg, 230)
+    Bridge.UI.setAbsPos(_panelBg, Bridge.UI.Anchor.TOP_LEFT, 0.006, 0.475)
+    Bridge.UI.setAlpha(_panelBg, 245)
 
-    local headerTitle = Bridge.UI.createText("def_ui_header", _panelBg, "|cffffcc00战术指令|r", 0.0118, Bridge.UI.Align.LEFT, 0.072, 0.018)
-    Bridge.UI.setRelPos(headerTitle, Bridge.UI.Anchor.TOP_LEFT, _panelBg, Bridge.UI.Anchor.TOP_LEFT, 0.008, -0.006)
+    _panelDark = Bridge.UI.createBackdrop("def_ui_panel_dark", _panelBg, UiLayoutCfg.tex.darkBg, PANEL_W - 0.010, PANEL_FULL_H - 0.010)
+    Bridge.UI.setAlpha(_panelDark, 215)
+    Bridge.UI.setRelPos(_panelDark, Bridge.UI.Anchor.CENTER, _panelBg, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(_panelDark, true)
+
+    local headerTitle = Bridge.UI.createText("def_ui_header", _panelBg, "|cffffcc00战术指令|r", 0.0112, Bridge.UI.Align.LEFT, 0.090, 0.016)
+    Bridge.UI.setRelPos(headerTitle, Bridge.UI.Anchor.TOP_LEFT, _panelBg, Bridge.UI.Anchor.TOP_LEFT, 0.008, -0.005)
+    Bridge.UI.setIgnoreTrackEvents(headerTitle, true)
 
     -- 顶部折叠/展开按钮
     local collapseBg = Bridge.UI.createBackdrop("def_ui_collapse_bg", _panelBg, miniBtnTex, 0.036, 0.018)
-    Bridge.UI.setRelPos(collapseBg, Bridge.UI.Anchor.TOP_RIGHT, _panelBg, Bridge.UI.Anchor.TOP_RIGHT, -0.006, -0.005)
+    Bridge.UI.setRelPos(collapseBg, Bridge.UI.Anchor.TOP_RIGHT, _panelBg, Bridge.UI.Anchor.TOP_RIGHT, -0.006, -0.004)
     Bridge.UI.setAlpha(collapseBg, 210)
 
     _collapseText = Bridge.UI.createText("def_ui_collapse_txt", collapseBg, "收起", 0.0095, Bridge.UI.Align.CENTER, 0.034, 0.016)
     Bridge.UI.setRelPos(_collapseText, Bridge.UI.Anchor.CENTER, collapseBg, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(_collapseText, true)
+
+    -- 三路协防兵团兵力显示（Row 2；0.15s 节流刷新）
+    _laneCountsText = Bridge.UI.createText("def_ui_lanes", _panelBg,
+        "", 0.0088, Bridge.UI.Align.LEFT, PANEL_W - 0.016, 0.014)
+    Bridge.UI.setRelPos(_laneCountsText, Bridge.UI.Anchor.TOP_LEFT, _panelBg, Bridge.UI.Anchor.TOP_LEFT, 0.008, -0.024)
+    Bridge.UI.setIgnoreTrackEvents(_laneCountsText, true)
+
+    _headerLine = Bridge.UI.createBackdrop("def_ui_hline", _panelBg, UiLayoutCfg.tex.goldBar, PANEL_W - 0.012, 0.002)
+    Bridge.UI.setAlpha(_headerLine, 200)
+    Bridge.UI.setRelPos(_headerLine, Bridge.UI.Anchor.TOP, _panelBg, Bridge.UI.Anchor.TOP, 0, -0.039)
+    Bridge.UI.setIgnoreTrackEvents(_headerLine, true)
 
     _collapseBtn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "def_ui_collapse_btn", collapseBg, "", 0)
     if _collapseBtn ~= nil and _collapseBtn ~= 0 then
@@ -457,7 +484,11 @@ function UIPanel.init()
         Bridge.UI.onEvent(_collapseBtn, Bridge.UI.Event.CLICK, function()
             _isCollapsed = not _isCollapsed
             Bridge.UI.setVisible(_contentBox, not _isCollapsed)
-            Bridge.japi.DzFrameSetSize(_panelBg, PANEL_W, _isCollapsed and PANEL_MINI_H or PANEL_FULL_H)
+            Bridge.UI.setVisible(_laneCountsText, not _isCollapsed)
+            Bridge.UI.setVisible(_headerLine, not _isCollapsed)
+            local panelH = _isCollapsed and PANEL_MINI_H or PANEL_FULL_H
+            Bridge.japi.DzFrameSetSize(_panelBg, PANEL_W, panelH)
+            Bridge.japi.DzFrameSetSize(_panelDark, PANEL_W - 0.010, panelH - 0.008)
             Bridge.japi.DzFrameSetText(_collapseText, _isCollapsed and "展开" or "收起")
             if _isCollapsed then
                 _hoveredId = nil
@@ -466,11 +497,11 @@ function UIPanel.init()
         end)
     end
 
-    -- 按钮列表容器
+    -- 按钮列表容器（2列×7行）
     _contentBox = Bridge.japi.DzCreateFrameByTagName("FRAME", "def_ui_content", _panelBg, "", 0)
     if _contentBox ~= nil and _contentBox ~= 0 then
-        Bridge.japi.DzFrameSetSize(_contentBox, PANEL_W - 0.008, 0.348)
-        Bridge.UI.setRelPos(_contentBox, Bridge.UI.Anchor.TOP_LEFT, _panelBg, Bridge.UI.Anchor.TOP_LEFT, 0.004, -0.027)
+        Bridge.japi.DzFrameSetSize(_contentBox, PANEL_W - 0.008, 0.228)
+        Bridge.UI.setRelPos(_contentBox, Bridge.UI.Anchor.TOP_LEFT, _panelBg, Bridge.UI.Anchor.TOP_LEFT, 0.004, -0.042)
     end
 
     local items = {
@@ -563,11 +594,13 @@ function UIPanel.init()
     local parentBox = (_contentBox ~= nil and _contentBox ~= 0) and _contentBox or _panelBg
     for idx = 1, #items do
         local item = items[idx]
+        local col = (idx - 1) % 2
+        local row = math.floor((idx - 1) / 2)
         local btn = Bridge.UI.createActionButton({
             name = "def_ui_act_" .. item.id,
             parent = parentBox,
-            w = PANEL_W - 0.010,
-            h = 0.031,
+            w = 0.100,
+            h = 0.029,
             icon = item.icon,
             title = item.title,
             subTitle = "...",
@@ -602,22 +635,19 @@ function UIPanel.init()
                 end
             end,
         })
-        Bridge.UI.setRelPos(btn.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0.001, -(idx - 1) * 0.0345)
+        Bridge.UI.setRelPos(btn.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT,
+            0.002 + col * 0.104, -row * 0.032)
         _buttons[idx] = btn
         _buttonsById[item.id] = btn
     end
 
-    -- 三路协防兵团兵力显示（面板顶部；0.15s 节流刷新）
-    _laneCountsText = Bridge.UI.createText("def_ui_lanes", _panelBg,
-        "", 0.0088, Bridge.UI.Align.LEFT, PANEL_W - 0.05, 0.014)
-    Bridge.UI.setRelPos(_laneCountsText, Bridge.UI.Anchor.TOP_LEFT, _panelBg, Bridge.UI.Anchor.TOP_LEFT, 0.036, -0.0065)
-
-    -- 战场挑战就绪小红点（挑战按钮右上角）
+    -- 战场挑战就绪徽标（挑战按钮右上角）
     local chBtn = _buttonsById["challenge"]
     if chBtn ~= nil and chBtn.root ~= nil and chBtn.root ~= 0 then
         _challengeDot = Bridge.UI.createBackdrop("def_ui_ch_dot", chBtn.root,
-            [[ReplaceableTextures\CommandButtons\BTNTimeWarP.blp]], 0.010, 0.010)
+            [[ReplaceableTextures\CommandButtons\BTNStarWand.blp]], 0.010, 0.010)
         Bridge.UI.setRelPos(_challengeDot, Bridge.UI.Anchor.TOP_RIGHT, chBtn.root, Bridge.UI.Anchor.TOP_RIGHT, -0.004, -0.002)
+        Bridge.UI.setIgnoreTrackEvents(_challengeDot, true)
     end
 
     createTooltipWindow(gameUI)
@@ -626,13 +656,6 @@ function UIPanel.init()
     refreshPanel()
     Bridge.Timer.every(0.15, refreshPanel)
 
-    -- 默认收起面板：需要时点「展开」（减少占屏，避免遮挡操作）
-    if _collapseBtn ~= nil and _collapseBtn ~= 0 and _contentBox ~= nil and _contentBox ~= 0 then
-        _isCollapsed = true
-        Bridge.UI.setVisible(_contentBox, false)
-        Bridge.japi.DzFrameSetSize(_panelBg, PANEL_W, PANEL_MINI_H)
-        Bridge.japi.DzFrameSetText(_collapseText, "展开")
-    end
     Bridge.Log.info("[UIPanel] 左侧战术指令 UI 面板初始化完成")
 end
 

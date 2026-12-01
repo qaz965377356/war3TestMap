@@ -26,7 +26,8 @@ local japi = XG.japi
 Bridge.Timer = XG.Timer
 Bridge.Board = XG.Board
 Bridge.Sync = XG.Sync
-Bridge.UI = XG.UI
+-- UI：门面直通 + 本层追加的原生框架封装（见下方「原生界面框架桥接」），不改动 xg 模块本体
+Bridge.UI = setmetatable({}, { __index = XG.UI })
 Bridge.Util = XG.Util
 Bridge.Log = XG.Log
 Bridge.Event = XG.Event -- 原生事件触发器桥接（onUnitDeath / onSpellEffect / onChat ...）
@@ -254,6 +255,17 @@ function unitExt.getBaseDamage(u)
     return XG.Unit.getState(u, Bridge.Unit.baseDamageState())
 end
 
+---单位是否被某玩家选中（标准原生 IsUnitSelected；只读，可在本机 UI 刷新中使用）
+---@param u unit|nil
+---@param p player|nil
+---@return boolean
+function unitExt.isSelected(u, p)
+    if u == nil or u == 0 or p == nil or type(jass.IsUnitSelected) ~= "function" then
+        return false
+    end
+    return jass.IsUnitSelected(u, p) == true
+end
+
 Bridge.Unit = setmetatable(unitExt, { __index = XG.Unit })
 
 ------------------------------------------------------------------
@@ -263,33 +275,36 @@ Bridge.Hero = {}
 
 local HERO_ATTR = { str = "Str", agi = "Agi", int = "Int" }
 
----设置英雄三维属性（key = "str" | "agi" | "int"）
-function Bridge.Hero.setAttr(u, key, value)
+---设置英雄三维属性（key = "str" | "agi" | "int"，permanent 默认 true）
+function Bridge.Hero.setAttr(u, key, value, permanent)
     if u == nil or u == 0 or key == nil or value == nil then
         return
     end
+    local v = math.floor(value)
+    local perm = permanent ~= false
     local suffix = HERO_ATTR[key]
     if suffix == "Str" then
-        jass.SetHeroStr(u, value)
+        jass.SetHeroStr(u, v, perm)
     elseif suffix == "Agi" then
-        jass.SetHeroAgi(u, value)
+        jass.SetHeroAgi(u, v, perm)
     elseif suffix == "Int" then
-        jass.SetHeroInt(u, value)
+        jass.SetHeroInt(u, v, perm)
     end
 end
 
----读取英雄三维属性
-function Bridge.Hero.getAttr(u, key)
+---读取英雄三维属性（includeBonuses 默认 false；传 true 含绿字加成）
+function Bridge.Hero.getAttr(u, key, includeBonuses)
     if u == nil or u == 0 or key == nil then
         return 0
     end
+    local inc = includeBonuses == true
     local suffix = HERO_ATTR[key]
     if suffix == "Str" then
-        return jass.GetHeroStr(u) or 0
+        return jass.GetHeroStr(u, inc) or 0
     elseif suffix == "Agi" then
-        return jass.GetHeroAgi(u) or 0
+        return jass.GetHeroAgi(u, inc) or 0
     elseif suffix == "Int" then
-        return jass.GetHeroInt(u) or 0
+        return jass.GetHeroInt(u, inc) or 0
     end
     return 0
 end
@@ -302,12 +317,12 @@ function Bridge.Hero.setLevel(u, level, flash)
 end
 
 -- 三维属性直通封装（力量/敏捷/智力）
-function Bridge.Hero.setStr(u, v) Bridge.Hero.setAttr(u, "str", v) end
-function Bridge.Hero.getStr(u) return Bridge.Hero.getAttr(u, "str") end
-function Bridge.Hero.setAgi(u, v) Bridge.Hero.setAttr(u, "agi", v) end
-function Bridge.Hero.getAgi(u) return Bridge.Hero.getAttr(u, "agi") end
-function Bridge.Hero.setInt(u, v) Bridge.Hero.setAttr(u, "int", v) end
-function Bridge.Hero.getInt(u) return Bridge.Hero.getAttr(u, "int") end
+function Bridge.Hero.setStr(u, v, perm) Bridge.Hero.setAttr(u, "str", v, perm) end
+function Bridge.Hero.getStr(u, inc) return Bridge.Hero.getAttr(u, "str", inc) end
+function Bridge.Hero.setAgi(u, v, perm) Bridge.Hero.setAttr(u, "agi", v, perm) end
+function Bridge.Hero.getAgi(u, inc) return Bridge.Hero.getAttr(u, "agi", inc) end
+function Bridge.Hero.setInt(u, v, perm) Bridge.Hero.setAttr(u, "int", v, perm) end
+function Bridge.Hero.getInt(u, inc) return Bridge.Hero.getAttr(u, "int", inc) end
 
 ---基础攻击 UnitState 键（ConvertUnitState(0x12)，惰性求值缓存）
 local _stateBaseDamageKey
@@ -370,11 +385,38 @@ end
 ------------------------------------------------------------------
 local _damagedHandlers = {} -- handle -> { fn... }
 local _damagedTriggers = {} -- handle -> trigger
+local _damagedCleanupInited = false
+
+local function cleanupDamagedKey(key)
+    _damagedHandlers[key] = nil
+    local trig = _damagedTriggers[key]
+    _damagedTriggers[key] = nil
+    if trig ~= nil and trig ~= 0 and type(jass.DestroyTrigger) == "function" then
+        pcall(jass.DestroyTrigger, trig)
+    end
+end
+
+local function ensureDamagedDeathCleanup()
+    if _damagedCleanupInited then
+        return
+    end
+    _damagedCleanupInited = true
+    XG.Event.onUnitDeath(function(dyingUnit)
+        if dyingUnit == nil or dyingUnit == 0 or XG.Unit.isHero(dyingUnit) then
+            return
+        end
+        local key = jass.GetHandleId(dyingUnit)
+        if _damagedTriggers[key] ~= nil then
+            cleanupDamagedKey(key)
+        end
+    end)
+end
 
 function Bridge.onUnitDamaged(u, fn)
     if u == nil or u == 0 or type(fn) ~= "function" then
         return function() end
     end
+    ensureDamagedDeathCleanup()
     local key = jass.GetHandleId(u)
     local list = _damagedHandlers[key]
     if list == nil then
@@ -406,6 +448,88 @@ function Bridge.onUnitDamaged(u, fn)
                 if handlers[i] == fn then
                     table.remove(handlers, i)
                 end
+            end
+            if #handlers == 0 then
+                cleanupDamagedKey(key)
+            end
+        end
+    end
+end
+
+------------------------------------------------------------------
+-- 单位选中 / 取消选中事件桥接（单个全局触发器各一，零泄露）
+---注意：选中事件是本地异步事件（只在操作者的客户端触发），回调内只允许更新本机 UI 状态，
+---严禁改单位/金币/计时器/特效或调用 math.random。
+------------------------------------------------------------------
+local _selectedHandlers = {}
+local _deselectedHandlers = {}
+local _selectionTriggers = nil -- { select = trigger, deselect = trigger }
+
+local function ensureSelectionTriggers()
+    if _selectionTriggers ~= nil then
+        return true
+    end
+    local evSelected = jass.EVENT_PLAYER_UNIT_SELECTED
+    local evDeselected = jass.EVENT_PLAYER_UNIT_DESELECTED
+    if evSelected == nil and type(jass.ConvertPlayerUnitEvent) == "function" then
+        -- common.j：EVENT_PLAYER_UNIT_SELECTED = 24，EVENT_PLAYER_UNIT_DESELECTED = 25
+        evSelected = jass.ConvertPlayerUnitEvent(24)
+        evDeselected = jass.ConvertPlayerUnitEvent(25)
+    end
+    if evSelected == nil or evDeselected == nil then
+        return false
+    end
+
+    local function build(eventType, handlers)
+        local trig = jass.CreateTrigger()
+        for i = 0, 15 do
+            jass.TriggerRegisterPlayerUnitEvent(trig, jass.Player(i), eventType, nil)
+        end
+        jass.TriggerAddAction(trig, function()
+            local u = jass.GetTriggerUnit()
+            local p = jass.GetTriggerPlayer()
+            if u == nil then
+                return
+            end
+            for i = 1, #handlers do
+                xpcall(handlers[i], Bridge.Log.errorHandle, u, p)
+            end
+        end)
+        return trig
+    end
+
+    _selectionTriggers = {
+        select = build(evSelected, _selectedHandlers),
+        deselect = build(evDeselected, _deselectedHandlers),
+    }
+    return true
+end
+
+---监听单位被选中（本地异步上下文）
+---@param fn fun(unit:unit, player:player)
+---@return fun() 取消监听
+function Bridge.onUnitSelected(fn)
+    ensureSelectionTriggers()
+    _selectedHandlers[#_selectedHandlers + 1] = fn
+    return function()
+        for i = #_selectedHandlers, 1, -1 do
+            if _selectedHandlers[i] == fn then
+                table.remove(_selectedHandlers, i)
+            end
+        end
+    end
+end
+
+---监听单位被取消选中（本地异步上下文）
+---@param fn fun(unit:unit, player:player)
+---@return fun() 取消监听
+function Bridge.onUnitDeselected(fn)
+    ensureSelectionTriggers()
+    _deselectedHandlers[#_deselectedHandlers + 1] = fn
+    return function()
+        for i = #deselectedHandlers, 1, -1 do
+            if _deselectedHandlers[i] == fn then
+                table.remove(_deselectedHandlers, i)
             end
         end
     end
@@ -454,6 +578,226 @@ function Bridge.setAbilityUberTip(u, abilId, tip)
 end
 
 ------------------------------------------------------------------
+-- 原生界面框架桥接（KKWE japi：原生 SimpleFrame 查找 / 显隐 / 几何）
+---引擎实际注册了 DzSimpleFrameFindByName / DzSimpleFrameShow / DzFrameGetPortrait / DzFrameGetPointX/Y 等，
+---但 xg/engine/kkapi.lua 未封装；在此提供语义入口，接口不可用时一律静默降级（返回 nil / false）。
+---显隐原生框架只影响本机画面（纯本地视觉），允许在 UI 刷新中调用。
+------------------------------------------------------------------
+local function validFrame(frame)
+    return frame ~= nil and frame ~= 0
+end
+
+---按名称查找原生 SimpleFrame（如 "SimpleInfoPanelUnitDetail"）；找不到返回 nil
+---@param name string
+---@param id integer|nil
+---@return any|nil
+function Bridge.UI.findSimpleFrame(name, id)
+    local fn = japiFn("DzSimpleFrameFindByName")
+    if fn == nil or name == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn, name, id or 0)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
+end
+
+---按名称查找普通 Frame；找不到返回 nil
+---@param name string
+---@param id integer|nil
+---@return any|nil
+function Bridge.UI.findFrame(name, id)
+    local fn = japiFn("DzFrameFindByName")
+    if fn == nil or name == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn, name, id or 0)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
+end
+
+---显示/隐藏原生 SimpleFrame（接口不可用返回 false）
+---@param frame any
+---@param show boolean
+---@return boolean
+function Bridge.UI.setSimpleFrameVisible(frame, show)
+    local fn = japiFn("DzSimpleFrameShow")
+    if fn == nil or not validFrame(frame) then
+        return false
+    end
+    local ok = pcall(fn, frame, show == true)
+    return ok
+end
+
+---获取原生头像框架（自绘状态栏的锚点）；不可用返回 nil
+---@return any|nil
+function Bridge.UI.getPortrait()
+    local fn = japiFn("DzFrameGetPortrait")
+    if fn == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
+end
+
+---获取框架的父框架
+---@param frame any
+---@return any|nil
+function Bridge.UI.getFrameParent(frame)
+    local fn = japiFn("DzFrameGetParent")
+    if fn == nil or not validFrame(frame) then
+        return nil
+    end
+    local ok, parent = pcall(fn, frame)
+    if ok and validFrame(parent) then
+        return parent
+    end
+    return nil
+end
+
+---获取框架的全局名称（无名返回 ""）
+---@param frame any
+---@return string
+function Bridge.UI.getFrameName(frame)
+    local fn = japiFn("DzFrameGetName")
+    if fn == nil or not validFrame(frame) then
+        return ""
+    end
+    local ok, name = pcall(fn, frame)
+    return ok and name or ""
+end
+
+---获取第 index 个子框架（从 0 开始）；越界返回 nil
+---@param frame any
+---@param index integer
+---@return any|nil
+function Bridge.UI.getFrameChild(frame, index)
+    local fn = japiFn("DzFrameGetChild")
+    if fn == nil or not validFrame(frame) then
+        return nil
+    end
+    local ok, child = pcall(fn, frame, index)
+    if ok and validFrame(child) then
+        return child
+    end
+    return nil
+end
+
+---获取子框架数量（接口不可用返回 0）
+---@param frame any
+---@return integer
+function Bridge.UI.getFrameChildCount(frame)
+    local fn = japiFn("DzFrameGetChildrenCount")
+    if fn == nil or not validFrame(frame) then
+        return 0
+    end
+    local ok, count = pcall(fn, frame)
+    return ok and type(count) == "number" and count or 0
+end
+
+---读取框架在屏幕坐标系的矩形（宽 0..0.8，高 0..0.6，左下角为原点）
+---优先读四个方向锚点，失败时退回「中心锚点 + 实际宽高」；仍失败返回 nil
+---@param frame any
+---@return table|nil { left, right, bottom, top, w, h }
+function Bridge.UI.getFrameRect(frame)
+    if not validFrame(frame) then
+        return nil
+    end
+    local getPointX = japiFn("DzFrameGetPointX")
+    local getPointY = japiFn("DzFrameGetPointY")
+    if getPointX ~= nil and getPointY ~= nil then
+        local okL, left = pcall(getPointX, frame, XG.UI.Anchor.LEFT)
+        local okR, right = pcall(getPointX, frame, XG.UI.Anchor.RIGHT)
+        local okB, bottom = pcall(getPointY, frame, XG.UI.Anchor.BOTTOM)
+        local okT, top = pcall(getPointY, frame, XG.UI.Anchor.TOP)
+        if okL and okR and okB and okT
+            and type(left) == "number" and type(right) == "number"
+            and type(bottom) == "number" and type(top) == "number"
+            and right > left and top > bottom then
+            return { left = left, right = right, bottom = bottom, top = top, w = right - left, h = top - bottom }
+        end
+    end
+    local getWidth = japiFn("DzFrameGetRealWidth")
+    local getHeight = japiFn("DzFrameGetRealHeight")
+    if getPointX ~= nil and getPointY ~= nil and getWidth ~= nil and getHeight ~= nil then
+        local okX, cx = pcall(getPointX, frame, XG.UI.Anchor.CENTER)
+        local okY, cy = pcall(getPointY, frame, XG.UI.Anchor.CENTER)
+        local okW, w = pcall(getWidth, frame)
+        local okH, h = pcall(getHeight, frame)
+        if okX and okY and okW and okH
+            and type(cx) == "number" and type(cy) == "number"
+            and type(w) == "number" and type(h) == "number"
+            and w > 0 and h > 0 then
+            return { left = cx - w / 2, right = cx + w / 2, bottom = cy - h / 2, top = cy + h / 2, w = w, h = h }
+        end
+    end
+    return nil
+end
+
+---按名称关键词在直接子框架中查找（namePart 为 Lua 模式，大小写不敏感）；返回有序数组
+---@param parent any
+---@param pattern string Lua 模式（如 "Inventory"）
+---@return any[]
+function Bridge.UI.findChildrenByPattern(parent, pattern)
+    local out = {}
+    if not validFrame(parent) then
+        return out
+    end
+    local count = Bridge.UI.getFrameChildCount(parent)
+    for i = 0, count - 1 do
+        local child = Bridge.UI.getFrameChild(parent, i)
+        if validFrame(child) then
+            local name = Bridge.UI.getFrameName(child)
+            if name ~= nil and name ~= "" and string.find(string.lower(name), string.lower(pattern)) ~= nil then
+                out[#out + 1] = child
+            end
+        end
+    end
+    return out
+end
+
+---导出框架树文本行（-uidump 调试用；深度/节点数受限）
+---@param root any
+---@param maxDepth integer|nil
+---@param maxNodes integer|nil
+---@return string[]
+function Bridge.UI.describeFrameTree(root, maxDepth, maxNodes)
+    local lines = {}
+    local budget = maxNodes or 600
+    local function walk(frame, depth)
+        if budget <= 0 or depth > (maxDepth or 6) then
+            return
+        end
+        budget = budget - 1
+        local name = Bridge.UI.getFrameName(frame)
+        local rect = Bridge.UI.getFrameRect(frame)
+        local rectText = ""
+        if rect ~= nil then
+            rectText = string.format("  [x %.3f~%.3f  y %.3f~%.3f]", rect.left, rect.right, rect.bottom, rect.top)
+        end
+        local childCount = Bridge.UI.getFrameChildCount(frame)
+        lines[#lines + 1] = string.format("%s%s%s  children=%d",
+            string.rep("  ", depth), name ~= "" and name or "(无名)", rectText, childCount)
+        for i = 0, math.min(childCount, 64) - 1 do
+            local child = Bridge.UI.getFrameChild(frame, i)
+            if validFrame(child) then
+                walk(child, depth + 1)
+            end
+        end
+    end
+    if validFrame(root) then
+        walk(root, 0)
+    end
+    return lines
+end
+
+------------------------------------------------------------------
 -- 音效节流 PlaySoundSafe(path, cooldown)
 ---同一音效在冷却窗口内最多播放 1 次，防止海量怪同时触发占满音轨
 ------------------------------------------------------------------
@@ -473,8 +817,14 @@ function Bridge.PlaySoundSafe(path, cooldown)
         return false
     end
     _soundLast[path] = now
-    if jass.PlaySound ~= nil then
-        pcall(jass.PlaySound, path)
+    if type(jass.CreateSound) == "function" and type(jass.StartSound) == "function" then
+        local okSnd, snd = pcall(jass.CreateSound, path, false, false, false, 10, 10, "")
+        if okSnd and snd ~= nil and snd ~= 0 then
+            pcall(jass.StartSound, snd)
+            if type(jass.KillSoundWhenDone) == "function" then
+                pcall(jass.KillSoundWhenDone, snd)
+            end
+        end
     end
     return true
 end
@@ -484,9 +834,10 @@ end
 ---高频受击/反应特效超限自动跳过非核心特效保帧率
 ------------------------------------------------------------------
 local EFFECT_WINDOW = 0.25     -- 熔断统计窗口（秒）
-local EFFECT_WINDOW_CAP = 40   -- 窗口内一次性特效上限
+local EFFECT_WINDOW_CAP = 90   -- 窗口内一次性特效上限
 
 local _fxBurstStamps = {}
+local _fxAuditCreated = 0
 
 ---@param modelPath string
 ---@param isCore boolean|nil 核心特效（BOSS/技能主体）不受熔断限制
@@ -525,6 +876,17 @@ end
 
 ---护栏特效门面（签名与 xg.Effect 完全一致；timed 额外支持 opts.core）
 Bridge.Effect = setmetatable({}, { __index = XG.Effect })
+
+---持久绑定特效到单位附加点（调用方通过 destroy 销毁）
+function Bridge.Effect.attach(modelPath, unit, attachPoint)
+    if not fxAdmit(modelPath, true) then
+        return nil
+    end
+    if Bridge.DEBUG_RESOURCE_AUDIT then
+        _fxAuditCreated = (_fxAuditCreated or 0) + 1
+    end
+    return XG.Effect.attach(modelPath, unit, attachPoint)
+end
 
 ---一次性特效（带熔断与审计）
 function Bridge.Effect.burst(modelPath, x, y, opts)

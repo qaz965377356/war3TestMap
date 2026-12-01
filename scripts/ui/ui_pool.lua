@@ -30,9 +30,9 @@ function UiPool.register(name, root, opts)
     }
 end
 
----互斥组：同组弹窗打开其一自动关闭其它（规格书：装备面板 ↔ 挑战面板）
+---互斥组：同组弹窗打开其一自动关闭其它（底部功能抽屉面板互斥）
 local MUTEX_GROUPS = {
-    drawer = { "equip", "challenge" },
+    drawer = { "equip", "challenge", "shop", "eqshop", "army" },
 }
 
 ---关闭同组其它弹窗

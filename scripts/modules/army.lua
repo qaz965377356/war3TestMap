@@ -6,6 +6,7 @@
 
 local Bridge = require "bridge.engine_bridge"
 local UiSync = require "core.ui_sync"
+local UiPool = require "ui.ui_pool"
 local Config = require "config.init"
 local Defense = require "modules.defense"
 local AITeam = require "modules.ally_ai"
@@ -22,7 +23,6 @@ local _modal = nil
 local _goldText = nil
 ---@type table<string, { root:any, level:any, cost:any }>
 local _rows = {}
-local _isOpen = false
 local _inited = false
 
 ---登记本地面板句柄
@@ -115,21 +115,25 @@ local function buildModal()
         Bridge.Util.colorText(UIStyle.COLOR_TITLE, "军团强化"),
         UIStyle.FONT_TITLE, Bridge.UI.Align.CENTER, 0.380, 0.020))
     Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, _modal, Bridge.UI.Anchor.TOP, 0, -0.007)
+    Bridge.UI.setIgnoreTrackEvents(title, true)
 
     local subtitle = track(Bridge.UI.createText("army_subtitle", _modal,
         Bridge.Util.colorText(UIStyle.COLOR_DESC, "全队共享等级，强化 AI 部队与 AI 英雄"),
         UIStyle.FONT_DESC, Bridge.UI.Align.CENTER, 0.380, 0.014))
     Bridge.UI.setRelPos(subtitle, Bridge.UI.Anchor.TOP, _modal, Bridge.UI.Anchor.TOP, 0, -0.030)
+    Bridge.UI.setIgnoreTrackEvents(subtitle, true)
 
     local divider = track(Bridge.UI.createBackdrop(
         "army_divider", _modal, UIStyle.DIVIDER_TEX, 0.372, 0.002))
     Bridge.UI.setRelPos(divider, Bridge.UI.Anchor.TOP, _modal, Bridge.UI.Anchor.TOP, 0, -0.046)
     Bridge.UI.setAlpha(divider, UIStyle.DIVIDER_ALPHA)
+    Bridge.UI.setIgnoreTrackEvents(divider, true)
 
     _goldText = track(Bridge.UI.createText(
         "army_gold", _modal, "",
         UIStyle.FONT_SUB, Bridge.UI.Align.CENTER, 0.360, 0.016))
     Bridge.UI.setRelPos(_goldText, Bridge.UI.Anchor.TOP, _modal, Bridge.UI.Anchor.TOP, 0, -0.052)
+    Bridge.UI.setIgnoreTrackEvents(_goldText, true)
 
     local keys = { "atk", "hp", "armor" }
     for i = 1, #keys do
@@ -146,18 +150,22 @@ local function buildModal()
         local icon = track(Bridge.UI.createBackdrop(
             "army_icon_" .. key, rowBg, cfg.icon, UIStyle.ICON_SIZE + 0.004, UIStyle.ICON_SIZE + 0.004))
         Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.LEFT, rowBg, Bridge.UI.Anchor.LEFT, 0.006, 0)
+        Bridge.UI.setIgnoreTrackEvents(icon, true)
 
         local name = track(Bridge.UI.createText("army_name_" .. key, rowBg,
             Bridge.Util.colorText(UIStyle.COLOR_TEXT, cfg.name), UIStyle.FONT_SUB, Bridge.UI.Align.LEFT, 0.130, 0.014))
         Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP_LEFT, rowBg, Bridge.UI.Anchor.TOP_LEFT, 0.046, -0.004)
+        Bridge.UI.setIgnoreTrackEvents(name, true)
 
         local level = track(Bridge.UI.createText("army_level_" .. key, rowBg, "", 0.0088,
             Bridge.UI.Align.LEFT, 0.240, 0.013))
         Bridge.UI.setRelPos(level, Bridge.UI.Anchor.BOTTOM_LEFT, rowBg, Bridge.UI.Anchor.BOTTOM_LEFT, 0.046, 0.002)
+        Bridge.UI.setIgnoreTrackEvents(level, true)
 
         local cost = track(Bridge.UI.createText("army_cost_" .. key, rowBg, "", 0.0105,
             Bridge.UI.Align.RIGHT, 0.070, 0.016))
         Bridge.UI.setRelPos(cost, Bridge.UI.Anchor.RIGHT, rowBg, Bridge.UI.Anchor.RIGHT, -0.006, 0)
+        Bridge.UI.setIgnoreTrackEvents(cost, true)
 
         local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "army_btn_" .. key, rowBg, "", 0)
         if btn ~= nil and btn ~= 0 then
@@ -190,6 +198,7 @@ local function buildModal()
         Bridge.Util.colorText(UIStyle.COLOR_TITLE, "关闭"),
         UIStyle.FONT_SUB, Bridge.UI.Align.CENTER, UIStyle.CLOSE_W + 0.026, 0.024))
     Bridge.UI.setRelPos(closeTxt, Bridge.UI.Anchor.CENTER, closeBg, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(closeTxt, true)
 
     local closeBtn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "army_close_btn", closeBg, "", 0)
     if closeBtn ~= nil and closeBtn ~= 0 then
@@ -199,16 +208,16 @@ local function buildModal()
             Bridge.japi.DzFrameSetAllPoints(closeBtn, closeBg)
         end
         Bridge.UI.onEvent(closeBtn, Bridge.UI.Event.CLICK, function()
-            _isOpen = false
-            Bridge.UI.setVisible(_modal, false)
+            UiPool.close("army")
         end)
     end
 
     Bridge.UI.setVisible(_modal, false)
+    UiPool.register("army", _modal, { layer = 2, group = "drawer", visible = false })
 
     -- 打开期间定时刷新等级/费用/金币显示
     Bridge.Timer.every(0.15, function()
-        if not _isOpen or _modal == nil or _modal == 0 then
+        if not UiPool.isVisible("army") or _modal == nil or _modal == 0 then
             return
         end
         local lp = Bridge.Player.localPlayer()
@@ -249,8 +258,7 @@ function Army.toggleModal()
             Bridge.Util.colorText("ffcc00", "当前环境无法打开军团强化面板。"), 4)
         return
     end
-    _isOpen = not _isOpen
-    Bridge.UI.setVisible(_modal, _isOpen)
+    UiPool.toggle("army")
 end
 
 ---初始化
@@ -267,7 +275,9 @@ function Army.init()
         Army.upgrade(p, tostring(payload or ""))
     end)
     Bridge.Event.onChat("-army", true, function(p)
-        Army.toggleModal()
+        if Bridge.Player.isLocal(p) then
+            Army.toggleModal()
+        end
     end)
 
     Bridge.Log.info("[Army] 军团强化初始化完成（攻击/生命/护甲三条线）")

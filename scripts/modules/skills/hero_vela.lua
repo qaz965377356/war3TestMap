@@ -1,7 +1,7 @@
 ---[L3] 元素织咒师·维拉（智力系 · 高频元素反应 · 聚怪阵地）
----白板通魔 + Lua 蓝图技能（A013~A016）；物编就绪前技能无法施放，逻辑可先行冒烟。
----核心机制：W 切换当前元素（火→冰→雷），反应触发共鸣叠层（每层 +1.2%CDR +1.8%法爆，
----上限 10 层，经源追踪属性池挂载），共鸣达 5/10 层充能棱镜（R 消耗 2 棱镜强化）。
+---白板通魔 + Lua 蓝图技能（A013~A016）+ 可见被动（A027 元素共鸣）。
+---核心机制：头顶常驻当前元素法球；W 切换当前元素（火→冰→雷），反应触发共鸣叠层（每层 +1.2%CDR +1.8%法爆，
+---上限 10 层，经源追踪属性池挂载），共鸣达 5/10 层充能棱镜（R 消耗 2 棱镜升级三元素连射天象）。
 ---专属微件数据：Defense.state.heroSpec[pid].vela = { element, resonance, prism }
 
 local Bridge = require "bridge.engine_bridge"
@@ -16,19 +16,69 @@ local Elements = require "core.element_system"
 ---@class HeroVela
 local Vela = {}
 
--- 技能 ID（物编白板通魔；与 heroes_cfg.skills 映射一致）
 local ABIL = { q = "A013", w = "A014", e = "A015", r = "A016" }
 
--- 元素循环顺序（W 切换）
 local ELEMENT_CYCLE = { "fire", "frost", "thunder" }
+local ELEMENT_LABELS = { fire = "烈焰", frost = "寒冰", thunder = "雷霆" }
+local ELEMENT_COLORS = {
+    fire = { 255, 110, 60 },
+    frost = { 100, 220, 255 },
+    thunder = { 210, 140, 255 },
+}
 local ELEMENT_FX = {
-    fire = [[Abilities\Spells\Human\FlameStrike\FlameStrikeTarget.mdx]],
+    fire = [[Abilities\Spells\Other\Incinerate\FireLordDeathExplode.mdx]],
     frost = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]],
     thunder = [[Abilities\Spells\Other\Monsoon\MonsoonBoltTarget.mdx]],
 }
+local ELEMENT_RING_FX = {
+    fire = [[Abilities\Spells\Human\FlameStrike\FlameStrike1.mdx]],
+    frost = [[Abilities\Spells\Human\Blizzard\BlizzardTarget.mdx]],
+    thunder = [[Abilities\Spells\Orc\Purge\PurgeBuffTarget.mdl]],
+}
+local ELEMENT_PILLAR_FX = {
+    fire = [[Units\Demon\Infernal\InfernalBirth.mdx]],
+    frost = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]],
+    thunder = [[Abilities\Spells\Human\Thunderclap\ThunderClapCaster.mdx]],
+}
+local ELEMENT_ORB_FX = {
+    fire = [[Abilities\Weapons\PhoenixMissile\Phoenix_Missile.mdx]],
+    frost = [[Abilities\Weapons\FrostWyrm\FrostWyrmMissile.mdl]],
+    thunder = [[Abilities\Spells\Orc\Purge\PurgeBuffTarget.mdl]],
+}
+local VFX_ARCANE_CAST = [[Abilities\Spells\NightElf\Starfall\StarfallCaster.mdx]]
+local VFX_PRISM_SIGIL = [[Abilities\Spells\NightElf\Starfall\StarfallTarget.mdx]]
+local VFX_BRILLIANCE  = [[Abilities\Spells\Human\Brilliance\Brilliance.mdl]]
+local VFX_DOOM        = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]]
+
 local MAX_RESONANCE = 10
-local RESONANCE_CDR_PER = 1.2   -- 每层 CDR%
-local RESONANCE_SPELLCRIT_PER = 1.8 -- 每层法爆%
+local RESONANCE_CDR_PER = 1.2
+local RESONANCE_SPELLCRIT_PER = 1.8
+
+local _orbByHero = {} -- unit -> effect handle
+
+---销毁旧头顶元素法球
+local function clearVelaOrb(hero)
+    local fx = hero ~= nil and _orbByHero[hero] or nil
+    if fx ~= nil then
+        Bridge.Effect.destroy(fx)
+        _orbByHero[hero] = nil
+    end
+end
+
+---同步挂载当前元素法球到维拉头顶/武器
+---@param hero unit|nil
+---@param element string|nil
+function Vela.syncOrb(hero, element)
+    if hero == nil or hero == 0 or not Bridge.Unit.isAlive(hero) then
+        clearVelaOrb(hero)
+        return
+    end
+    clearVelaOrb(hero)
+    local pid = Equipment.getHeroPid(hero)
+    local el = element or (pid ~= nil and Vela.getState(pid).element) or "fire"
+    local model = ELEMENT_ORB_FX[el] or ELEMENT_ORB_FX.fire
+    _orbByHero[hero] = Bridge.Effect.attach(model, hero, "overhead")
+end
 
 ---读取玩家维拉状态（微件数据层）
 ---@param pid integer
@@ -51,74 +101,75 @@ local function applyResonanceAttrs(pid, resonance)
 end
 
 ---维拉被动：元素反应共鸣（全场反应均计数，限维拉在场）
----@param caster unit 反应来源施法者
 local function onElementReact(ctx)
-    local source = ctx.sourceUnit or nil
-    -- 反应上下文无 source：由目标方统计——只要维拉英雄存在即叠层（队伍共享反应节奏）
-    local ownerPid = nil
-    Defense.state.heroSpec = Defense.state.heroSpec or {}
-    for pid, spec in Bridge.Util.safePairs(Defense.state.heroSpec) do
-        if spec.vela ~= nil then
-            ownerPid = pid
-            break
-        end
-    end
-    if ownerPid == nil then
-        return
-    end
-    local st = Vela.getState(ownerPid)
-    if st.resonance < MAX_RESONANCE then
-        st.resonance = st.resonance + 1
-        -- 棱镜充能：共鸣 5 / 10 层各充 1（上限 2）
-        if st.resonance == 5 or st.resonance == MAX_RESONANCE then
-            st.prism = math.min(2, st.prism + 1)
-        end
-        applyResonanceAttrs(ownerPid, st.resonance)
-        local HeroReg = require "modules.hero_system"
-        local h = HeroReg.get(Bridge.Player.get(ownerPid))
-        if h ~= nil and Bridge.Unit.isAlive(h) then
-            local hx, hy = Bridge.Unit.getXY(h)
-            Bridge.Effect.floatText("共鸣 " .. st.resonance .. "/" .. MAX_RESONANCE, hx, hy,
-                { r = 184, g = 107, b = 255, size = 0.018 })
+    local _ = ctx
+    local HeroReg = require "modules.hero_system"
+    local widgets = Defense.state.heroSpecWidget or {}
+    for pid = 0, 3 do
+        if widgets[pid] == "vela" then
+            local h = HeroReg.get(Bridge.Player.get(pid))
+            if h ~= nil and Bridge.Unit.isAlive(h) then
+                local st = Vela.getState(pid)
+                if st.resonance < MAX_RESONANCE then
+                    st.resonance = st.resonance + 1
+                    if st.resonance == 5 or st.resonance == MAX_RESONANCE then
+                        st.prism = math.min(2, st.prism + 1)
+                    end
+                    applyResonanceAttrs(pid, st.resonance)
+                    local hx, hy = Bridge.Unit.getXY(h)
+                    Bridge.Effect.onUnit(VFX_BRILLIANCE, h, "origin", 0.9)
+                    Bridge.Effect.floatText("共鸣 " .. st.resonance .. "/" .. MAX_RESONANCE, hx, hy,
+                        { r = 184, g = 107, b = 255, size = 0.021, z = 62 })
+                end
+            end
         end
     end
 end
 
----Q：元素裂弹（对区域造成当前元素伤害）
----@param caster unit
----@param tx number
----@param ty number
+local function spawnElementRing(cx, cy, radius, count, model, duration, scale)
+    for i = 1, count do
+        local deg = (i - 1) * (360 / count)
+        local px, py = Bridge.Util.polarOffset(cx, cy, radius, deg)
+        Bridge.Effect.timed(model, px, py, duration or 0.85, { scale = scale or 1.0, yawDeg = deg }, { core = true })
+    end
+end
+
+---Q：元素裂弹（6点爆发环 + 中心重爆 + 命中火花）
 local function castElementBurst(caster, tx, ty)
     local owner = Bridge.Player.owner(caster)
     local pid = Equipment.getHeroPid(caster)
     local st = pid ~= nil and Vela.getState(pid) or nil
     local element = st ~= nil and st.element or "fire"
     local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
-    local intVal = math.max(0, Bridge.Hero.getInt(caster) or 0)
+    local intVal = math.max(0, Bridge.Hero.getInt(caster, true) or 0)
     local critMult = Equipment.rollSpellCrit(caster, tx, ty)
-    local dmg = 120 + lv * 22 + intVal * 2.5
+    local dmg = 135 + lv * 24 + intVal * 2.6
 
-    Bridge.Effect.timed(ELEMENT_FX[element] or ELEMENT_FX.fire, tx, ty, 1.0, 1.4, { core = true })
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
+    Bridge.Effect.onUnit(ELEMENT_ORB_FX[element] or ELEMENT_ORB_FX.fire, caster, "origin", 0.7)
+    Bridge.Effect.timed(ELEMENT_FX[element] or ELEMENT_FX.fire, tx, ty, 1.2, 1.75, { core = true })
+    Bridge.Effect.timed(ELEMENT_PILLAR_FX[element] or ELEMENT_PILLAR_FX.fire, tx, ty, 1.1, 1.35, { core = true })
+    spawnElementRing(tx, ty, 220, 6, ELEMENT_RING_FX[element] or ELEMENT_RING_FX.fire, 0.85, 0.9)
+
     local targets = Bridge.Unit.enumInRange(tx, ty, 260, function(u)
         return Bridge.Unit.isAlive(u)
             and not Bridge.Unit.isStructure(u)
             and Bridge.Unit.isEnemy(u, owner)
     end)
     for i = 1, #targets do
+        Bridge.Effect.onUnit(ELEMENT_FX[element] or ELEMENT_FX.fire, targets[i], "chest", 0.7)
         Damage.fire {
             source = caster, target = targets[i],
             amount = dmg, type = Damage.TYPE_MAGIC,
             element = element, spellCritMult = critMult,
         }
     end
-    if #targets > 0 then
-        Bridge.Effect.floatText("元素裂弹 · " .. (Elements.ELEMENTS[element] ~= nil and Elements.ELEMENTS[element].name or element),
-            tx, ty, { r = 255, g = 200, b = 120, size = 0.022 })
-    end
+    local col = ELEMENT_COLORS[element] or ELEMENT_COLORS.fire
+    Bridge.Effect.floatText("元素裂弹 · " .. (ELEMENT_LABELS[element] or element) .. "!", tx, ty,
+        { r = col[1], g = col[2], b = col[3], size = 0.025, z = 60 })
 end
 
----W：灵枢切换（火 → 冰 → 雷循环）
----@param caster unit
+---W：灵枢切换（火 → 冰 → 雷循环 + 元素旋转光环 + 切换头顶常驻法球）
 local function castElementShift(caster)
     local pid = Equipment.getHeroPid(caster)
     if pid == nil then
@@ -133,60 +184,88 @@ local function castElementShift(caster)
         end
     end
     st.element = ELEMENT_CYCLE[nextIdx]
+    Vela.syncOrb(caster, st.element)
+
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
     local hx, hy = Bridge.Unit.getXY(caster)
-    Bridge.Effect.timed(ELEMENT_FX[st.element] or ELEMENT_FX.fire, hx, hy, 0.9, 1.0, { core = true })
-    Bridge.Effect.floatText("当前元素：" .. (Elements.ELEMENTS[st.element] ~= nil and Elements.ELEMENTS[st.element].name or st.element),
-        hx, hy, { r = 200, g = 220, b = 255, size = 0.024, lifespan = 2.0 })
+    Bridge.Effect.timed(ELEMENT_PILLAR_FX[st.element] or ELEMENT_PILLAR_FX.fire, hx, hy, 1.0, 1.3, { core = true })
+    spawnElementRing(hx, hy, 140, 6, ELEMENT_FX[st.element] or ELEMENT_FX.fire, 0.8, 0.85)
+    local col = ELEMENT_COLORS[st.element] or ELEMENT_COLORS.fire
+    Bridge.Effect.floatText("切换元素：【" .. (ELEMENT_LABELS[st.element] or st.element) .. "】", hx, hy,
+        { r = col[1], g = col[2], b = col[3], size = 0.026, z = 65, lifespan = 2.0 })
 end
 
----E：共鸣新星（大范围当前元素爆发；目标已有异质附着时必然反应 → 高频叠共鸣）
----@param caster unit
+---E：共鸣新星（外圈收缩特效环 + 中心重爆 + 聚怪牵引）
 local function castResonanceNova(caster)
     local owner = Bridge.Player.owner(caster)
     local pid = Equipment.getHeroPid(caster)
     local st = pid ~= nil and Vela.getState(pid) or nil
     local element = st ~= nil and st.element or "fire"
     local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
-    local intVal = math.max(0, Bridge.Hero.getInt(caster) or 0)
+    local intVal = math.max(0, Bridge.Hero.getInt(caster, true) or 0)
     local critMult = Equipment.rollSpellCrit(caster)
-    local dmg = 90 + lv * 16 + intVal * 2.0
+    local dmg = 105 + lv * 18 + intVal * 2.2
     local cx, cy = Bridge.Unit.getXY(caster)
 
-    Bridge.Effect.timed(ELEMENT_FX[element] or ELEMENT_FX.fire, cx, cy, 1.1, 2.0, { core = true })
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
+    Bridge.Effect.onUnit(VFX_ARCANE_CAST, caster, "origin", 1.1)
+    Bridge.Effect.timed(ELEMENT_FX[element] or ELEMENT_FX.fire, cx, cy, 1.25, 2.0, { core = true })
+    spawnElementRing(cx, cy, 360, 10, ELEMENT_RING_FX[element] or ELEMENT_RING_FX.fire, 0.75, 1.0)
+    Bridge.Timer.after(0.15, function()
+        if not Defense.state.isGameOver then
+            spawnElementRing(cx, cy, 160, 6, ELEMENT_FX[element] or ELEMENT_FX.fire, 0.7, 1.0)
+        end
+    end)
+
     local targets = Bridge.Unit.enumInRange(cx, cy, 380, function(u)
         return Bridge.Unit.isAlive(u)
             and not Bridge.Unit.isStructure(u)
             and Bridge.Unit.isEnemy(u, owner)
     end)
     for i = 1, #targets do
+        local u = targets[i]
+        local ux, uy = Bridge.Unit.getXY(u)
+        local dx, dy = cx - ux, cy - uy
+        local dist = math.sqrt(dx * dx + dy * dy)
+        if dist > 120 then
+            local pull = math.min(130, dist - 85)
+            Bridge.Unit.setXY(u, ux + (dx / dist) * pull, uy + (dy / dist) * pull)
+        end
+        Bridge.Effect.onUnit(ELEMENT_FX[element] or ELEMENT_FX.fire, u, "origin", 0.75)
         Damage.fire {
-            source = caster, target = targets[i],
+            source = caster, target = u,
             amount = dmg, type = Damage.TYPE_MAGIC,
             element = element, spellCritMult = critMult,
         }
     end
+    local col = ELEMENT_COLORS[element] or ELEMENT_COLORS.fire
+    Bridge.Effect.floatText("共鸣新星 · 聚怪!", cx, cy,
+        { r = col[1], g = col[2], b = col[3], size = 0.026, z = 64 })
 end
 
----R：棱镜天象（消耗 2 棱镜：三元素连射大范围轰炸；棱镜不足时降级为单元素强袭）
----@param caster unit
----@param tx number
----@param ty number
+---R：棱镜天象（8点奥术星环预告 + 中心天柱 + 6点环绕轰击 + 地爆）
 local function castPrismStorm(caster, tx, ty)
     local owner = Bridge.Player.owner(caster)
     local pid = Equipment.getHeroPid(caster)
     local st = pid ~= nil and Vela.getState(pid) or nil
     local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
-    local intVal = math.max(0, Bridge.Hero.getInt(caster) or 0)
+    local intVal = math.max(0, Bridge.Hero.getInt(caster, true) or 0)
     local critMult = Equipment.rollSpellCrit(caster, tx, ty)
     local empowered = st ~= nil and st.prism >= 2
     if empowered and st ~= nil then
         st.prism = st.prism - 2
     end
     local waves = empowered and ELEMENT_CYCLE or { st ~= nil and st.element or "fire" }
-    local baseDmg = 160 + lv * 26 + intVal * 3.0
+    local baseDmg = 175 + lv * 28 + intVal * 3.2
 
+    pcall(Bridge.Unit.setAnimation, caster, "spell")
+    Bridge.Effect.onUnit(VFX_ARCANE_CAST, caster, "origin", 1.2)
+    Bridge.Effect.timed(VFX_ARCANE_CAST, tx, ty, 1.5, 1.8, { core = true })
+    spawnElementRing(tx, ty, 380, 8, VFX_PRISM_SIGIL, 1.3, 1.1)
+    Bridge.Effect.floatText(empowered and "棱镜天象 · 三元连爆!" or "棱镜天象 · 轰落!", tx, ty,
+        { r = 200, g = 140, b = 255, size = 0.029, z = 70 })
     Bridge.Player.broadcast(Bridge.Util.colorText("b86bff",
-        empowered and "【棱镜天象】维拉释放双棱镜全部力量，三元素天象轰落！" or "【棱镜天象】维拉引导元素天象轰炸！"), 6)
+        empowered and "【棱镜天象】维拉释放双棱镜全部力量，火/冰/雷三元素天象连轰！" or "【棱镜天象】维拉引导元素天象轰炸！"), 6)
 
     for w = 1, #waves do
         local element = waves[w]
@@ -194,7 +273,12 @@ local function castPrismStorm(caster, tx, ty)
             if Defense.state.isGameOver then
                 return
             end
-            Bridge.Effect.timed(ELEMENT_FX[element] or ELEMENT_FX.fire, tx, ty, 0.9, 2.2, { core = true })
+            Bridge.Effect.timed(ELEMENT_PILLAR_FX[element] or ELEMENT_PILLAR_FX.fire, tx, ty, 1.1, 2.0, { core = true })
+            Bridge.Effect.timed(ELEMENT_FX[element] or ELEMENT_FX.fire, tx, ty, 1.2, 2.2, { core = true })
+            if w == #waves then
+                Bridge.Effect.timed(VFX_DOOM, tx, ty, 1.2, 1.6, { core = true })
+            end
+            spawnElementRing(tx, ty, 260, 6, ELEMENT_RING_FX[element] or ELEMENT_RING_FX.fire, 0.9, 1.1)
             local targets = Bridge.Unit.enumInRange(tx, ty, 420, function(u)
                 return Bridge.Unit.isAlive(u)
                     and not Bridge.Unit.isStructure(u)
@@ -211,7 +295,7 @@ local function castPrismStorm(caster, tx, ty)
     end
 end
 
----初始化：技能注册 + 共鸣被动 + 微件数据层
+---初始化：技能注册 + 共鸣被动 + 头顶法球维护
 function Vela.init()
     Bridge.Event.onSpellEffect(ABIL.q, function(caster, _, tx, ty)
         castElementBurst(caster, tx, ty)
@@ -226,11 +310,15 @@ function Vela.init()
         castPrismStorm(caster, tx, ty)
     end)
 
+    Bridge.Event.onUnitDeath(function(dyingUnit)
+        clearVelaOrb(dyingUnit)
+    end)
+
     EventBus.on("ON_ELEMENT_REACT", function(ctx)
         onElementReact(ctx)
     end)
 
-    Bridge.Log.info("[Vela] 元素织咒师·维拉技能注册完成（A013~A016；物编就绪后可施放）")
+    Bridge.Log.info("[Vela] 元素织咒师·维拉技能注册完成（A013~A016；被动 A027）")
 end
 
 return Vela

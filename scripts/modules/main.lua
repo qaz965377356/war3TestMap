@@ -6,6 +6,7 @@ local Hero = require "modules.hero_system"
 local Skills = require "modules.skills"
 local HeroVela = require "modules.skills.hero_vela"
 local HeroHawke = require "modules.skills.hero_hawke"
+local HeroPassives = require "modules.skills.hero_passives"
 local Commands = require "modules.commands"
 local HeroSelect = require "modules.hero_select"
 local Shop = require "modules.shop_upgrade"
@@ -19,6 +20,7 @@ local Army = require "modules.army"
 local EnemyScaling = require "modules.enemy_scaling"
 local BuffManager = require "core.buff_manager"
 local Elements = require "core.element_system"
+local UnitMarker = require "core.unit_marker"
 local CdrManager = require "core.cdr_manager"
 local HotReload = require "core.hot_reload"
 local Talent = require "modules.talent_system"
@@ -56,6 +58,7 @@ function Game.start()
     -- 开发期开关：本地单人调试环境启用 DEBUG_MODE（联机/发布保持关闭）
     Bridge.DEBUG_MODE = #Bridge.Player.activeUsers() <= 1
 
+    safeInit("UnitMarker", UnitMarker, "init")
     safeInit("Defense", Defense, "init")
     safeInit("Terrain", Terrain, "init")
     safeInit("AITeam", AITeam, "init")
@@ -67,6 +70,7 @@ function Game.start()
     safeInit("Skills", Skills, "init")
     safeInit("HeroVela", HeroVela, "init")
     safeInit("HeroHawke", HeroHawke, "init")
+    safeInit("HeroPassives", HeroPassives, "init")
     safeInit("Commands", Commands, "init")
     safeInit("EquipUI", EquipUI, "init")
     safeInit("Army", Army, "init")

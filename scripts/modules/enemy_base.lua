@@ -5,12 +5,14 @@
 ---要塞另驻守两名偏弱的常驻英雄（被击杀后延迟复活），仿照我方 AI 后勤体系构成持续压力
 
 local Bridge = require "bridge.engine_bridge"
+local EventBus = require "core.event_bus"
 local Config = require "config.init"
 local Defense = require "modules.defense"
 local Equipment = require "modules.equip_system"
 local EnemyScaling = require "modules.enemy_scaling"
 local Damage = require "core.damage_pipeline"
 local Talent = require "modules.talent_system"
+local UnitMarker = require "core.unit_marker"
 
 ---@class GameEnemyBase
 local EnemyBase = {}
@@ -228,6 +230,14 @@ local function spawnHero(wave)
         enraged = false,
         baseDamage = heroDamage,
     }
+    UnitMarker.attach(hero, {
+        overheadFx = [[Abilities\Spells\Other\TalkToMe\TalkToMe.mdl]],
+        originFx = [[Abilities\Spells\Human\MarkOfChaos\MarkOfChaosTarget.mdl]],
+        label = "【敌方英雄·" .. cfg.name .. "】",
+        color = { 215, 110, 255 },
+        size = 0.024,
+        z = 78,
+    })
     Bridge.Unit.issueAttackMove(hero, Config.base.x, Config.base.y)
 
     Bridge.Effect.timed(VFX_SPAWN, ax, ay, 1.5, 1.4)
@@ -358,6 +368,14 @@ local function updatePortal()
         })
         _units[demon] = 80 + wave * 8
         _portalDemons[#_portalDemons + 1] = demon
+        UnitMarker.attach(demon, {
+            originFx = [[Abilities\Spells\Other\Doom\DoomTarget.mdl]],
+            tint = { 255, 95, 75, 255 },
+            label = "【传送门恶魔】",
+            color = { 255, 110, 75 },
+            size = 0.022,
+            z = 72,
+        })
         Equipment.watchUnit(demon)
         Bridge.Unit.issueAttackMove(demon, Config.base.x, Config.base.y)
         Bridge.Effect.timed([[Units\Demon\Infernal\InfernalBirth.mdx]], px, py - 150, 1.6, 1.5)
@@ -612,10 +630,10 @@ local function onEnemyDeath(dyingUnit, killingUnit)
         Equipment.dropFromKill(killingUnit, dyingUnit, "enemyhero")
         -- 击杀敌方英雄按 BOSS 规格奖励金卡三选一
         Talent.grantGoldToAll()
-        Bridge.Event.emit("enemy.killed", "boss")
+        EventBus.emitUnitKill({ killer = killingUnit, victim = dyingUnit, kind = "boss", wave = Defense.state.currentWave })
     else
         Equipment.dropFromKill(killingUnit, dyingUnit, "normal")
-        Bridge.Event.emit("enemy.killed", "normal")
+        EventBus.emitUnitKill({ killer = killingUnit, victim = dyingUnit, kind = "normal", wave = Defense.state.currentWave })
     end
 end
 

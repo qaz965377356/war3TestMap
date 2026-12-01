@@ -10,6 +10,8 @@ local WavesCfg = require "config.waves_cfg"
 local TalentsCfg = require "config.talents_cfg"
 local ChallengesCfg = require "config.challenges_cfg"
 local ItemsConfig = require "config.items_cfg"
+local BalanceCfg = require "config.balance_cfg"
+local BuffVfxCfg = require "config.buff_vfx_cfg"
 
 ---@class GameConfig
 local Config = {
@@ -61,5 +63,8 @@ local Config = {
 Config.talents = TalentsCfg
 Config.challenges = ChallengesCfg
 Config.items = ItemsConfig
+-- 平衡数值 / 增益表现登记：业务代码请在调用时 require("config.xxx") 读取，保证 -reload 后立即生效
+Config.balance = BalanceCfg
+Config.buffVfx = BuffVfxCfg
 
 return Config

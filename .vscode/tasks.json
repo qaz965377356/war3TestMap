@@ -34,7 +34,7 @@
             "command": "cmd",
             "args": [
                 "/C",
-                "robocopy \"${workspaceRoot}\\scripts\" \"${workspaceRoot}\\map\\scripts\" /MIR /XF *.md /R:0 /W:0 /NFL /NDL /NJH /NJS /NP >nul 2>&1 & exit /b 0"
+                "robocopy \"${workspaceRoot}\\scripts\" \"${workspaceRoot}\\map\\scripts\" /MIR /XF *.md /R:0 /W:0 /NFL /NDL /NJH /NJS /NP >nul 2>&1 & copy /Y \"${workspaceRoot}\\scripts\\main.lua\" \"${workspaceRoot}\\map\\map\\main.lua\" >nul"
             ],
             "windows": {
                 "options": {

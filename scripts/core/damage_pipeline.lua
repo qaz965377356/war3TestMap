@@ -141,7 +141,7 @@ local function runPipeline(ctx)
     local amount = ctx.amount
 
     -- 2) 元素反应：融化 x2 / 灵息 +15%（无附着时倍率为 1；反应触发时内部派发 ON_ELEMENT_REACT）
-    local mult = Elements.beforeDamage(ctx.target, ctx.element)
+    local mult = Elements.beforeDamage(ctx.target, ctx.element, ctx.source)
     ctx.mult = mult
     amount = amount * mult
 

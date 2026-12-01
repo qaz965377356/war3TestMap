@@ -111,9 +111,11 @@ local function createCard(parent, idx, option)
 
     local icon = track(Bridge.UI.createBackdrop("hero_pick_icon_" .. idx, bg, option.icon, 0.040, 0.040))
     Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.LEFT, bg, Bridge.UI.Anchor.LEFT, 0.007, 0)
+    Bridge.UI.setIgnoreTrackEvents(icon, true)
 
     local name = track(Bridge.UI.createText("hero_pick_name_" .. idx, bg, option.name, 0.0115, Bridge.UI.Align.LEFT, 0.112, 0.016))
     Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP_LEFT, bg, Bridge.UI.Anchor.TOP_LEFT, 0.053, -0.006)
+    Bridge.UI.setIgnoreTrackEvents(name, true)
 
     local tag = track(Bridge.UI.createText(
         "hero_pick_tag_" .. idx,
@@ -125,6 +127,7 @@ local function createCard(parent, idx, option)
         0.013
     ))
     Bridge.UI.setRelPos(tag, Bridge.UI.Anchor.TOP_LEFT, bg, Bridge.UI.Anchor.TOP_LEFT, 0.053, -0.022)
+    Bridge.UI.setIgnoreTrackEvents(tag, true)
 
     local desc = track(Bridge.UI.createText(
         "hero_pick_desc_" .. idx,
@@ -136,6 +139,7 @@ local function createCard(parent, idx, option)
         0.026
     ))
     Bridge.UI.setRelPos(desc, Bridge.UI.Anchor.TOP_LEFT, bg, Bridge.UI.Anchor.TOP_LEFT, 0.053, -0.037)
+    Bridge.UI.setIgnoreTrackEvents(desc, true)
 
     local mark = track(Bridge.UI.createText(
         "hero_pick_mark_" .. idx,
@@ -148,6 +152,7 @@ local function createCard(parent, idx, option)
     ))
     Bridge.UI.setRelPos(mark, Bridge.UI.Anchor.TOP_RIGHT, bg, Bridge.UI.Anchor.TOP_RIGHT, -0.006, -0.006)
     Bridge.UI.setVisible(mark, false)
+    Bridge.UI.setIgnoreTrackEvents(mark, true)
 
     local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "hero_pick_btn_" .. idx, bg, "", 0)
     if btn ~= nil and btn ~= 0 then
@@ -240,8 +245,8 @@ local function buildUI()
         local idx = 1
         for row = 0, rows - 1 do
             local count = ROW_COUNTS[row + 1] or 3
-            -- 本行居中：总宽 = count*0.186，起始 x = (panelW - 总宽 - 0.018)/2
-            local totalW = count * 0.186
+            -- 本行居中：总宽 = count*0.186 - 0.010（首尾不含多余间隔）
+            local totalW = count * 0.186 - 0.010
             local startX = (panelW - totalW) / 2
             for col = 0, count - 1 do
                 if idx <= #options then
@@ -382,8 +387,8 @@ finishSelection = function(isTimeout)
     UIPanel.init()
     local TopBar = require "ui.hud_top_bar"
     TopBar.init()
-    local SpecWidget = require "ui.widget_hero_spec"
-    SpecWidget.init()
+    local HeroStatus = require "ui.panel_hero_status"
+    HeroStatus.init()
     local ChallengeUI = require "ui.panel_challenge"
     ChallengeUI.open()
     ChallengeUI.close() -- 预创建进复用池
@@ -468,8 +473,8 @@ function HeroSelect.start()
         UIPanel.init()
     local TopBar = require "ui.hud_top_bar"
     TopBar.init()
-    local SpecWidget = require "ui.widget_hero_spec"
-    SpecWidget.init()
+    local HeroStatus = require "ui.panel_hero_status"
+    HeroStatus.init()
     local ChallengeUI = require "ui.panel_challenge"
     ChallengeUI.open()
     ChallengeUI.close() -- 预创建进复用池

@@ -360,4 +360,16 @@ function Unit.damage(source, target, amount, isMagic)
     return jass.UnitDamageTarget(source, target, amount, true, false, attackType, damageType, jass.WEAPON_TYPE_WHOKNOWS)
 end
 
+---设置单位顶点染色与透明度（0~255；传 255,255,255,255 还原）
+---@param u unit|nil
+---@param r integer|nil
+---@param g integer|nil
+---@param b integer|nil
+---@param a integer|nil
+function Unit.setVertexColor(u, r, g, b, a)
+    if isValidHandle(u) and type(jass.SetUnitVertexColor) == "function" then
+        pcall(jass.SetUnitVertexColor, u, r or 255, g or 255, b or 255, a or 255)
+    end
+end
+
 return Unit

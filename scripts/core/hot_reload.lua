@@ -18,6 +18,9 @@ local RELOADABLE = {
     "config.talents_cfg",
     "config.challenges_cfg",
     "config.items_cfg",
+    "config.ui_layout_cfg",
+    "config.balance_cfg",
+    "config.buff_vfx_cfg",
     "config.init",
 }
 

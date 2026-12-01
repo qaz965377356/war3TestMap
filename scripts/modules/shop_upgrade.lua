@@ -5,6 +5,7 @@
 
 local Bridge = require "bridge.engine_bridge"
 local UiSync = require "core.ui_sync"
+local UiPool = require "ui.ui_pool"
 local Config = require "config.init"
 local Defense = require "modules.defense"
 local Hero = require "modules.hero_system"
@@ -20,8 +21,6 @@ local Shop = {}
 local _frames = {}
 local _modal = nil
 local _goldText = nil
-local _isOpen = false
-local _eqShopOpen = false
 ---@type any|nil 装备网格商城面板句柄
 local _eqShopModal = nil
 local _inited = false
@@ -73,7 +72,7 @@ end
 
 ---刷新商店面板金币显示（仅本机 UI）
 function Shop.refreshGold()
-    if not _isOpen or _goldText == nil or _goldText == 0 then
+    if not UiPool.isVisible("shop") or _goldText == nil or _goldText == 0 then
         return
     end
     local lp = Bridge.Player.localPlayer()
@@ -119,17 +118,20 @@ local function buildModal()
         0.020
     ))
     Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, _modal, Bridge.UI.Anchor.TOP, 0, -0.007)
+    Bridge.UI.setIgnoreTrackEvents(title, true)
 
     -- 标题分隔线
     local divider = track(Bridge.UI.createBackdrop(
         "def_shop_divider", _modal, UIStyle.DIVIDER_TEX, 0.372, 0.002))
     Bridge.UI.setRelPos(divider, Bridge.UI.Anchor.TOP, _modal, Bridge.UI.Anchor.TOP, 0, -0.031)
     Bridge.UI.setAlpha(divider, UIStyle.DIVIDER_ALPHA)
+    Bridge.UI.setIgnoreTrackEvents(divider, true)
 
     _goldText = track(Bridge.UI.createText(
         "def_shop_gold", _modal, "",
         UIStyle.FONT_SUB, Bridge.UI.Align.CENTER, 0.360, 0.016))
     Bridge.UI.setRelPos(_goldText, Bridge.UI.Anchor.TOP, _modal, Bridge.UI.Anchor.TOP, 0, -0.036)
+    Bridge.UI.setIgnoreTrackEvents(_goldText, true)
 
     for i = 1, #items do
         local item = items[i]
@@ -144,6 +146,7 @@ local function buildModal()
             "def_shop_icon_" .. i, rowBg, item.icon,
             UIStyle.ICON_SIZE, UIStyle.ICON_SIZE))
         Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.LEFT, rowBg, Bridge.UI.Anchor.LEFT, 0.005, 0)
+        Bridge.UI.setIgnoreTrackEvents(icon, true)
 
         local name = track(Bridge.UI.createText(
             "def_shop_name_" .. i,
@@ -155,6 +158,7 @@ local function buildModal()
             0.014
         ))
         Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP_LEFT, rowBg, Bridge.UI.Anchor.TOP_LEFT, 0.034, -0.002)
+        Bridge.UI.setIgnoreTrackEvents(name, true)
 
         local desc = track(Bridge.UI.createText(
             "def_shop_desc_" .. i,
@@ -166,6 +170,7 @@ local function buildModal()
             0.013
         ))
         Bridge.UI.setRelPos(desc, Bridge.UI.Anchor.BOTTOM_LEFT, rowBg, Bridge.UI.Anchor.BOTTOM_LEFT, 0.034, 0.002)
+        Bridge.UI.setIgnoreTrackEvents(desc, true)
 
         local price = track(Bridge.UI.createText(
             "def_shop_price_" .. i,
@@ -177,11 +182,12 @@ local function buildModal()
             0.016
         ))
         Bridge.UI.setRelPos(price, Bridge.UI.Anchor.RIGHT, rowBg, Bridge.UI.Anchor.RIGHT, -0.006, 0)
+        Bridge.UI.setIgnoreTrackEvents(price, true)
 
         local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "def_shop_btn_" .. i, rowBg, "", 0)
         if btn ~= nil and btn ~= 0 then
             track(btn)
-            Bridge.japi.DzFrameSetSize(btn, ROW_W, ROW_H)
+            Bridge.japi.DzFrameSetSize(btn, UIStyle.ROW_W, UIStyle.ROW_H)
             if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
                 Bridge.japi.DzFrameSetAllPoints(btn, rowBg)
             else
@@ -216,6 +222,7 @@ local function buildModal()
         0.024
     ))
     Bridge.UI.setRelPos(closeTxt, Bridge.UI.Anchor.CENTER, closeBg, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(closeTxt, true)
 
     local closeBtn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "def_shop_close_btn", closeBg, "", 0)
     if closeBtn ~= nil and closeBtn ~= 0 then
@@ -227,12 +234,12 @@ local function buildModal()
             Bridge.UI.setRelPos(closeBtn, Bridge.UI.Anchor.CENTER, closeBg, Bridge.UI.Anchor.CENTER, 0, 0)
         end
         Bridge.UI.onEvent(closeBtn, Bridge.UI.Event.CLICK, function()
-            _isOpen = false
-            Bridge.UI.setVisible(_modal, false)
+            UiPool.close("shop")
         end)
     end
 
     Bridge.UI.setVisible(_modal, false)
+    UiPool.register("shop", _modal, { layer = 2, group = "drawer", visible = false })
 end
 
 ---本机打开/关闭商店面板
@@ -241,9 +248,7 @@ function Shop.toggleModal()
         Bridge.Player.msg(Bridge.Player.localPlayer(), Bridge.Util.colorText("ffcc00", "当前环境无法打开商店面板，请输入 -shop 查看商品。"), 4)
         return
     end
-    _isOpen = not _isOpen
-    Bridge.UI.setVisible(_modal, _isOpen)
-    if _isOpen then
+    if UiPool.toggle("shop") then
         Shop.refreshGold()
     end
 end
@@ -341,17 +346,20 @@ local function buildEquipShopModal()
         Bridge.Util.colorText(UIStyle.COLOR_TITLE, "装备商城"),
         UIStyle.FONT_TITLE, Bridge.UI.Align.CENTER, modalW - 0.02, 0.020))
     Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, _eqShopModal, Bridge.UI.Anchor.TOP, 0, -0.007)
+    Bridge.UI.setIgnoreTrackEvents(title, true)
 
     local divider = track(Bridge.UI.createBackdrop(
         "def_eqshop_divider", _eqShopModal, UIStyle.DIVIDER_TEX, modalW - 0.028, 0.002))
     Bridge.UI.setRelPos(divider, Bridge.UI.Anchor.TOP, _eqShopModal, Bridge.UI.Anchor.TOP, 0, -0.031)
     Bridge.UI.setAlpha(divider, UIStyle.DIVIDER_ALPHA)
+    Bridge.UI.setIgnoreTrackEvents(divider, true)
 
     local hint = track(Bridge.UI.createText(
         "def_eqshop_hint", _eqShopModal,
         Bridge.Util.colorText(UIStyle.COLOR_DESC, "点击卡片购买（入背包后经 -eq 穿戴）"),
         UIStyle.FONT_DESC, Bridge.UI.Align.CENTER, modalW - 0.02, 0.014))
     Bridge.UI.setRelPos(hint, Bridge.UI.Anchor.TOP, _eqShopModal, Bridge.UI.Anchor.TOP, 0, -0.038)
+    Bridge.UI.setIgnoreTrackEvents(hint, true)
 
     for i = 1, #items do
         local item = items[i]
@@ -368,18 +376,21 @@ local function buildEquipShopModal()
         local icon = track(Bridge.UI.createBackdrop(
             "def_eqshop_icon_" .. i, card, item.icon, 0.056, 0.056))
         Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.006)
+        Bridge.UI.setIgnoreTrackEvents(icon, true)
 
         local name = track(Bridge.UI.createText(
             "def_eqshop_name_" .. i, card,
             Bridge.Util.colorText(UIStyle.COLOR_TEXT, item.name),
             0.0080, Bridge.UI.Align.CENTER, cardW - 0.004, 0.013))
         Bridge.UI.setRelPos(name, Bridge.UI.Anchor.BOTTOM, card, Bridge.UI.Anchor.BOTTOM, 0, 0.022)
+        Bridge.UI.setIgnoreTrackEvents(name, true)
 
         local price = track(Bridge.UI.createText(
             "def_eqshop_price_" .. i, card,
             Bridge.Util.colorText(UIStyle.COLOR_GOLD, tostring(item.price) .. " G"),
             0.0088, Bridge.UI.Align.CENTER, cardW - 0.004, 0.014))
         Bridge.UI.setRelPos(price, Bridge.UI.Anchor.BOTTOM, card, Bridge.UI.Anchor.BOTTOM, 0, 0.006)
+        Bridge.UI.setIgnoreTrackEvents(price, true)
 
         local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "def_eqshop_btn_" .. i, card, "", 0)
         if btn ~= nil and btn ~= 0 then
@@ -411,6 +422,7 @@ local function buildEquipShopModal()
         Bridge.Util.colorText(UIStyle.COLOR_TITLE, "关闭商城"),
         UIStyle.FONT_SUB, Bridge.UI.Align.CENTER, UIStyle.CLOSE_W + 0.026, 0.024))
     Bridge.UI.setRelPos(closeTxt, Bridge.UI.Anchor.CENTER, closeBg, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(closeTxt, true)
 
     local closeBtn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "def_eqshop_close_btn", closeBg, "", 0)
     if closeBtn ~= nil and closeBtn ~= 0 then
@@ -420,12 +432,12 @@ local function buildEquipShopModal()
             Bridge.japi.DzFrameSetAllPoints(closeBtn, closeBg)
         end
         Bridge.UI.onEvent(closeBtn, Bridge.UI.Event.CLICK, function()
-            _eqShopOpen = false
-            Bridge.UI.setVisible(_eqShopModal, false)
+            UiPool.close("eqshop")
         end)
     end
 
     Bridge.UI.setVisible(_eqShopModal, false)
+    UiPool.register("eqshop", _eqShopModal, { layer = 2, group = "drawer", visible = false })
 end
 
 ---本机打开/关闭装备商城
@@ -435,9 +447,7 @@ function Shop.toggleEquipShop()
             Bridge.Util.colorText("ffcc00", "当前环境无法打开装备商城（可用 -eq 系指令）。"), 4)
         return
     end
-    _eqShopOpen = not _eqShopOpen
-    Bridge.UI.setVisible(_eqShopModal, _eqShopOpen)
-    if _eqShopOpen then
+    if UiPool.toggle("eqshop") then
         Shop.refreshGold()
     end
 end
@@ -459,7 +469,9 @@ function Shop.init()
 
     Bridge.Event.onChat("-shop", true, sendShopList)
     Bridge.Event.onChat("-eqshop", true, function(p)
-        Shop.toggleEquipShop()
+        if Bridge.Player.isLocal(p) then
+            Shop.toggleEquipShop()
+        end
     end)
     Bridge.Event.onChat("-buy", false, function(p, msg)
         local num = tonumber(string.match(msg, "%-buy%s+(%d+)"))

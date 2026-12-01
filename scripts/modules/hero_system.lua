@@ -12,9 +12,9 @@ local Hero = {}
 ---@type table<integer, unit>
 local _heroesByPlayerId = {}
 
----确保英雄携带其对应的 4 个自定义技能（不同英雄技能组不同）
+---确保英雄携带其对应的 4 个自定义技能及 1 个可见被动技能（不同英雄技能组不同）
 ---@param hero unit
----@param option table|nil 选人配置（含 skills 技能组）
+---@param option table|nil 选人配置（含 skills / passive）
 local function ensureCustomSkills(hero, option)
     local orderKeys = { "q", "w", "e", "r" }
     local skills = (option ~= nil and option.skills ~= nil) and option.skills or Config.skills
@@ -25,6 +25,13 @@ local function ensureCustomSkills(hero, option)
             if Bridge.Unit.getAbilityLevel(hero, numId) <= 0 then
                 Bridge.Unit.addAbility(hero, abilId, 1)
             end
+        end
+    end
+    local passiveId = option ~= nil and option.passive or nil
+    if passiveId ~= nil and passiveId ~= "" then
+        local numPassive = Bridge.Util.s2id(passiveId)
+        if Bridge.Unit.getAbilityLevel(hero, numPassive) <= 0 then
+            Bridge.Unit.addAbility(hero, passiveId, 1)
         end
     end
 end
@@ -172,9 +179,24 @@ function Hero.createForPlayer(p, option)
     -- 注册到装备系统（记录属性基线并应用初始装备）
     Equipment.registerHero(p, hero)
 
-    -- 英雄专属微件类型（维拉/霍克；widget_hero_spec 读取）
+    -- 英雄专属状态记录（panel_hero_status 与 hero_passives 读取）
     Defense.state.heroSpecWidget = Defense.state.heroSpecWidget or {}
     Defense.state.heroSpecWidget[pid] = option.specWidget
+    Defense.state.heroPassiveKey = Defense.state.heroPassiveKey or {}
+    Defense.state.heroPassiveKey[pid] = option.passiveKey or option.specWidget
+    Defense.state.heroOptionByPid = Defense.state.heroOptionByPid or {}
+    Defense.state.heroOptionByPid[pid] = option
+    if option.specWidget == "vela" then
+        local Vela = require("modules.skills.hero_vela")
+        Vela.getState(pid)
+        Vela.syncOrb(hero)
+    elseif option.specWidget == "hawke" then
+        Defense.state.hawkePresence = true
+        require("modules.skills.hero_hawke").getState(pid)
+        require("modules.ally_ai").refreshAllFighters()
+    else
+        require("modules.skills.hero_passives").setupForPlayer(pid, option)
+    end
 
     _heroesByPlayerId[pid] = hero
     Bridge.Player.selectUnit(p, hero)
@@ -215,6 +237,9 @@ function Hero.init()
             local maxMana = Bridge.Unit.getState(dyingUnit, Bridge.CONST.UNIT_STATE_MAX_MANA)
             Bridge.Unit.setState(dyingUnit, Bridge.CONST.UNIT_STATE_MANA, maxMana)
             Equipment.onHeroRevived(owner)
+            if Defense.state.heroSpecWidget ~= nil and Defense.state.heroSpecWidget[pid] == "vela" then
+                require("modules.skills.hero_vela").syncOrb(dyingUnit)
+            end
             Bridge.Player.panCamera(owner, rx, ry, 0.3)
             Bridge.Player.selectUnit(owner, dyingUnit)
             Bridge.Player.msg(owner, Bridge.Util.colorText("66ff66", "英雄已复活！"), 5)

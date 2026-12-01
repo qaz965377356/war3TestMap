@@ -131,11 +131,23 @@ function Effect.onUnit(modelPath, unit, attachPoint, duration)
     end
 end
 
+---在单位附加点创建持久绑定特效（调用方需通过 Effect.destroy 回收）
+---@param modelPath string 模型路径
+---@param unit unit 目标单位
+---@param attachPoint string|nil 附加点（默认 "origin"）
+---@return effect|nil
+function Effect.attach(modelPath, unit, attachPoint)
+    if unit == nil or unit == 0 or modelPath == nil or modelPath == "" then
+        return nil
+    end
+    return jass.AddSpecialEffectTarget(modelPath, unit, attachPoint or "origin")
+end
+
 ---在指定坐标显示自动消逝的漂浮文字
 ---@param text string 文本内容
 ---@param x number X坐标
 ---@param y number Y坐标
----@param opts { r:integer|nil, g:integer|nil, b:integer|nil, a:integer|nil, size:number|nil, lifespan:number|nil, fadepoint:number|nil, speedY:number|nil, vx:number|nil, vy:number|nil }|nil
+---@param opts { r:integer|nil, g:integer|nil, b:integer|nil, a:integer|nil, z:number|nil, size:number|nil, lifespan:number|nil, fadepoint:number|nil, speedY:number|nil, vx:number|nil, vy:number|nil }|nil
 function Effect.floatText(text, x, y, opts)
     local tt = jass.CreateTextTag()
     if tt == nil then
@@ -144,7 +156,7 @@ function Effect.floatText(text, x, y, opts)
     local cfg = opts or {}
     local size = cfg.size or 0.023
     jass.SetTextTagText(tt, tostring(text), size)
-    jass.SetTextTagPos(tt, x, y, 25)
+    jass.SetTextTagPos(tt, x, y, cfg.z or 25)
     jass.SetTextTagColor(tt, cfg.r or 255, cfg.g or 220, cfg.b or 80, cfg.a or 255)
     -- 漂移速度：vx/vy 为完整二维速度；仅传 speedY 时保持旧版竖直上浮行为
     if cfg.vx ~= nil or cfg.vy ~= nil then

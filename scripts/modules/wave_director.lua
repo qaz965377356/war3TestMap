@@ -15,6 +15,8 @@ local EnemyScaling = require "modules.enemy_scaling"
 local Damage = require "core.damage_pipeline"
 local Talent = require "modules.talent_system"
 local Hero = require "modules.hero_system"
+local UnitMarker = require "core.unit_marker"
+local BuffManager = require "core.buff_manager"
 
 ---@class GameWaves
 local Waves = {}
@@ -25,6 +27,15 @@ local ELITE_VFX_WAVE = [[Abilities\Spells\Orc\Shockwave\ShockwaveMissile.mdx]]
 local VFX_BLESS = [[Abilities\Spells\Human\HolyBolt\HolyBoltSpecialArt.mdx]]
 local VFX_SPAWN = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]]
 local VFX_GOLD = [[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]]
+
+-- 精英词缀光环的常驻表现（挂在精英身上；被影响单位的标记见 config.buff_vfx_cfg.affix_haste_mark）
+local ELITE_AURA_FX = {
+    elementShield = [[Abilities\Spells\Undead\AntiMagicShell\AntiMagicShellTarget.mdx]],
+    thorns = [[Abilities\Spells\Orc\LightningShield\LightningShieldTarget.mdl]],
+    regenAura = [[Abilities\Spells\Human\Brilliance\Brilliance.mdl]],
+    hasteAura = [[Abilities\Spells\Undead\UnholyAura\UnholyAura.mdl]],
+}
+local HASTE_MARK_DURATION = 1.5 -- 加速光环影响标记时长（秒）；精英 1s 心跳刷新，离开范围/精英死亡后自然消失
 
 ---@type table<unit, { bounty:integer, isBoss:boolean|nil, elite:boolean|nil, wave:integer }>
 local _activeMonsters = {}
@@ -51,6 +62,9 @@ local startCountdown -- 前向声明（checkWaveClear 在其后引用）
 ------------------------------------------------------------------
 ---@type table<unit, integer> 突袭单位 -> 赏金
 local _raidUnits = {}
+---@type unit[] 有序突袭单位列表（实时追踪事件坐标）
+local _raidList = {}
+local _raidPingTick = 0
 local _raidRemain = 0
 ---@type table|nil 当前事件横幅数据（供 HUD：{ key, name, desc, x, y, expireAt, total, remain }）
 local _activeEvent = nil
@@ -88,12 +102,28 @@ local function spawnRaid(wave)
         hp = (850 + wave * 90) * sm.hp
     end
 
+    for i = #_raidList, 1, -1 do
+        if not Bridge.Unit.isAlive(_raidList[i]) or _raidUnits[_raidList[i]] == nil then
+            table.remove(_raidList, i)
+        end
+    end
+    _raidPingTick = 0
+
     for i = 1, count do
         local px, py = Bridge.Util.polarOffset(lane.x, lane.y, 140, (i - 1) * (360 / count))
         local u = Bridge.Unit.create(enemy, typeId, px, py, 270)
         if u ~= nil then
             Bridge.Unit.setStats(u, { maxHp = hp, damage = dmg, armor = armor })
             _raidUnits[u] = 15 + wave * 3
+            _raidList[#_raidList + 1] = u
+            UnitMarker.attach(u, {
+                overheadFx = [[Abilities\Spells\Other\TalkToMe\TalkToMe.mdl]],
+                originFx = [[Abilities\Spells\Human\MarkOfChaos\MarkOfChaosTarget.mdl]],
+                tint = { 255, 110, 90, 255 },
+                scale = 1.22,
+                label = "【事件·突袭】",
+                color = { 255, 90, 70 },
+            })
             Equipment.watchUnit(u)
             Bridge.Unit.issueAttackMove(u, Config.base.x, Config.base.y)
         end
@@ -278,8 +308,27 @@ local function applyElite(u, item)
         local spd = Bridge.Unit.getMoveSpeed(u) or 270
         Bridge.Unit.setMoveSpeed(u, math.min(522, spd * spdMul))
     end
-    Bridge.Unit.setScale(u, item.scale * 1.18, item.scale * 1.18, item.scale * 1.18)
-    pcall(Bridge.Unit.setColor, u, Bridge.CONST.PLAYER_COLOR_RED)
+    local names = {}
+    for i = 1, #_waveAffixes do
+        names[i] = _waveAffixes[i].name
+    end
+    local affixLabel = "【精英·" .. table.concat(names, "+") .. "】"
+    -- 词缀光环在精英身上常驻可见（元素护盾/荆棘/回复光环/加速光环各一种）
+    local extraFx = {}
+    for key, model in Bridge.Util.safePairs(ELITE_AURA_FX) do
+        if flags[key] then
+            extraFx[#extraFx + 1] = { model = model, point = "origin" }
+        end
+    end
+    UnitMarker.attach(u, {
+        overheadFx = [[Abilities\Spells\NightElf\BattleRoar\RoarTarget.mdl]],
+        originFx = [[Abilities\Spells\Orc\CommandAura\CommandAura.mdl]],
+        extraFx = extraFx,
+        tint = { 255, 145, 130, 255 },
+        scale = item.scale * 1.28,
+        label = affixLabel,
+        color = { 255, 180, 70 },
+    })
 
     _eliteUnits[u] = {
         damage = damage,
@@ -315,6 +364,27 @@ end
 local function eliteTick()
     if Defense.state.isGameOver then
         return false
+    end
+    -- 突袭事件期间追踪存活突袭兵实时坐标并周期闪烁小地图信号
+    if _activeEvent ~= nil and _activeEvent.key == "raid" then
+        local firstAlive = nil
+        for i = #_raidList, 1, -1 do
+            local ru = _raidList[i]
+            if not Bridge.Unit.isAlive(ru) or _raidUnits[ru] == nil then
+                table.remove(_raidList, i)
+            else
+                firstAlive = ru
+            end
+        end
+        if firstAlive ~= nil then
+            local rx, ry = Bridge.Unit.getXY(firstAlive)
+            _activeEvent.x = rx
+            _activeEvent.y = ry
+            _raidPingTick = _raidPingTick + 1
+            if _raidPingTick % 5 == 0 then
+                Bridge.Player.pingMinimap(rx, ry, 2.5, 255, 90, 70)
+            end
+        end
     end
     for u, st in Bridge.Util.safePairs(_eliteUnits) do
         if not Bridge.Unit.isAlive(u) then
@@ -360,10 +430,12 @@ local function eliteTick()
                 end
             end
 
-            -- 加速光环：抬升 450 码内友军移速至基准 ×1.3（首见记录基准，防叠加）
+            -- 加速光环：抬升 450 码内友军移速至基准 ×1.3（首见记录基准，防叠加，限敌方阵营）
             if flags.hasteAura then
                 local allies = Bridge.Unit.enumInRange(ux, uy, 450, function(t)
-                    return Bridge.Unit.isAlive(t) and not Bridge.Unit.isStructure(t)
+                    return Bridge.Unit.isAlive(t)
+                        and not Bridge.Unit.isStructure(t)
+                        and not Bridge.Unit.isEnemy(t, owner)
                 end)
                 for i = 1, #allies do
                     local a = allies[i]
@@ -371,6 +443,8 @@ local function eliteTick()
                         _auraBoosted[a] = Bridge.Unit.getMoveSpeed(a) or 270
                     end
                     Bridge.Unit.setMoveSpeed(a, math.min(522, _auraBoosted[a] * 1.3))
+                    -- 光环影响标记：受影响单位身上常驻光环特效（纯表现，不参与数值）
+                    BuffManager.apply(a, { key = "affix_haste_mark", duration = HASTE_MARK_DURATION })
                 end
             end
         end
@@ -596,25 +670,41 @@ local function spawnWave(waveIdx)
         Bridge.Player.pingMinimap(pt.x, pt.y, 4, 255, 160, 40)
     end
 
-    -- 有精英时抽取本波词缀（第 3 波起 1 个，第 5 波起 1~2 个）并播报
-    local hasElite = false
-    for g = 1, #waveCfg.groups do
-        if waveCfg.groups[g].elite then
-            hasElite = true
-            break
-        end
-    end
-    if hasElite then
+    -- 第 3 波起抽取本波词缀（第 3~4 波 1 个，第 5 波起 1~2 个）；若该波无精英标记，自动赋能 BOSS 或前 2 名先锋
+    if waveIdx >= (Config.affixStartWave or 3) then
         _waveAffixes = pickWaveAffixes(waveIdx)
         for i = 1, #_waveAffixes do
             local affix = _waveAffixes[i]
             Bridge.Player.broadcast(Bridge.Util.colorText(affix.color,
-                string.format("【精英来袭】本波出现「%s」精英部队！%s", affix.name, affix.counter or "")), 7)
+                string.format("【精英词缀】本波出现「%s」强化部队！%s", affix.name, affix.counter or "")), 7)
         end
     end
     EventBus.emitWaveState(waveIdx, "spawn", Waves.getCurrentAffixKeys())
 
     local queue = buildSpawnQueue(waveCfg, waveIdx)
+    if #_waveAffixes > 0 and #queue > 0 then
+        local hasElite = false
+        for i = 1, #queue do
+            if queue[i].elite then
+                hasElite = true
+                break
+            end
+        end
+        if not hasElite then
+            local markedBoss = false
+            for i = 1, #queue do
+                if queue[i].isBoss then
+                    queue[i].elite = true
+                    markedBoss = true
+                end
+            end
+            if not markedBoss then
+                for i = 1, math.min(2, #queue) do
+                    queue[i].elite = true
+                end
+            end
+        end
+    end
     local total = #queue
     local cursor = 0
     local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
@@ -663,6 +753,14 @@ local function spawnWave(waveIdx)
                 Bridge.Unit.issueAttackMove(u, Config.base.x, Config.base.y)
                 if item.isBoss then
                     _bossUnit = u
+                    UnitMarker.attach(u, {
+                        overheadFx = [[Abilities\Spells\Other\Doom\DoomTarget.mdl]],
+                        originFx = [[Abilities\Spells\Human\MarkOfChaos\MarkOfChaosTarget.mdl]],
+                        label = "【波次BOSS】",
+                        color = { 255, 90, 240 },
+                        size = 0.026,
+                        z = 80,
+                    })
                     startBossSkillLoop(u, item.bossCfg or Config.bossSkill)
                     Bridge.Log.info(
                         "[Waves] BOSS属性生效校验 HP=",
@@ -721,6 +819,12 @@ local function onUnitDeath(dyingUnit, killingUnit)
     local raidBounty = _raidUnits[dyingUnit]
     if raidBounty ~= nil then
         _raidUnits[dyingUnit] = nil
+        for i = #_raidList, 1, -1 do
+            if _raidList[i] == dyingUnit then
+                table.remove(_raidList, i)
+                break
+            end
+        end
         _raidRemain = math.max(0, _raidRemain - 1)
         if _activeEvent ~= nil and _activeEvent.key == "raid" then
             _activeEvent.remain = _raidRemain
@@ -745,6 +849,7 @@ local function onUnitDeath(dyingUnit, killingUnit)
         return
     end
 
+    local eliteState = _eliteUnits[dyingUnit]
     _activeMonsters[dyingUnit] = nil
     _eliteUnits[dyingUnit] = nil
     if _bossUnit == dyingUnit then
@@ -763,8 +868,8 @@ local function onUnitDeath(dyingUnit, killingUnit)
         end
     end
 
-    -- 亡语分裂词缀：死亡时分裂小怪
-    if info.elite and _eliteUnits[dyingUnit] ~= nil and _eliteUnits[dyingUnit].flags.deathSplit then
+    -- 亡语分裂词缀：死亡时分裂小怪（使用清理前保存的 eliteState）
+    if info.elite and eliteState ~= nil and eliteState.flags.deathSplit then
         deathSplitSpawn(dyingUnit)
     end
 

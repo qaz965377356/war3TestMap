@@ -75,32 +75,45 @@ function UiKit.CreatePanel(opts)
     local pos = opts.pos or { anchor = Bridge.UI.Anchor.CENTER, x = 0.40, y = 0.32 }
     Bridge.UI.setAbsPos(root, pos.anchor, pos.x, pos.y)
 
-    -- 暗色底叠加（Black_Mask 压暗，达到 #14161D 观感）
-    local dark = Bridge.UI.createBackdrop(opts.name .. "_dark", root, UiLayoutCfg.tex.darkBg, opts.w, opts.h)
-    Bridge.UI.setAlpha(dark, 150)
-    if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
-        Bridge.japi.DzFrameSetAllPoints(dark, root)
-    end
+    -- 内嵌暗色底（四周缩进 0.005 露出外框暗金镶边，达到 #14161D 观感）
+    local dark = Bridge.UI.createBackdrop(opts.name .. "_dark", root, UiLayoutCfg.tex.darkBg, opts.w - 0.010, opts.h - 0.010)
+    Bridge.UI.setAlpha(dark, 210)
+    Bridge.UI.setRelPos(dark, Bridge.UI.Anchor.CENTER, root, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(dark, true)
 
-    -- 暗金标题栏
+    -- 暗金标题栏 + 金线分隔
     local titleH = 0.026
-    local titleBar = Bridge.UI.createBackdrop(opts.name .. "_tbar", root, UiLayoutCfg.tex.darkBg, opts.w, titleH)
-    Bridge.UI.setAlpha(titleBar, 200)
-    Bridge.UI.setRelPos(titleBar, Bridge.UI.Anchor.TOP, root, Bridge.UI.Anchor.TOP, 0, -0.002)
+    local titleBar = Bridge.UI.createBackdrop(opts.name .. "_tbar", root, UiLayoutCfg.tex.darkBg, opts.w - 0.012, titleH)
+    Bridge.UI.setAlpha(titleBar, 225)
+    Bridge.UI.setRelPos(titleBar, Bridge.UI.Anchor.TOP, root, Bridge.UI.Anchor.TOP, 0, -0.004)
+    Bridge.UI.setIgnoreTrackEvents(titleBar, true)
+
+    local goldBar = Bridge.UI.createBackdrop(opts.name .. "_gbar", root, UiLayoutCfg.tex.goldBar, opts.w - 0.012, 0.002)
+    Bridge.UI.setAlpha(goldBar, 210)
+    Bridge.UI.setRelPos(goldBar, Bridge.UI.Anchor.TOP, root, Bridge.UI.Anchor.TOP, 0, -(0.004 + titleH))
+    Bridge.UI.setIgnoreTrackEvents(goldBar, true)
 
     local title = Bridge.UI.createText(opts.name .. "_title", root,
         UiKit.Color("gold", opts.title or ""), 0.0125, Bridge.UI.Align.CENTER, opts.w - 0.06, titleH)
     Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, root, Bridge.UI.Anchor.TOP, 0, -0.004)
+    Bridge.UI.setIgnoreTrackEvents(title, true)
 
     local closeBtn = nil
     if opts.closable ~= false then
         closeBtn = Bridge.japi.DzCreateFrameByTagName("BUTTON", opts.name .. "_close", root, "", 0)
         if closeBtn ~= nil and closeBtn ~= 0 then
-            Bridge.japi.DzFrameSetSize(closeBtn, 0.030, 0.020)
+            Bridge.japi.DzFrameSetSize(closeBtn, 0.032, 0.020)
             Bridge.UI.setRelPos(closeBtn, Bridge.UI.Anchor.TOP_RIGHT, root, Bridge.UI.Anchor.TOP_RIGHT, -0.006, -0.004)
+            local closeBg = Bridge.UI.createBackdrop(opts.name .. "_cbg", closeBtn, UiLayoutCfg.tex.cardTex, 0.032, 0.020)
+            Bridge.UI.setAlpha(closeBg, 220)
+            if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
+                Bridge.japi.DzFrameSetAllPoints(closeBg, closeBtn)
+            end
+            Bridge.UI.setIgnoreTrackEvents(closeBg, true)
             local closeTxt = Bridge.UI.createText(opts.name .. "_ctxt", closeBtn,
-                UiKit.Color("danger", "✕"), 0.010, Bridge.UI.Align.CENTER, 0.030, 0.016)
+                UiKit.Color("danger", "[X]"), 0.0095, Bridge.UI.Align.CENTER, 0.032, 0.016)
             Bridge.UI.setRelPos(closeTxt, Bridge.UI.Anchor.CENTER, closeBtn, Bridge.UI.Anchor.CENTER, 0, 0)
+            Bridge.UI.setIgnoreTrackEvents(closeTxt, true)
         end
     end
 
@@ -109,6 +122,7 @@ function UiKit.CreatePanel(opts)
         root = root,
         dark = dark,
         titleBar = titleBar,
+        goldBar = goldBar,
         title = title,
         closeBtn = closeBtn,
         w = opts.w,
@@ -143,15 +157,19 @@ function UiKit.CreateCard(opts)
     -- 品质光带（3px 顶条，随品质换色）
     local band = Bridge.UI.createBackdrop(opts.name .. "_band", card, UiLayoutCfg.tex.goldBar, w, 0.004)
     Bridge.UI.setRelPos(band, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.002)
+    Bridge.UI.setIgnoreTrackEvents(band, true)
 
     local icon = Bridge.UI.createBackdrop(opts.name .. "_icon", card, UiLayoutCfg.tex.cardTex, 0.045, 0.045)
     Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.014)
+    Bridge.UI.setIgnoreTrackEvents(icon, true)
 
     local title = Bridge.UI.createText(opts.name .. "_title", card, "", 0.0105, Bridge.UI.Align.CENTER, w - 0.01, 0.016)
     Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.064)
+    Bridge.UI.setIgnoreTrackEvents(title, true)
 
     local desc = Bridge.UI.createText(opts.name .. "_desc", card, "", 0.0085, Bridge.UI.Align.CENTER, w - 0.014, h - 0.090)
     Bridge.UI.setRelPos(desc, Bridge.UI.Anchor.TOP, card, Bridge.UI.Anchor.TOP, 0, -0.082)
+    Bridge.UI.setIgnoreTrackEvents(desc, true)
 
     -- 整卡点击按钮（透明 BUTTON 覆盖）
     local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", opts.name .. "_btn", card, "", 0)
@@ -233,6 +251,8 @@ function UiKit.CreateCooldownBtn(opts)
             if seconds ~= nil and seconds > 0 then
                 action.setSubText(Bridge.Util.colorText("e5484d", seconds .. "s"))
                 action.setEnabledStyle(false)
+            else
+                action.setEnabledStyle(true)
             end
         end,
         setEnabledStyle = action.setEnabledStyle,
@@ -247,13 +267,16 @@ function UiKit.CreateProgressBar(opts)
     local w = opts.w or 0.20
     local h = opts.h or 0.010
     local bg = Bridge.UI.createBackdrop(opts.name .. "_bg", opts.parent, UiLayoutCfg.tex.darkBg, w, h)
-    Bridge.UI.setAlpha(bg, 220)
+    Bridge.UI.setAlpha(bg, 240)
+    Bridge.UI.setIgnoreTrackEvents(bg, true)
     if opts.relFrame ~= nil then
         Bridge.UI.setRelPos(bg, opts.anchor or Bridge.UI.Anchor.BOTTOM, opts.relFrame,
             opts.relAnchor or opts.anchor or Bridge.UI.Anchor.BOTTOM, opts.ox or 0, opts.oy or 0.006)
     end
     local fill = Bridge.UI.createBackdrop(opts.name .. "_fill", bg, UiLayoutCfg.tex.goldBar, w, h)
+    Bridge.UI.setAlpha(fill, 255)
     Bridge.UI.setRelPos(fill, Bridge.UI.Anchor.LEFT, bg, Bridge.UI.Anchor.LEFT, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(fill, true)
 
     ---@class KitProgressBar
     local bar = {
@@ -286,10 +309,13 @@ function UiKit.InitTooltip(parent)
     parent = parent or Bridge.UI.getGameUI()
     local root = Bridge.UI.createBackdrop("kit_tooltip", parent, UiLayoutCfg.tex.tipTex, 0.20, 0.075)
     Bridge.UI.setAlpha(root, 250)
+    Bridge.UI.setIgnoreTrackEvents(root, true)
     local title = Bridge.UI.createText("kit_tooltip_title", root, "", 0.0105, Bridge.UI.Align.LEFT, 0.19, 0.016)
     Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP_LEFT, root, Bridge.UI.Anchor.TOP_LEFT, 0.006, -0.004)
+    Bridge.UI.setIgnoreTrackEvents(title, true)
     local body = Bridge.UI.createText("kit_tooltip_body", root, "", 0.0088, Bridge.UI.Align.LEFT, 0.19, 0.052)
     Bridge.UI.setRelPos(body, Bridge.UI.Anchor.TOP_LEFT, root, Bridge.UI.Anchor.TOP_LEFT, 0.006, -0.022)
+    Bridge.UI.setIgnoreTrackEvents(body, true)
     _tip = { root = root, title = title, body = body }
     Bridge.UI.setVisible(root, false)
     return _tip

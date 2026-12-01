@@ -136,14 +136,34 @@ function AITeam.refreshFighterStats(rec)
     local atkCfg = Config.armyUpgrades.atk
     local hpCfg = Config.armyUpgrades.hp
     local armorCfg = Config.armyUpgrades.armor
+    -- 霍克钢铁阵线 / 全军总攻对军团的乘数（平衡数值集中在 config/balance_cfg）
+    local HawkeBal = require("config.balance_cfg").hawke
+    local presence = Defense.state.hawkePresence == true
+    local rallying = (Defense.state.hawkeRallyTicks or 0) > 0
 
     if stats.damage ~= nil then
-        Bridge.Unit.setBaseDamage(unit, stats.damage + levels.atk * atkCfg.per + (talentArmy.atk or 0) + (shop.atk or 0))
+        local dmg = stats.damage + levels.atk * atkCfg.per + (talentArmy.atk or 0) + (shop.atk or 0)
+        if presence then
+            dmg = math.floor(dmg * HawkeBal.passive.armyAtkMult + 0.5)
+        end
+        if rallying then
+            dmg = math.floor(dmg * HawkeBal.r.aiDmgMult + 0.5)
+        end
+        Bridge.Unit.setBaseDamage(unit, dmg)
     end
     if stats.maxHp ~= nil and stats.maxHp > 0 then
-        Bridge.Unit.setMaxHp(unit, stats.maxHp + levels.hp * hpCfg.per + (talentArmy.hp or 0) + (shop.hp or 0), false)
+        local hp = stats.maxHp + levels.hp * hpCfg.per + (talentArmy.hp or 0) + (shop.hp or 0)
+        if presence then
+            hp = math.floor(hp * HawkeBal.passive.armyHpMult + 0.5)
+        end
+        Bridge.Unit.setMaxHp(unit, hp, false)
     end
-    setArmyArmor(unit, levels.armor * armorCfg.per + (talentArmy.armor or 0) + (shop.armor or 0))
+    local extraArmor = presence and HawkeBal.passive.armyArmor or 0
+    setArmyArmor(unit, levels.armor * armorCfg.per + (talentArmy.armor or 0) + (shop.armor or 0) + extraArmor)
+    if stats.moveSpeed ~= nil and stats.moveSpeed > 0 then
+        local spd = rallying and math.min(522, stats.moveSpeed * HawkeBal.r.aiSpeedMult) or stats.moveSpeed
+        Bridge.Unit.setMoveSpeed(unit, spd)
+    end
 end
 
 ---刷新全部在场部队（购买军团强化后调用）
