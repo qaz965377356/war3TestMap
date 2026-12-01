@@ -117,13 +117,22 @@ local function updateTooltip()
         local slotKey = _hovered.key
         local itemId = data.equipped[slotKey]
         local slotName = EquipConfig.slotNames[slotKey] or slotKey
+        local entry = itemId
         if _enhMode then
-            local enh = Equipment.getEnhLevel(lp, slotKey)
-            local cost = Equipment.getEnhCost(enh)
-            title = Bridge.Util.colorText("ffaa44", "[" .. slotName .. "] 强化 " .. enh .. " → " .. (enh + 1) .. " 星")
-            body = "强化模式：点击该部位花费 " .. cost .. " 金币强化|n该部位当前装备全属性 +6%。"
+            if entry == nil or type(entry) ~= "table" then
+                title = Bridge.Util.colorText("ffaa44", "[" .. slotName .. "] 升星")
+                body = "升星模式：该部位暂无可升星装备。"
+            elseif entry.star >= EquipConfig.maxStar then
+                title = Bridge.Util.colorText("ffaa44", "[" .. slotName .. "] 已满星 ★" .. entry.star)
+                body = "该装备已达最高 5 星。"
+            else
+                local cost = EquipConfig.starCost[entry.star + 1]
+                title = Bridge.Util.colorText("ffaa44", "[" .. slotName .. "] 升星 ★" .. entry.star .. " → ★" .. (entry.star + 1))
+                body = string.format("升星模式：点击该部位消耗 %d 强化石|n该装备基础属性 +%d%%（当前 %d 强化石）。|n熔炼多余装备可获得强化石。",
+                    cost, (entry.star + 1) * (EquipConfig.starBonusPerStar or 12), Equipment.getForgeStones())
+            end
         elseif itemId ~= nil then
-            title, body = Equipment.buildTooltip(itemId, "|cff66ddff点击卸下到背包（强化模式可强化）|r")
+            title, body = Equipment.buildTooltip(itemId, "|cff66ddff点击卸下到背包（升星模式可升星）|r")
         else
             title, body = Bridge.Util.colorText("aaaaaa", slotName),
                 "空置部位。|n点击下方背包中的对应装备即可穿戴。"
@@ -132,9 +141,9 @@ local function updateTooltip()
         local itemId = data.bag[_hovered.idx]
         if itemId ~= nil then
             if _sellMode then
-                local cfg = EquipConfig.itemById[itemId]
+                local cfg = EquipConfig.itemById[Equipment.entryId(itemId)]
                 local gold = cfg ~= nil and math.floor(cfg.price * EquipConfig.sellRatio) or 0
-                title, body = Equipment.buildTooltip(itemId, "|cffff6666出售模式：点击出售 +" .. gold .. " 金币|r")
+                title, body = Equipment.buildTooltip(itemId, "|cffff6666出售模式：点击出售 +" .. gold .. " 金币｜熔炼 +" .. Equipment.salvageValueOf(itemId) .. " 强化石|r")
             else
                 local cfg = EquipConfig.itemById[itemId]
                 local target = cfg ~= nil and bagTargetText(data, cfg) or ""
@@ -211,10 +220,10 @@ local function renderSlots()
                 Bridge.UI.setAlpha(cell.icon, cfg ~= nil and 255 or 90)
             end
             if cell.name ~= nil and cell.name ~= 0 then
-                local enh = lp ~= nil and Equipment.getEnhLevel(lp, slotKey) or 0
+                local star = type(itemId) == "table" and itemId.star or 0
                 local base = cfg ~= nil and rarityText(cfg, cfg.name) or Bridge.Util.colorText("888888", "空")
-                if enh > 0 then
-                    base = base .. Bridge.Util.colorText("ffaa44", "+" .. enh .. "星")
+                if star > 0 then
+                    base = base .. Bridge.Util.colorText("ffaa44", " +" .. star .. "★")
                 end
                 Bridge.japi.DzFrameSetText(cell.name, base)
             end
@@ -230,7 +239,7 @@ local function renderBag()
         local cell = _bagCells[i]
         if cell ~= nil and cell.icon ~= nil and cell.icon ~= 0 then
             local itemId = data ~= nil and data.bag[i] or nil
-            local cfg = itemId ~= nil and EquipConfig.itemById[itemId] or nil
+            local cfg = itemId ~= nil and EquipConfig.itemById[Equipment.entryId(itemId)] or nil
             Bridge.UI.setTexture(cell.icon, cfg ~= nil and cfg.icon or TEX_SLOT)
             Bridge.UI.setAlpha(cell.icon, cfg ~= nil and 255 or 70)
         end
@@ -337,7 +346,7 @@ local function buildModal()
             end
             Bridge.UI.onEvent(btn, Bridge.UI.Event.CLICK, function()
                 if _enhMode then
-                    UiSync.request("eqEnhance", slotKey)
+                    UiSync.request("eqStarUp", "w:" .. slotKey)
                 else
                     UiSync.request("eqUnwear", slotKey)
                 end
@@ -418,12 +427,12 @@ local function buildModal()
         UiSync.request("eqWearAll")
     end)
 
-    local enhBtnText = createSmallButton("eq_enh_btn", Bridge.Util.colorText("ffaa44", "强化模式：关"), _modal, 0.302, -0.379, function()
+    local enhBtnText = createSmallButton("eq_enh_btn", Bridge.Util.colorText("ffaa44", "升星模式：关"), _modal, 0.302, -0.379, function()
         _enhMode = not _enhMode
         if enhBtnText ~= nil and enhBtnText ~= 0 then
             Bridge.japi.DzFrameSetText(enhBtnText, _enhMode
-                and Bridge.Util.colorText("ffaa44", "强化模式：开")
-                or Bridge.Util.colorText("ffaa44", "强化模式：关"))
+                and Bridge.Util.colorText("ffaa44", "升星模式：开")
+                or Bridge.Util.colorText("ffaa44", "升星模式：关"))
         end
         updateTooltip()
     end)

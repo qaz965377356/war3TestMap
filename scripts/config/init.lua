@@ -49,6 +49,12 @@ local Config = {
     bossSkill = WavesCfg.bossSkill,
     -- 10 波怪物表
     waves = WavesCfg.waves,
+    -- 精英词缀与随机事件
+    affixes = WavesCfg.affixes,
+    affixStartWave = WavesCfg.affixStartWave,
+    affixMultiStartWave = WavesCfg.affixMultiStartWave,
+    affixMultiChance = WavesCfg.affixMultiChance,
+    waveEvents = WavesCfg.events,
 }
 
 -- 子配置模块直通（新代码可直接引用具体表）

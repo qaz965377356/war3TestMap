@@ -4,6 +4,8 @@ local Bridge = require "bridge.engine_bridge"
 local Defense = require "modules.defense"
 local Hero = require "modules.hero_system"
 local Skills = require "modules.skills"
+local HeroVela = require "modules.skills.hero_vela"
+local HeroHawke = require "modules.skills.hero_hawke"
 local Commands = require "modules.commands"
 local HeroSelect = require "modules.hero_select"
 local Shop = require "modules.shop_upgrade"
@@ -13,7 +15,6 @@ local AllyBase = require "modules.ally_base"
 local EnemyBase = require "modules.enemy_base"
 local Equipment = require "modules.equip_system"
 local EquipUI = require "ui.panel_equip"
-local Events = require "modules.events"
 local Army = require "modules.army"
 local EnemyScaling = require "modules.enemy_scaling"
 local BuffManager = require "core.buff_manager"
@@ -64,9 +65,10 @@ function Game.start()
     safeInit("Shop", Shop, "init")
     safeInit("Hero", Hero, "init")
     safeInit("Skills", Skills, "init")
+    safeInit("HeroVela", HeroVela, "init")
+    safeInit("HeroHawke", HeroHawke, "init")
     safeInit("Commands", Commands, "init")
     safeInit("EquipUI", EquipUI, "init")
-    safeInit("Events", Events, "init")
     safeInit("Army", Army, "init")
     safeInit("EnemyScaling", EnemyScaling, "init")
     safeInit("BuffManager", BuffManager, "init")

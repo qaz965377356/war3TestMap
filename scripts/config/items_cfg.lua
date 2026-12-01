@@ -21,13 +21,55 @@ ItemsConfig.slotNames = {
     ring2 = "戒指 II",
 }
 
--- 品阶定义：颜色（War3 颜色码）与名称
+-- 品阶定义：颜色（War3 颜色码）与名称（6 = 暗金 · 猩红金，仅暗金特效装备）
 ItemsConfig.rarities = {
     [1] = { name = "普通", color = "bbbbbb" },
     [2] = { name = "优秀", color = "66ff66" },
     [3] = { name = "精良", color = "4fa8ff" },
     [4] = { name = "史诗", color = "bb66ff" },
     [5] = { name = "传说", color = "ffaa00" },
+    [6] = { name = "暗金", color = "ff4d4d" },
+}
+
+-- ===== 装备深度养成（升星 / 洗炼 / 熔炼 / 暗金特效）=====
+-- 星级：物品本体 0~5 星，每星基础属性 +12%
+ItemsConfig.maxStar = 5
+ItemsConfig.starBonusPerStar = 12
+-- 升星到 N 星消耗的强化石
+ItemsConfig.starCost = { [1] = 5, [2] = 8, [3] = 12, [4] = 18, [5] = 26 }
+-- 洗炼一次消耗的洗炼石
+ItemsConfig.reforgeCost = 1
+-- 随机词条池（洗炼重 roll；key 与属性聚合字段一致）
+ItemsConfig.affixPool = {
+    { key = "crit",         name = "物理暴击率", min = 4,  max = 12, pct = true },
+    { key = "critDmg",      name = "物理暴伤",   min = 12, max = 40, pct = true },
+    { key = "spellCrit",    name = "法术暴击率", min = 4,  max = 12, pct = true },
+    { key = "spellCritDmg", name = "法术暴伤",   min = 15, max = 50, pct = true },
+    { key = "cdr",          name = "冷却缩减",   min = 3,  max = 10, pct = true },
+    { key = "leech",        name = "吸血",       min = 3,  max = 10, pct = true },
+    { key = "regen",        name = "每秒回复",   min = 2,  max = 8,  pct = false },
+    { key = "thorn",        name = "反伤",       min = 6,  max = 20, pct = false },
+    { key = "dmg",          name = "基础攻击",   min = 6,  max = 24, pct = false },
+    { key = "hp",           name = "最大生命",   min = 40, max = 180, pct = false },
+}
+-- 品阶 → 随机词条数（掉落时 roll；商店购买不带词条）
+ItemsConfig.affixCountByRarity = { [3] = 1, [4] = 2, [5] = 2, [6] = 3 }
+-- 熔炼价值：品阶 → 强化石
+ItemsConfig.salvageValueByRarity = { [1] = 1, [2] = 2, [3] = 5, [4] = 12, [5] = 30, [6] = 80 }
+-- 6 种暗金专属特效（rarity 6 装备掉落时随机绑定一种；经 ON_DAMAGE_PRE/POST / ON_UNIT_KILL 触发）
+ItemsConfig.mythicEffects = {
+    thunder_touch = { name = "雷怒之触", desc = "暴击时召唤雷柱，造成 80% 法术伤害并附着雷元素（内置 0.8s）",
+        vfx = [[Abilities\Spells\Orc\LightningShield\LightningShieldCaster.mdx]] },
+    storm_edge = { name = "风暴之刃", desc = "普攻 15% 概率引发连锁闪电，对 3 个目标造成 60% 伤害",
+        vfx = [[Abilities\Weapons\FarseerMissile\FarseerMissile.mdx]] },
+    blood_pact = { name = "血契", desc = "击杀敌人时回复 5% 最大生命",
+        vfx = [[Abilities\Spells\Undead\VampiricAura\VampiricAuraTarget.mdx]] },
+    flame_guard = { name = "炎狱守心", desc = "生命低于 35% 时获得 8% 最大生命护盾（每 60 秒一次）",
+        vfx = [[Abilities\Spells\Human\Fire\FireSmall.mdx]] },
+    frost_echo = { name = "霜寒回响", desc = "法术命中 20% 概率触发冰爆，减速周围敌人 2 秒",
+        vfx = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]] },
+    holy_aegis = { name = "圣光壁垒", desc = "每 20 秒自动格挡一次致命打击（保留 1 点生命）",
+        vfx = [[Abilities\Spells\Human\DivineShield\DivineShieldTarget.mdx]] },
 }
 
 -- 背包容量（面板 2 行 × 10 格）
@@ -372,12 +414,21 @@ ItemsConfig.dropRules = {
     finalboss = { chance = 1.0, rolls = 2, tiers = { { 4, 50 }, { 5, 50 } } },
     enemyhero = { chance = 0.25, rolls = 1, tiers = { { 3, 60 }, { 4, 40 } } },
     challenge = { chance = 1.0, rolls = 2, tiers = { { 3, 30 }, { 4, 50 }, { 5, 20 } } },
+    -- 传奇装备 Boss 阶位掉落（T2~T5：品阶权重逐档上移）
+    challenge2 = { chance = 1.0, rolls = 2, tiers = { { 4, 55 }, { 5, 45 } } },
+    challenge3 = { chance = 1.0, rolls = 3, tiers = { { 4, 45 }, { 5, 55 } } },
+    challenge4 = { chance = 1.0, rolls = 3, tiers = { { 5, 75 }, { 6, 25 } } },
+    challenge5 = { chance = 1.0, rolls = 4, tiers = { { 5, 60 }, { 6, 40 } } },
 }
 
 -- 按品阶取装备的候选池（掉落 roll 到品阶后随机抽取该阶装备）
 ---@param rarity integer
 ---@return table[]
 function ItemsConfig.getItemsByRarity(rarity)
+    -- 暗金（6）没有独立目录：从传说池中抽取并绑定暗金特效（掉落侧处理）
+    if rarity == 6 then
+        rarity = 5
+    end
     local list = {}
     for i = 1, #ItemsConfig.items do
         if ItemsConfig.items[i].rarity == rarity then

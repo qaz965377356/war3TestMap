@@ -171,6 +171,14 @@ local function applySlow(target, ratio, duration)
     })
 end
 
+---向目标施加技能减速（暗金特效 frost_echo 等外部系统复用入口）
+---@param target unit
+---@param ratio number 减速比例 (0..0.9)
+---@param duration number 持续秒数
+function Skills.applySlow(target, ratio, duration)
+    applySlow(target, ratio, duration)
+end
+
 ---销毁圣炎灵盾环绕火球句柄
 ---@param orbs effect[]|nil
 local function destroyOrbs(orbs)

@@ -110,6 +110,79 @@ WavesCfg.enemyScaling = {
     buffDmgGrowth = 3,       -- 每档攻击加值递增
 }
 
+-- 精英词缀定义（8 种；第 3 波起每波 1 个，第 5 波起每波 1~2 个）
+-- desc: 词缀效果说明；counter: 一句反制建议（HUD 悬浮 Tooltip 用）
+WavesCfg.affixes = {
+    {
+        key = "furious", name = "狂暴", color = "ff4444",
+        icon = [[ReplaceableTextures\CommandButtons\BTNOrbOfFire.blp]],
+        dmgMul = 1.25, aoe = true,
+        desc = "精英伤害 +25%，并每 6 秒释放范围暗影震荡",
+        counter = "提示：优先集火秒杀，避免站在震荡圈内输出",
+    },
+    {
+        key = "swift", name = "迅捷", color = "66ddff",
+        icon = [[ReplaceableTextures\CommandButtons\BTNBootsOfSpeed.blp]],
+        spdMul = 1.35,
+        desc = "精英移速 +35%，快速冲击防线",
+        counter = "提示：提前在路口布置箭塔减速拦截",
+    },
+    {
+        key = "tough", name = "坚韧", color = "ffcc44",
+        icon = [[ReplaceableTextures\CommandButtons\BTNHumanArmorUpThree.blp]],
+        hpMul = 1.3, armorBonus = 3,
+        desc = "精英生命 +30%、护甲 +3",
+        counter = "提示：法术伤害无视部分护甲，用法系技能处理",
+    },
+    {
+        key = "elementshield", name = "元素护盾", color = "5CE1E6",
+        icon = [[ReplaceableTextures\CommandButtons\BTNStarWand.blp]],
+        elementShield = true,
+        desc = "元素护盾使受到的元素伤害降低 60%",
+        counter = "提示：使用无属性或物理攻击可破盾",
+    },
+    {
+        key = "deathsplit", name = "亡语分裂", color = "b86bff",
+        icon = [[ReplaceableTextures\CommandButtons\BTNOrbOfDarkness.blp]],
+        deathSplit = true,
+        desc = "精英死亡时分裂为 2 只食尸鬼（各继承 40% 生命）",
+        counter = "提示：分裂怪很脆，留一个 AOE 技能清理",
+    },
+    {
+        key = "regenaura", name = "回复光环", color = "66ff88",
+        icon = [[ReplaceableTextures\CommandButtons\BTNHealingWard.blp]],
+        regenAura = true,
+        desc = "每 2 秒治疗周围友军 3% 最大生命",
+        counter = "提示：优先击杀光环源，阻止亡灵群体回血",
+    },
+    {
+        key = "hasteaura", name = "加速光环", color = "ffd24a",
+        icon = [[ReplaceableTextures\CommandButtons\BTNPipeOfInsight.blp]],
+        hasteAura = true,
+        desc = "光环使周围友军移速提升 30%",
+        counter = "提示：光环怪冲得快，注意侧翼防守",
+    },
+    {
+        key = "thorns", name = "荆棘", color = "ff8a5c",
+        icon = [[ReplaceableTextures\CommandButtons\BTNSpellShieldAmulet.blp]],
+        thorns = true,
+        desc = "受到攻击时将 12% 伤害反弹给攻击者",
+        counter = "提示：远程消耗或让 AI 部队先手抗伤",
+    },
+}
+
+-- 词缀出现波次：第 3 波起 1 个，第 5 波起 1~2 个（multiChance 为第二个词缀概率）
+WavesCfg.affixStartWave = 3
+WavesCfg.affixMultiStartWave = 5
+WavesCfg.affixMultiChance = 0.4
+
+-- 波次间隙随机事件：每 EVENT_INTERVAL 波保底触发一次，其余波按 EVENT_CHANCE 概率
+WavesCfg.events = {
+    interval = 4,      -- 每 4 波保底（第 4/8/12... 波必触发）
+    chance = 0.20,     -- 非保底波额外触发概率
+    raidBountyBase = 15,
+}
+
 -- 10 波怪物配置（含精英词缀部队、冰龙空中波与第 5/10 波双 BOSS；数值对应满装备强度曲线）
 -- group 字段: typeId/count/hp/damage/armor/bounty/scale/isBoss/elite/bossCfg
 WavesCfg.waves = {

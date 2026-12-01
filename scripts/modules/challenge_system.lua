@@ -1,12 +1,16 @@
----挑战训练场模块（KK 防守图经典玩法）
----基地西侧魔法宝库 NPC 为挑战入口：宝库带原生「出售物品」能力，货架上架四类挑战令，
----玩家选中己方单位右键宝库购买，购买瞬间在西方训练场召唤对应首领，击杀获取对应奖励：
+---[L3] 挑战训练场（KK 防守图经典玩法 + 三大主动挑战扩展）
+---入口一：基地西侧魔法宝库 NPC（原生商店）购买四类挑战令：
 ---  黄金挑战 → 击杀获大额金币   经验挑战 → 高等级首领（击杀大量经验）
----  装备挑战 → 必掉高品质装备   天赋挑战 → 全员金卡三选一
----金币由原生商店按物品售价自动扣除；波次未解锁/首领存活/冷却中时购买会被 Lua 侧退款并提示。
----挑战首领独立计数，不影响清波判定；同屏最多一个首领，每类有独立冷却。
+---  装备挑战 → 传奇装备 Boss（T1~T5 阶位，击败进阶，掉落随阶位升档）
+---  天赋挑战 → 全员金卡三选一
+---入口二：挑战面板（UI 同步动作）直接召唤：
+---  元素试炼碑 → 30 秒内对训练场区域敌人完成 15 次元素反应 → 全员天赋三选一
+---  秘境哥布林 → 25 秒内击杀运宝哥布林 → 海量金币 + 洗炼石；超时则卷款逃逸
+---挑战首领独立计数，不影响清波判定；同屏最多一个首领，冷却统一按 tick 计数（联机确定性）。
 
 local Bridge = require "bridge.engine_bridge"
+local EventBus = require "core.event_bus"
+local UiSync = require "core.ui_sync"
 local Config = require "config.init"
 local ChallengesCfg = require "config.challenges_cfg"
 local Defense = require "modules.defense"
@@ -16,18 +20,27 @@ local Talent = require "modules.talent_system"
 ---@class GameChallenge
 local Challenge = {}
 
-
----@type table<string, integer> 各类挑战冷却截止时间（os.clock 秒）
-local _cooldowns = {}
----@type unit|nil 当前存活的挑战首领
+---@type table<string, integer> 各类挑战冷却截止 tick（1s 计数，联机确定性）
+local _cooldownEnd = {}
+local _tick = 0
+---@type unit|nil 当前存活的首领单位
 local _activeBoss = nil
 ---@type string|nil 当前首领的挑战类型
 local _activeKind = nil
 ---@type table<unit, string> 首领 -> 挑战类型（死亡结算）
 local _bossKind = {}
+---@type table<unit, integer> 首领 -> 阶位（gear Boss 用）
+local _bossTier = {}
 ---@type unit|nil 魔法宝库商店建筑
 local _hall = nil
 local _inited = false
+
+-- 元素试炼碑运行态：{ x, y, count, need, remainTicks, radius, stele }
+---@type table|nil
+local _trial = nil
+-- 秘境哥布林运行态：{ unit, remainTicks, gold, stones }
+---@type table|nil
+local _goblin = nil
 
 ---按物品 ID 反查挑战类型
 ---@param itemId integer
@@ -53,6 +66,69 @@ local function restock(kind)
     if cfg ~= nil then
         Bridge.Stock.add(_hall, Bridge.Util.s2id(cfg.item), 1, 1)
     end
+end
+
+---冷却校验（tick 计数，联机确定性）
+---@param kind string
+---@return boolean ready
+---@return integer 剩余秒
+local function cooldownReady(kind)
+    local endTick = _cooldownEnd[kind]
+    if endTick == nil or _tick >= endTick then
+        return true, 0
+    end
+    return false, endTick - _tick
+end
+
+---标记冷却
+local function markCooldown(kind)
+    local cd = 45
+    if ChallengesCfg.challenges[kind] ~= nil then
+        cd = ChallengesCfg.challenges[kind].cooldown or 45
+    elseif kind == "trial" then
+        cd = ChallengesCfg.trial.cooldown
+    elseif kind == "goblin" then
+        cd = ChallengesCfg.goblin.cooldown
+    end
+    _cooldownEnd[kind] = _tick + cd
+end
+
+---读取已解锁的最高装备阶位（击败 Tn 解锁 Tn+1）
+---@return integer
+function Challenge.getMaxGearTier()
+    local beaten = Defense.state.gearTierBeaten or 0
+    return math.min(5, beaten + 1)
+end
+
+---读取当前选定的装备阶位
+---@return integer
+function Challenge.getGearTier()
+    return math.min(Defense.state.gearTierSelected or 1, Challenge.getMaxGearTier())
+end
+
+---设定装备阶位（同步回调；未解锁阶位自动钳制）
+---@param p player
+---@param tier integer
+---@return boolean
+function Challenge.setGearTier(p, tier)
+    tier = math.floor(tonumber(tier) or 1)
+    local maxTier = Challenge.getMaxGearTier()
+    if tier < 1 then
+        tier = 1
+    end
+    if tier > maxTier then
+        if p ~= nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933",
+                string.format("阶位 T%d 尚未解锁（需先击败 T%d）", tier, maxTier)), 4)
+        end
+        tier = maxTier
+    end
+    Defense.state.gearTierSelected = tier
+    if p ~= nil then
+        Bridge.Player.msg(p, Bridge.Util.colorText("f5c451",
+            string.format("传奇装备 Boss 阶位已切换为 T%d", tier)), 4)
+    end
+    return true
 end
 
 ---召唤挑战首领（同步上下文；金币已由商店扣除，失败时退款）
@@ -83,9 +159,9 @@ function Challenge.purchase(p, kind)
     if _activeBoss ~= nil then
         return refund("训练场首领存活中")
     end
-    local now = os.clock()
-    if _cooldowns[kind] ~= nil and now < _cooldowns[kind] then
-        return refund(string.format("冷却中，剩余 %d 秒", math.ceil(_cooldowns[kind] - now)))
+    local ready, remain = cooldownReady(kind)
+    if not ready then
+        return refund(string.format("冷却中，剩余 %d 秒", remain))
     end
 
     -- 首领属性随波数成长（挑战难度低于同波怪物，收益定向）
@@ -95,16 +171,25 @@ function Challenge.purchase(p, kind)
     local armor = 3 + math.floor(wave / 3)
     local scale = 1.3 + wave * 0.04
 
+    -- 装备挑战：传奇装备 Boss 阶位（T1~T5 强度与掉落随阶位提升）
+    local tier = 1
+    if kind == "gear" then
+        tier = Challenge.getGearTier()
+        local tierCfg = ChallengesCfg.gearTiers[tier]
+        hp = hp * tierCfg.hpMult
+        damage = damage * tierCfg.dmgMult
+    end
+    if kind == "xp" or kind == "talent" then
+        hp = (2000 + wave * 500) * 1.6
+        damage = 40 + wave * 12
+        armor = 4 + math.floor(wave / 3)
+    end
+
     local typeId = "uabo"
     if kind == "xp" or kind == "talent" then
         typeId = "Udea" -- 英雄型首领：击杀经验更高
     elseif kind == "gear" then
         typeId = "Udre"
-    end
-    if kind == "talent" then
-        hp = (2000 + wave * 500) * 1.6
-        damage = 40 + wave * 12
-        armor = 4 + math.floor(wave / 3)
     end
 
     local boss = Bridge.Unit.create(enemy, typeId, ChallengesCfg.spawnX, ChallengesCfg.spawnY, 270)
@@ -115,18 +200,244 @@ function Challenge.purchase(p, kind)
     if kind == "xp" or kind == "talent" then
         pcall(Bridge.Hero.setLevel, boss, 2 + wave, true) -- 高等级 → 击杀经验丰厚
     end
+    if kind == "gear" and tier >= 4 then
+        -- 高阶位 legendary 视觉：体型放大 + 猩红染色
+        Bridge.Unit.setScale(boss, scale * 1.15, scale * 1.15, scale * 1.15)
+        pcall(Bridge.Unit.setColor, boss, Bridge.CONST.PLAYER_COLOR_RED)
+    end
     _activeBoss = boss
     _activeKind = kind
     _bossKind[boss] = kind
-    _cooldowns[kind] = now + cfg.cooldown
+    _bossTier[boss] = tier
+    markCooldown(kind)
     Equipment.watchUnit(boss)
     restock(kind)
 
-    Bridge.Effect.timed(ChallengesCfg.vfxByKind[kind] or ChallengesCfg.vfxSummon, ChallengesCfg.spawnX, ChallengesCfg.spawnY, 1.5, 1.6)
+    local tierNote = kind == "gear" and string.format("（T%d）", tier) or ""
+    Bridge.Effect.timed(ChallengesCfg.vfxByKind[kind] or ChallengesCfg.vfxSummon, ChallengesCfg.spawnX, ChallengesCfg.spawnY, 1.5, 1.6, { core = true })
     Bridge.Player.broadcast(Bridge.Util.colorText("ffaa44",
-        string.format("【挑战训练场】%s 已降临训练场！击杀可获：%s！", cfg.name, cfg.desc)), 7)
+        string.format("【挑战训练场】%s%s 已降临训练场！击杀可获：%s！", cfg.name, tierNote, cfg.desc)), 7)
     Bridge.Player.pingMinimap(ChallengesCfg.spawnX, ChallengesCfg.spawnY, 5, 120, 200, 255)
     return true
+end
+
+------------------------------------------------------------------
+-- 元素试炼碑
+------------------------------------------------------------------
+
+---开启元素试炼（同步回调）
+---@param p player|nil 发起玩家
+---@return boolean ok
+function Challenge.startTrial(p)
+    local cfg = ChallengesCfg.trial
+    if Defense.state.isGameOver then
+        return false
+    end
+    if Defense.state.currentWave < cfg.wave then
+        if p ~= nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933",
+                string.format("元素试炼碑需通关第 %d 波解锁。", cfg.wave)), 4)
+        end
+        return false
+    end
+    if _activeBoss ~= nil or _trial ~= nil then
+        if p ~= nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "训练场已被占用。"), 4)
+        end
+        return false
+    end
+    local ready, remain = cooldownReady("trial")
+    if not ready then
+        if p ~= nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933",
+                string.format("试炼冷却中（剩余 %d 秒）。", remain)), 4)
+        end
+        return false
+    end
+
+    -- 试炼碑实体（物编就绪后自动显示；未就绪时以元素法阵特效代替）
+    local stele = nil
+    if cfg.typeId ~= nil then
+        stele = Bridge.Unit.create(Bridge.Player.get(23), cfg.typeId, cfg.x, cfg.y, 270)
+        if stele ~= nil then
+            Bridge.Unit.setInvulnerable(stele, true)
+        end
+    end
+
+    _trial = {
+        x = cfg.x, y = cfg.y,
+        count = 0,
+        need = cfg.need,
+        remainTicks = cfg.window,
+        radius = cfg.radius,
+        stele = stele,
+    }
+    markCooldown("trial")
+    Bridge.Effect.timed([[Abilities\Spells\NightElf\Starfall\StarfallTarget.mdx]], cfg.x, cfg.y, 2.0, 2.0, { core = true })
+    Bridge.Player.broadcast(Bridge.Util.colorText("5CE1E6",
+        string.format("【元素试炼碑】试炼开启！%d 秒内对石碑区域敌人完成 %d 次元素反应，全员获天赋三选一！",
+            cfg.window, cfg.need)), 8)
+    Bridge.Player.pingMinimap(cfg.x, cfg.y, 5, 90, 220, 230)
+    return true
+end
+
+---试炼每秒推进（倒计时/进度播报）
+local function trialTick()
+    if _trial == nil then
+        return
+    end
+    _trial.remainTicks = _trial.remainTicks - 1
+    if _trial.remainTicks <= 0 then
+        if _trial.stele ~= nil then
+            Bridge.Unit.remove(_trial.stele)
+        end
+        if _trial.count < _trial.need then
+            Bridge.Player.broadcast(Bridge.Util.colorText("ff6666",
+                string.format("【元素试炼碑】试炼失败（%d/%d）！石碑黯然熄灭。", _trial.count, _trial.need)), 6)
+        end
+        _trial = nil
+    elseif _trial.remainTicks % 10 == 0 and _trial.count < _trial.need then
+        Bridge.Player.broadcast(Bridge.Util.colorText("5CE1E6",
+            string.format("【元素试炼碑】进度 %d/%d，剩余 %d 秒", _trial.count, _trial.need, _trial.remainTicks)), 4)
+    end
+end
+
+---反应计数（ON_ELEMENT_REACT；只统计训练场区域内的敌方目标）
+---@param ctx table 反应上下文
+local function onElementReact(ctx)
+    if _trial == nil or ctx.target == nil then
+        return
+    end
+    if not Bridge.Unit.isAlive(ctx.target) then
+        return
+    end
+    local owner = Bridge.Player.owner(ctx.target)
+    if owner == nil or not Bridge.Player.isComputer(owner) then
+        return
+    end
+    local tx, ty = Bridge.Unit.getXY(ctx.target)
+    local dx, dy = tx - _trial.x, ty - _trial.y
+    if dx * dx + dy * dy > _trial.radius * _trial.radius then
+        return
+    end
+    _trial.count = _trial.count + 1
+    if _trial.count >= _trial.need then
+        Bridge.Player.broadcast(Bridge.Util.colorText("66ff66",
+            "【元素试炼碑】试炼达成！全员获得天赋三选一！"), 7)
+        Talent.grantWavePicks()
+        if _trial.stele ~= nil then
+            Bridge.Unit.remove(_trial.stele)
+        end
+        _trial = nil
+    end
+end
+
+------------------------------------------------------------------
+-- 秘境哥布林
+------------------------------------------------------------------
+
+---释放贪婪秘境哥布林（同步回调）
+---@param p player|nil 发起玩家
+---@return boolean ok
+function Challenge.releaseGoblin(p)
+    local cfg = ChallengesCfg.goblin
+    if Defense.state.isGameOver then
+        return false
+    end
+    if Defense.state.currentWave < cfg.wave then
+        if p ~= nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933",
+                string.format("贪婪秘境需通关第 %d 波解锁。", cfg.wave)), 4)
+        end
+        return false
+    end
+    if _activeBoss ~= nil or _goblin ~= nil then
+        if p ~= nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "训练场已被占用。"), 4)
+        end
+        return false
+    end
+    local ready, remain = cooldownReady("goblin")
+    if not ready then
+        if p ~= nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933",
+                string.format("哥布林冷却中（剩余 %d 秒）。", remain)), 4)
+        end
+        return false
+    end
+    if cfg.cost > 0 and p ~= nil then
+        if not Bridge.Player.spendGold(p, cfg.cost) then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
+                string.format("金币不足（需要 %d 金币）。", cfg.cost)), 4)
+            return false
+        end
+    end
+
+    local wave = Defense.state.currentWave
+    local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
+    -- 哥布林高血高移速：25 秒 DPS 考核（血量随波数成长）
+    local hp = (3200 + wave * 900) * 1.4
+    local goblin = Bridge.Unit.create(enemy, cfg.typeId, cfg.x, cfg.y, 270)
+    if goblin == nil then
+        -- 物编未就绪：回退用憎恶模型缩小替代（保证玩法可用）
+        goblin = Bridge.Unit.create(enemy, "uabo", cfg.x, cfg.y, 270)
+        if goblin == nil then
+            if cfg.cost > 0 and p ~= nil then
+                Bridge.Player.addGold(p, cfg.cost)
+            end
+            return false
+        end
+        Bridge.Unit.setScale(goblin, 0.9, 0.9, 0.9)
+    end
+    Bridge.Unit.setStats(goblin, { maxHp = hp, damage = 10, armor = 2, moveSpeed = 360 })
+
+    _goblin = {
+        unit = goblin,
+        remainTicks = cfg.window,
+        gold = cfg.baseGold + wave * cfg.goldPerWave,
+        stones = cfg.stones,
+    }
+    _bossKind[goblin] = "goblin"
+    _activeBoss = goblin
+    _activeKind = "goblin"
+    markCooldown("goblin")
+    Equipment.watchUnit(goblin)
+
+    Bridge.Effect.timed([[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]], cfg.x, cfg.y, 1.5, 1.6, { core = true })
+    Bridge.Player.broadcast(Bridge.Util.colorText("f5c451",
+        string.format("【贪婪秘境】运宝哥布林现身！%d 秒内击杀可获 %d 金币 + %d 洗炼石，否则它将卷款逃逸！",
+            cfg.window, _goblin.gold, _goblin.stones)), 8)
+    Bridge.Player.pingMinimap(cfg.x, cfg.y, 5, 250, 210, 80)
+    return true
+end
+
+---哥布林每秒推进：倒计时 + 向西南逃窜
+local function goblinTick()
+    if _goblin == nil then
+        return
+    end
+    _goblin.remainTicks = _goblin.remainTicks - 1
+    local u = _goblin.unit
+    if u ~= nil and Bridge.Unit.isAlive(u) and _goblin.remainTicks % 4 == 0 then
+        -- 每 4 秒向西南逃窜一段（模拟卷款跑路）
+        local ux, uy = Bridge.Unit.getXY(u)
+        Bridge.Unit.orderPoint(u, "move", ux - 260, uy - 200)
+    end
+    if _goblin.remainTicks <= 0 then
+        Bridge.Player.broadcast(Bridge.Util.colorText("ff9933",
+            "【贪婪秘境】哥布林卷款逃逸！下次别让它跑了！"), 6)
+        if u ~= nil and Bridge.Unit.isAlive(u) then
+            Bridge.Effect.timed([[Abilities\Spells\Human\MassTeleport\MassTeleportTarget.mdx]],
+                Bridge.Unit.getXY(u), 1.0, 1.2)
+            Bridge.Unit.remove(u)
+        end
+        _bossKind[u] = nil
+        if _activeBoss == u then
+            _activeBoss = nil
+            _activeKind = nil
+        end
+        _goblin = nil
+    end
 end
 
 ---商店售出挑战令：定位挑战类型并触发召唤
@@ -149,7 +460,7 @@ local function onSellItem(sellingUnit, buyingUnit, soldItem, itemId)
     Challenge.purchase(p, kind)
 end
 
----首领死亡结算
+---首领/哥布林死亡结算
 ---@param dyingUnit unit
 ---@param killingUnit unit
 local function onChalBossDeath(dyingUnit, killingUnit)
@@ -174,9 +485,34 @@ local function onChalBossDeath(dyingUnit, killingUnit)
             end
         end
     elseif kind == "gear" then
-        Equipment.dropFromKill(killingUnit, dyingUnit, "challenge")
+        -- 阶位推进 + 按阶位掉落
+        local tier = _bossTier[dyingUnit] or 1
+        local tierCfg = ChallengesCfg.gearTiers[tier] or ChallengesCfg.gearTiers[1]
+        local beaten = Defense.state.gearTierBeaten or 0
+        if tier > beaten then
+            Defense.state.gearTierBeaten = tier
+        end
+        Bridge.Player.broadcast(Bridge.Util.colorText("ffa93a",
+            string.format("【传奇装备】T%d 传奇 Boss 被击杀！%s", tier,
+                tier < 5 and ("已解锁 T" .. (tier + 1) .. " 阶位！") or "最高阶位已达成！")), 7)
+        -- 件数由 items_cfg.dropRules 各档 rolls 决定（T1:2 → T5:4）
+        Equipment.dropFromKill(killingUnit, dyingUnit, tierCfg.dropKind)
     elseif kind == "talent" then
         Talent.grantGoldToAll()
+    elseif kind == "goblin" then
+        local cfg = ChallengesCfg.goblin
+        Defense.state.stones = (Defense.state.stones or 0) + _goblin.stones
+        -- 奖励发放：金币给击杀者，洗炼石进全队仓库（洗炼/升星消耗）
+        if killingUnit ~= nil then
+            local owner = Bridge.Player.owner(killingUnit)
+            if owner ~= nil and Bridge.Player.isUser(owner) then
+                Bridge.Player.addGold(owner, _goblin.gold)
+                Bridge.Player.msg(owner, Bridge.Util.colorText("ffdd44",
+                    string.format("贪婪秘境完成！获得 %d 金币！全队洗炼石 +%d（当前 %d）",
+                        _goblin.gold, _goblin.stones, Defense.state.stones)), 6)
+            end
+        end
+        _goblin = nil
     end
     -- 经验挑战：击杀经验由引擎按首领等级结算，无需额外发放
 end
@@ -187,16 +523,22 @@ local function sendChallengeList(p)
     if p == nil then
         return
     end
-    Bridge.Player.msg(p, Bridge.Util.colorText("ffcc00", "=== 挑战训练场（基地西侧魔法宝库）==="), 12)
-    Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "选中你的单位右键魔法宝库，购买挑战令即可召唤首领："), 12)
+    Bridge.Player.msg(p, Bridge.Util.colorText("ffcc00", "=== 挑战训练场（基地西侧魔法宝库 / 战术栏挑战入口）==="), 12)
+    Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "选中你的单位右键魔法宝库购买挑战令，或在挑战面板直接开启："), 12)
     local keys = ChallengesCfg.order
     for i = 1, #keys do
         local cfg = ChallengesCfg.challenges[keys[i]]
         Bridge.Player.msg(p, string.format("%s（%d 金币，第 %d 波解锁）- %s", cfg.name, cfg.cost, cfg.wave, cfg.desc), 12)
     end
+    local trial = ChallengesCfg.trial
+    Bridge.Player.msg(p, string.format("%s（免费，第 %d 波解锁）- %d 秒内 %d 次元素反应 → 全员天赋三选一",
+        trial.name, trial.wave, trial.window, trial.need), 12)
+    local goblin = ChallengesCfg.goblin
+    Bridge.Player.msg(p, string.format("%s（%d 金币，第 %d 波解锁）- %d 秒内击杀 → 海量金币 + 洗炼石",
+        goblin.name, goblin.cost, goblin.wave, goblin.window), 12)
 end
 
----初始化：魔法宝库商店、货架、售出监听、死亡结算与聊天指令
+---初始化：魔法宝库商店、货架、售出监听、死亡结算、同步通道与聊天指令
 function Challenge.init()
     if _inited then
         return
@@ -225,11 +567,30 @@ function Challenge.init()
 
     Bridge.Event.onSellItem(onSellItem)
 
+    -- 挑战面板同步通道 + 1s 心跳（试炼/哥布林倒计时与冷却计数）
+    UiSync.register("challengeTrial", function(p)
+        Challenge.startTrial(p)
+    end)
+    UiSync.register("challengeGoblin", function(p)
+        Challenge.releaseGoblin(p)
+    end)
+    UiSync.register("challengeGearTier", function(p, payload)
+        Challenge.setGearTier(p, tonumber(payload) or 1)
+    end)
+    Bridge.Timer.every(1.0, function()
+        _tick = _tick + 1
+        trialTick()
+        goblinTick()
+    end)
+
+    -- 元素试炼：反应计数挂全局事件总线
+    EventBus.on("ON_ELEMENT_REACT", onElementReact)
+
     Bridge.Event.onChat("-chal", true, function(p)
         sendChallengeList(p)
     end)
 
-    Bridge.Log.info("[Challenge] 挑战训练场初始化完成（魔法宝库上架 4 类挑战令）")
+    Bridge.Log.info("[Challenge] 挑战系统初始化完成（4 类挑战令 + T1~T5 阶位 + 试炼碑 + 秘境哥布林）")
 end
 
 return Challenge

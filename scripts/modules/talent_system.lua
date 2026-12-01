@@ -9,6 +9,7 @@ local Bridge = require "bridge.engine_bridge"
 local UiSync = require "core.ui_sync"
 local Config = require "config.init"
 local TalentsCfg = require "config.talents_cfg"
+local UiSync = require "core.ui_sync"
 local Defense = require "modules.defense"
 local Equipment = require "modules.equip_system"
 local AITeam = require "modules.ally_ai"
@@ -28,6 +29,8 @@ local _frames = {}
 local _modal = nil
 ---@type table<integer, { root:any, name:any, desc:any }>
 local _cards = {}
+---@type any|nil 刷新词条按钮文本句柄（金币不足时置灰）
+local _rerollLabel = nil
 local _inited = false
 
 ---登记本地面板句柄
@@ -131,6 +134,18 @@ local function renderCards()
                     or ""
                 Bridge.japi.DzFrameSetText(card.desc, Bridge.Util.colorText("cccccc", opt.desc) .. multNote)
             end
+        end
+    end
+    -- 刷新按钮状态：本机金币不足时置灰红字提示
+    if _rerollLabel ~= nil and _rerollLabel ~= 0 then
+        local lp = Bridge.Player.localPlayer()
+        local gold = lp ~= nil and Bridge.Player.getGold(lp) or 0
+        if gold < TalentsCfg.rerollCost then
+            Bridge.japi.DzFrameSetText(_rerollLabel,
+                Bridge.Util.colorText("e5484d", "金币不足 (需 " .. TalentsCfg.rerollCost .. "G)"))
+        else
+            Bridge.japi.DzFrameSetText(_rerollLabel,
+                Bridge.Util.colorText("f5c451", "↻ 刷新词条 (" .. TalentsCfg.rerollCost .. "G)"))
         end
     end
 end
@@ -310,6 +325,53 @@ function Talent.getPending(p)
     return queue ~= nil and queue[1] or nil
 end
 
+---读取玩家待选队列张数（顶部待选角标数据源）
+---@param p player
+---@return integer
+function Talent.getPendingCount(p)
+    if p == nil then
+        return 0
+    end
+    local queue = _pending[Bridge.Player.idOf(p)]
+    return queue ~= nil and #queue or 0
+end
+
+---本机收起三选一弹窗（最小化；待选队列保留，可经 -talent 或顶部角标重新打开）
+function Talent.hidePanel()
+    if _modal ~= nil and _modal ~= 0 then
+        Bridge.UI.setVisible(_modal, false)
+    end
+end
+
+---刷新当前队首三选一（同步回调；消耗 200G，金币不足安全提示）
+---@param p player
+---@return boolean 是否刷新成功
+function Talent.reroll(p)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local pid = Bridge.Player.idOf(p)
+    local queue = _pending[pid]
+    if queue == nil or #queue == 0 then
+        Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "没有可刷新的待选天赋。"), 4)
+        return false
+    end
+    if not Bridge.Player.spendGold(p, TalentsCfg.rerollCost) then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
+            string.format("金币不足，刷新词条需要 %d 金币。", TalentsCfg.rerollCost)), 4)
+        return false
+    end
+    queue[1].ids = rollThree()
+    -- 本机是这名玩家：重绘卡面
+    local lp = Bridge.Player.localPlayer()
+    if lp ~= nil and Bridge.Player.idOf(lp) == pid then
+        renderCards()
+    end
+    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
+        string.format("已刷新词条（消耗 %d 金币），请重新选择！", TalentsCfg.rerollCost)), 4)
+    return true
+end
+
 ---构建本机三选一面板（默认隐藏）
 local function buildModal()
     if not Bridge.UI.isAvailable() then
@@ -322,7 +384,7 @@ local function buildModal()
         return
     end
 
-    _modal = track(Bridge.UI.createBackdrop("talent_modal", gameUI, PANEL_TEX, 0.336, 0.296))
+    _modal = track(Bridge.UI.createBackdrop("talent_modal", gameUI, PANEL_TEX, 0.336, 0.336))
     Bridge.UI.setAbsPos(_modal, Bridge.UI.Anchor.CENTER, 0.40, 0.330)
     Bridge.UI.setAlpha(_modal, 236)
 
@@ -379,6 +441,34 @@ local function buildModal()
         _cards[slot] = { root = card, icon = icon, name = name, desc = desc }
     end
 
+    -- 底部操作条：刷新词条（200G，金币不足时同步侧提示并退款）+ 最小化
+    local function createBottomBtn(name, w, ox, labelText, onClick)
+        local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", name, _modal, "", 0)
+        if btn ~= nil and btn ~= 0 then
+            track(btn)
+            Bridge.japi.DzFrameSetSize(btn, w, 0.026)
+            Bridge.UI.setAbsPos(btn, Bridge.UI.Anchor.BOTTOM, _modal, Bridge.UI.Anchor.BOTTOM, ox, 0.012)
+            local label = track(Bridge.UI.createText(name .. "_txt", btn, labelText, 0.0090,
+                Bridge.UI.Align.CENTER, w, 0.018))
+            Bridge.UI.setRelPos(label, Bridge.UI.Anchor.CENTER, btn, Bridge.UI.Anchor.CENTER, 0, 0)
+            Bridge.UI.onEvent(btn, Bridge.UI.Event.CLICK, onClick)
+            return label
+        end
+        return nil
+    end
+
+    _rerollLabel = createBottomBtn("talent_reroll", 0.150, -0.082,
+        Bridge.Util.colorText("f5c451", "↻ 刷新词条 (" .. TalentsCfg.rerollCost .. "G)"), function()
+        local lp = Bridge.Player.localPlayer()
+        if lp ~= nil then
+            UiSync.request("talentReroll", "")
+        end
+    end)
+    createBottomBtn("talent_min", 0.090, 0.132,
+        Bridge.Util.colorText("aaaaaa", "— 最小化"), function()
+        Talent.hidePanel()
+    end)
+
     Bridge.UI.setVisible(_modal, false)
 end
 
@@ -403,6 +493,9 @@ function Talent.init()
 
     UiSync.register("talentPick", function(p, payload)
         Talent.pick(p, tostring(payload or ""))
+    end)
+    UiSync.register("talentReroll", function(p)
+        Talent.reroll(p)
     end)
     Bridge.Event.onChat("-talent", true, function(p)
         local pid = Bridge.Player.idOf(p)

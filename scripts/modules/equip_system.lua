@@ -12,6 +12,8 @@ local Elements = require "core.element_system"
 local Damage = require "core.damage_pipeline"
 local CdrManager = require "core.cdr_manager"
 local AttrManager = require "core.attr_manager"
+local EventBus = require "core.event_bus"
+local BuffManager = require "core.buff_manager"
 
 ---@class GameEquipment
 local Equipment = {}
@@ -96,6 +98,292 @@ local function getData(p)
     return data
 end
 
+-- ===== 装备实例（星级 / 随机词条 / 暗金特效）=====
+-- 背包与穿戴位条目升级为实例表 { uid, cfg, star, affixes, mythic }；旧版字符串由 entryId 兼容读取
+local _uidSeq = 0
+
+---创建装备实例
+---@param cfgId string 装备目录 ID
+---@return table
+local function newInstance(cfgId)
+    _uidSeq = _uidSeq + 1
+    return { uid = "eq_" .. _uidSeq, cfg = cfgId, star = 0, affixes = nil, mythic = nil }
+end
+
+---实例兼容读取：条目为实例表（新）或 cfgId 字符串（旧）统一取目录 ID
+---@param entry table|string|nil
+---@return string|nil
+local function entryId(entry)
+    if type(entry) == "table" then
+        return entry.cfg
+    end
+    return entry
+end
+
+---读取实例显示品阶（暗金特效装备按 rarity 6 展示）
+---@param entry table|string
+---@return integer
+local function entryRarity(entry)
+    if type(entry) == "table" and entry.mythic ~= nil then
+        return 6
+    end
+    local cfg = EquipConfig.itemById[entryId(entry)]
+    return cfg ~= nil and cfg.rarity or 1
+end
+
+---roll 随机词条（n 条不重复；整数数值）
+---@param rarity integer
+---@return table|nil { { key, val }... }
+local function rollAffixes(rarity)
+    local count = EquipConfig.affixCountByRarity[rarity]
+    if count == nil or count <= 0 then
+        return nil
+    end
+    local pool = EquipConfig.affixPool
+    local bag = {}
+    for i = 1, #pool do
+        bag[i] = pool[i]
+    end
+    for i = #bag, 2, -1 do
+        local j = math.random(i)
+        bag[i], bag[j] = bag[j], bag[i]
+    end
+    local affixes = {}
+    for i = 1, math.min(count, #bag) do
+        local def = bag[i]
+        local val = def.min + math.random(0, math.floor(def.max - def.min))
+        affixes[i] = { key = def.key, val = val }
+    end
+    return affixes
+end
+
+---实例兼容读取目录 ID（面板/外部模块公共入口）
+---@param entry table|string|nil
+---@return string|nil
+function Equipment.entryId(entry)
+    return entryId(entry)
+end
+
+---读取条目熔炼价值（面板展示用）
+---@param entry table|string
+---@return integer
+function Equipment.salvageValueOf(entry)
+    return salvageValue(entry)
+end
+
+---读取玩家货币（强化石/洗炼石）
+function Equipment.getForgeStones()
+    return Defense.state.forgeStones or 0
+end
+
+function Equipment.getRerollStones()
+    return Defense.state.rerollStones or 0
+end
+
+function Equipment.addForgeStones(n)
+    Defense.state.forgeStones = (Defense.state.forgeStones or 0) + n
+end
+
+function Equipment.addRerollStones(n)
+    Defense.state.rerollStones = (Defense.state.rerollStones or 0) + n
+end
+
+---熔炼价值：品阶 → 强化石
+---@param entry table|string
+---@return integer
+local function salvageValue(entry)
+    local rarity = entryRarity(entry)
+    return EquipConfig.salvageValueByRarity[rarity] or 1
+end
+
+---读取引用条目（"w:武器部位" 或 "b:背包序号"）
+---@param pid integer
+---@param ref string
+---@return table|nil entry
+---@return string|nil slotKey
+---@return integer|nil bagIdx
+local function resolveRef(pid, ref)
+    local data = _players[pid]
+    if data == nil or type(ref) ~= "string" or #ref < 3 then
+        return nil, nil, nil
+    end
+    local kind = string.sub(ref, 1, 2)
+    local arg = string.sub(ref, 3)
+    if kind == "w:" then
+        return data.equipped[arg], arg, nil
+    end
+    local idx = tonumber(arg)
+    if kind == "b:" and idx ~= nil and data.bag[idx] ~= nil then
+        return data.bag[idx], nil, idx
+    end
+    return nil, nil, nil
+end
+
+---升星（同步回调；强化石消耗，每星该装备基础属性 +12%）
+---@param p player
+---@param ref string "w:slot" 或 "b:idx"
+---@return boolean
+function Equipment.starUp(p, ref)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local pid = Bridge.Player.idOf(p)
+    local entry = resolveRef(pid, ref)
+    if entry == nil or type(entry) ~= "table" then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "目标不是可升星的装备实例。"), 4)
+        return false
+    end
+    if entry.star >= EquipConfig.maxStar then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "该装备已达最高 5 星！"), 4)
+        return false
+    end
+    local cost = EquipConfig.starCost[entry.star + 1]
+    if (Defense.state.forgeStones or 0) < cost then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
+            string.format("强化石不足（升星需要 %d，当前 %d）。熔炼多余装备可获得强化石。", cost, Defense.state.forgeStones or 0)), 4)
+        return false
+    end
+    Defense.state.forgeStones = Defense.state.forgeStones - cost
+    entry.star = entry.star + 1
+    Equipment.applyHeroStats(pid)
+    local data = _players[pid]
+    if data ~= nil and data.hero ~= nil and Bridge.Unit.isAlive(data.hero) then
+        local hx, hy = Bridge.Unit.getXY(data.hero)
+        Bridge.Effect.burst([[Abilities\Spells\Other\Levelup\Levelupcaster.mdl]], hx, hy)
+    end
+    local cfg = EquipConfig.itemById[entry.cfg]
+    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
+        string.format("升星成功：%s → ★%d（基础属性 +%d%%）",
+            cfg ~= nil and cfg.name or entry.cfg, entry.star, entry.star * EquipConfig.starBonusPerStar)), 4)
+    return true
+end
+
+---洗炼（同步回调；1 洗炼石重 roll 词条）
+---@param p player
+---@param ref string
+---@return boolean
+function Equipment.reforge(p, ref)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local pid = Bridge.Player.idOf(p)
+    local entry = resolveRef(pid, ref)
+    if entry == nil or type(entry) ~= "table" then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "目标不是可洗炼的装备实例。"), 4)
+        return false
+    end
+    local cfg = EquipConfig.itemById[entry.cfg]
+    local rarity = cfg ~= nil and cfg.rarity or 1
+    if EquipConfig.affixCountByRarity[rarity] == nil then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "该品阶装备没有词条可洗炼（精良及以上才有词条）。"), 4)
+        return false
+    end
+    if (Defense.state.rerollStones or 0) < EquipConfig.reforgeCost then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
+            string.format("洗炼石不足（需要 %d）。击杀贪婪秘境哥布林可获得洗炼石。", EquipConfig.reforgeCost)), 4)
+        return false
+    end
+    Defense.state.rerollStones = Defense.state.rerollStones - EquipConfig.reforgeCost
+    entry.affixes = rollAffixes(rarity)
+    Equipment.applyHeroStats(pid)
+    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66", "洗炼完成，词条已重随！悬浮查看新词条。"), 4)
+    return true
+end
+
+---熔炼单件（同步回调；获得强化石）
+---@param p player
+---@param ref string
+---@return boolean
+function Equipment.salvage(p, ref)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local pid = Bridge.Player.idOf(p)
+    local entry, slotKey, bagIdx = resolveRef(pid, ref)
+    if entry == nil or bagIdx == nil then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "只能熔炼背包中的装备。"), 4)
+        return false
+    end
+    local value = salvageValue(entry)
+    table.remove(_players[pid].bag, bagIdx)
+    Defense.state.forgeStones = (Defense.state.forgeStones or 0) + value
+    local cfg = EquipConfig.itemById[entryId(entry)]
+    Bridge.Player.msg(p, Bridge.Util.colorText("f5c451",
+        string.format("熔炼 [%s] 获得 %d 强化石（当前 %d）。",
+            cfg ~= nil and cfg.name or "?", value, Defense.state.forgeStones)), 4)
+    return true
+end
+
+---一键熔炼背包中品阶 ≤ maxRarity 的全部装备
+---@param p player
+---@param maxRarity integer
+---@return boolean
+---@return integer 熔炼件数
+---@return integer 获得强化石
+function Equipment.salvageAll(p, maxRarity)
+    if p == nil or Defense.state.isGameOver then
+        return false, 0, 0
+    end
+    local pid = Bridge.Player.idOf(p)
+    local data = _players[pid]
+    if data == nil then
+        return false, 0, 0
+    end
+    maxRarity = math.max(1, math.min(6, math.floor(tonumber(maxRarity) or 0)))
+    local total = 0
+    local count = 0
+    for i = #data.bag, 1, -1 do
+        local entry = data.bag[i]
+        if entryRarity(entry) <= maxRarity then
+            total = total + salvageValue(entry)
+            count = count + 1
+            table.remove(data.bag, i)
+        end
+    end
+    if count > 0 then
+        Defense.state.forgeStones = (Defense.state.forgeStones or 0) + total
+        Bridge.Player.msg(p, Bridge.Util.colorText("f5c451",
+            string.format("一键熔炼 %d 件装备，获得 %d 强化石（当前 %d）。", count, total, Defense.state.forgeStones)), 5)
+    else
+        Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "背包中没有可熔炼的装备。"), 4)
+    end
+    return true, count, total
+end
+
+---切换自动熔炼阈值（0 = 关闭；2 = 自动熔炼蓝装及以下）
+---@param p player
+---@param threshold integer
+function Equipment.setAutoSalvage(p, threshold)
+    threshold = math.floor(tonumber(threshold) or 0)
+    if threshold ~= 0 then
+        threshold = math.max(1, math.min(3, threshold))
+    end
+    Defense.state.autoSalvageRarity = threshold
+    if p ~= nil then
+        local text = threshold == 0 and "自动熔炼已关闭" or string.format("自动熔炼≤%d 品装备已开启", threshold)
+        Bridge.Player.msg(p, Bridge.Util.colorText("f5c451", text), 4)
+    end
+end
+
+---暗金特效查询：英雄是否持有指定暗金（来自任意已穿戴实例）
+---@param hero unit
+---@param mythicId string
+---@return boolean
+function Equipment.hasMythic(hero, mythicId)
+    local pid = hero ~= nil and _pidByHero[hero] or nil
+    local data = pid ~= nil and _players[pid] or nil
+    if data == nil then
+        return false
+    end
+    for si = 1, #EquipConfig.slots do
+        local e = data.equipped[EquipConfig.slots[si]]
+        if type(e) == "table" and e.mythic == mythicId then
+            return true
+        end
+    end
+    return false
+end
+
 -- 属性键全集（装备 stats 键与源追踪池汇总形状一致）
 local STAT_KEYS = {
     "str", "agi", "int", "hp", "dmg", "armor", "spd",
@@ -119,15 +407,16 @@ local function refreshEquipSource(pid)
     end
     local data = _players[pid]
     if data ~= nil then
-        local enh = Defense.state.enhance ~= nil and Defense.state.enhance[pid] or nil
         -- 按部位定义顺序遍历（有序，防异步）
         for si = 1, #EquipConfig.slots do
             local slotKey = EquipConfig.slots[si]
-            local itemId = data.equipped[slotKey]
+            local entry = data.equipped[slotKey]
+            local itemId = entryId(entry)
             local cfg = itemId ~= nil and EquipConfig.itemById[itemId] or nil
             if cfg ~= nil and cfg.stats ~= nil then
-                -- 强化星级：该部位装备属性 ×(1 + 6%/星)
-                local mult = 1 + 0.06 * ((enh ~= nil and enh[slotKey]) or 0)
+                -- 升星：物品本体星级每星基础属性 +12%（旧按部位强化已移除）
+                local star = type(entry) == "table" and entry.star or 0
+                local mult = 1 + (EquipConfig.starBonusPerStar or 12) * star / 100
                 -- 词条键排序后累加（收集-排序-遍历，联机确定性）
                 local statKeys = {}
                 for k, v in pairs(cfg.stats) do
@@ -139,6 +428,13 @@ local function refreshEquipSource(pid)
                 for j = 1, #statKeys do
                     local k = statKeys[j]
                     src[k] = (src[k] or 0) + math.floor(cfg.stats[k] * mult + 0.5)
+                end
+                -- 随机词条汇入
+                if type(entry) == "table" and entry.affixes ~= nil then
+                    for ai = 1, #entry.affixes do
+                        local aff = entry.affixes[ai]
+                        src[aff.key] = (src[aff.key] or 0) + aff.val
+                    end
                 end
             end
         end
@@ -172,64 +468,7 @@ local function buildStats(pid)
     return AttrManager.getTotal(pid)
 end
 
----获取玩家指定部位的强化星级
----@param p player
----@param slotKey string
----@return integer
-function Equipment.getEnhLevel(p, slotKey)
-    if p == nil then
-        return 0
-    end
-    local pid = Bridge.Player.idOf(p)
-    local enh = Defense.state.enhance ~= nil and Defense.state.enhance[pid] or nil
-    return enh ~= nil and enh[slotKey] or 0
-end
-
----强化费用：当前星级 → 下一星
----@param stars integer
----@return integer
-function Equipment.getEnhCost(stars)
-    return 200 + 150 * stars
-end
-
----强化指定部位装备（同步回调）：属性按星级放大
----@param p player
----@param slotKey string
----@return boolean
-function Equipment.enhanceSlot(p, slotKey)
-    if p == nil or Defense.state.isGameOver then
-        return false
-    end
-    if EquipConfig.slotNames[slotKey] == nil then
-        return false
-    end
-    local pid = Bridge.Player.idOf(p)
-    Defense.state.enhance = Defense.state.enhance or {}
-    Defense.state.enhance[pid] = Defense.state.enhance[pid] or {}
-    local stars = Defense.state.enhance[pid][slotKey] or 0
-    if stars >= 10 then
-        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "该部位已达最高强化 10 星！"), 4)
-        return false
-    end
-
-    local cost = Equipment.getEnhCost(stars)
-    if not Bridge.Player.spendGold(p, cost) then
-        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", string.format("金币不足（强化需要 %d 金币）。", cost)), 4)
-        return false
-    end
-
-    Defense.state.enhance[pid][slotKey] = stars + 1
-    Equipment.applyHeroStats(pid)
-
-    local data = _players[pid]
-    if data ~= nil and data.hero ~= nil and Bridge.Unit.isAlive(data.hero) then
-        local hx, hy = Bridge.Unit.getXY(data.hero)
-        Bridge.Effect.burst([[Abilities\Spells\Other\Levelup\Levelupcaster.mdl]], hx, hy)
-    end
-    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66", string.format("强化成功：[%s] 提升至 %d 星（全属性 +6%%）！",
-        EquipConfig.slotNames[slotKey] or slotKey, stars + 1)), 4)
-    return true
-end
+-- （旧按部位强化 0~10 星系统已移除：由物品本体升星/洗炼/熔炼养成体系取代，见 starUp/reforge/salvage）
 
 ---将护甲加成数值贪心分解为原生物品护甲技能列表
 ---@param total integer 护甲加成（会被限制到 maxArmorBonus 内）
@@ -381,7 +620,7 @@ function Equipment.getWeaponEnchant(hero)
     end
     local pid = _pidByHero[hero]
     local data = pid ~= nil and _players[pid] or nil
-    local weaponId = data ~= nil and data.equipped.weapon or nil
+    local weaponId = entryId(data ~= nil and data.equipped.weapon or nil)
     local cfg = weaponId ~= nil and EquipConfig.itemById[weaponId] or nil
     return cfg ~= nil and cfg.enchant or nil
 end
@@ -510,7 +749,7 @@ end
 local function countInBag(data, itemId)
     local cnt = 0
     for i = 1, #data.bag do
-        if data.bag[i] == itemId then
+        if entryId(data.bag[i]) == itemId then
             cnt = cnt + 1
         end
     end
@@ -525,7 +764,7 @@ local function tryMergeChain(p, data)
         local mergedId = nil
         local counted = {}
         for i = 1, #data.bag do
-            local id = data.bag[i]
+            local id = entryId(data.bag[i])
             counted[id] = (counted[id] or 0) + 1
             if counted[id] >= 3 and mergedId == nil then
                 local cfg = EquipConfig.itemById[id]
@@ -543,7 +782,7 @@ local function tryMergeChain(p, data)
         -- 从背包尾部移除 3 件同名装备
         local removed = 0
         for i = #data.bag, 1, -1 do
-            if data.bag[i] == mergedId then
+            if entryId(data.bag[i]) == mergedId then
                 table.remove(data.bag, i)
                 removed = removed + 1
                 if removed >= 3 then
@@ -551,7 +790,9 @@ local function tryMergeChain(p, data)
                 end
             end
         end
-        data.bag[#data.bag + 1] = cfg.up
+        local upEntry = newInstance(cfg.up)
+        upEntry.star = entry.star -- 合成继承星级
+        data.bag[#data.bag + 1] = upEntry
 
         local upCfg = EquipConfig.itemById[cfg.up]
         Bridge.Player.broadcast(
@@ -593,9 +834,26 @@ function Equipment.acquire(p, itemId)
         return nil
     end
 
-    data.bag[#data.bag + 1] = itemId
+    local entry = newInstance(itemId)
+    data.bag[#data.bag + 1] = entry
+
+    -- 随机词条：获取即 roll（品阶精良及以上；商店购入亦可洗炼重随）
+    if cfg.rarity ~= nil and EquipConfig.affixCountByRarity[cfg.rarity] ~= nil then
+        entry.affixes = rollAffixes(cfg.rarity)
+    end
+
+    -- 自动熔炼：开启阈值时，品阶达标直接折算强化石（能凑三合一的除外）
+    local autoR = Defense.state.autoSalvageRarity or 0
+    if autoR > 0 and cfg.rarity <= autoR and not completesMerge then
+        local value = salvageValue(entry)
+        table.remove(data.bag, #data.bag)
+        Defense.state.forgeStones = (Defense.state.forgeStones or 0) + value
+        tryMergeChain(p, data)
+        return nil
+    end
+
     tryMergeChain(p, data)
-    return data.bag[#data.bag] or itemId
+    return data.bag[#data.bag]
 end
 
 ---从背包指定格穿戴装备（戒指自动落入空位，原槽位装备换回背包）
@@ -608,7 +866,8 @@ function Equipment.wearFromBag(p, bagIdx)
     end
     local data = getData(p)
     local idx = math.floor(tonumber(bagIdx) or 0)
-    local itemId = data.bag[idx]
+    local entry = data.bag[idx]
+    local itemId = entryId(entry)
     if itemId == nil then
         return false
     end
@@ -633,13 +892,13 @@ function Equipment.wearFromBag(p, bagIdx)
     end
 
     -- 换下的装备占住原背包格；原部位为空时直接移除该背包格，避免数组空洞
-    local oldId = data.equipped[slotKey]
-    if oldId ~= nil then
-        data.bag[idx] = oldId
+    local oldEntry = data.equipped[slotKey]
+    if oldEntry ~= nil then
+        data.bag[idx] = oldEntry
     else
         table.remove(data.bag, idx)
     end
-    data.equipped[slotKey] = itemId
+    data.equipped[slotKey] = entry
     -- 换下的装备可能凑齐三件合成
     tryMergeChain(p, data)
     Equipment.applyHeroStats(Bridge.Player.idOf(p))
@@ -662,7 +921,8 @@ function Equipment.unwear(p, slotKey)
         return false
     end
     local data = getData(p)
-    local itemId = data.equipped[slotKey]
+    local entry = data.equipped[slotKey]
+    local itemId = entryId(entry)
     if itemId == nil then
         return false
     end
@@ -671,7 +931,7 @@ function Equipment.unwear(p, slotKey)
         return false
     end
     data.equipped[slotKey] = nil
-    data.bag[#data.bag + 1] = itemId
+    data.bag[#data.bag + 1] = entry
     -- 卸下的装备可能凑齐三件合成（如身上 1 件 + 背包 2 件）
     tryMergeChain(p, data)
     Equipment.applyHeroStats(Bridge.Player.idOf(p))
@@ -692,7 +952,7 @@ function Equipment.wearAll(p)
     for _ = 1, EquipConfig.bagSize do
         local targetIdx = nil
         for idx = 1, #data.bag do
-            local cfg = EquipConfig.itemById[data.bag[idx]]
+            local cfg = EquipConfig.itemById[entryId(data.bag[idx])]
             if cfg ~= nil then
                 if cfg.slot == "ring" then
                     if data.equipped.ring1 == nil or data.equipped.ring2 == nil then
@@ -729,7 +989,7 @@ function Equipment.sellFromBag(p, bagIdx)    if p == nil or Defense.state.isGame
     end
     local data = getData(p)
     local idx = math.floor(tonumber(bagIdx) or 0)
-    local itemId = data.bag[idx]
+    local itemId = entryId(data.bag[idx])
     local cfg = itemId ~= nil and EquipConfig.itemById[itemId] or nil
     if cfg == nil then
         return false
@@ -806,7 +1066,7 @@ local function rollDropIds(kind)
         end
         local pool = EquipConfig.getItemsByRarity(rarity)
         if #pool > 0 then
-            ids[#ids + 1] = pool[math.random(#pool)].id
+            ids[#ids + 1] = { id = pool[math.random(#pool)].id, rarity = rarity }
         end
     end
     return ids
@@ -839,13 +1099,31 @@ function Equipment.dropFromKill(killerUnit, _dyingUnit, kind)
         return
     end
 
-    local ids = rollDropIds(kind)
-    if ids == nil then
+    local picks = rollDropIds(kind)
+    if picks == nil then
         return
     end
-    for i = 1, #ids do
-        local cfg = EquipConfig.itemById[ids[i]]
-        local finalId = Equipment.acquire(p, ids[i])
+    local mythicIds = {}
+    for mythicId in Bridge.Util.safePairs(EquipConfig.mythicEffects) do
+        mythicIds[#mythicIds + 1] = mythicId
+    end
+    table.sort(mythicIds) -- 确定性随机前的有序键（防异步）
+    for i = 1, #picks do
+        local pick = picks[i]
+        local cfg = EquipConfig.itemById[pick.id]
+        local finalEntry = Equipment.acquire(p, pick.id)
+        -- 暗金（rarity 6）：绑定随机暗金特效并全服播报
+        if pick.rarity >= 6 and type(finalEntry) == "table" and finalEntry.mythic == nil and #mythicIds > 0 then
+            finalEntry.mythic = mythicIds[math.random(#mythicIds)]
+            local mythicDef = EquipConfig.mythicEffects[finalEntry.mythic]
+            Bridge.Player.broadcast(Bridge.Util.colorText("ff4d4d",
+                string.format("【暗金降临】%s 获得 [暗金·%s]%s！%s",
+                    playerName(p),
+                    mythicDef ~= nil and mythicDef.name or "?",
+                    cfg ~= nil and cfg.name or "?",
+                    mythicDef ~= nil and mythicDef.desc or "")), 9)
+        end
+        local finalId = type(finalEntry) == "table" and finalEntry.cfg or finalEntry
         if cfg ~= nil and cfg.rarity >= 4 then
             local dx, dy = 0, 0
             if _dyingUnit ~= nil then
@@ -858,7 +1136,7 @@ function Equipment.dropFromKill(killerUnit, _dyingUnit, kind)
             Bridge.Player.msg(p, Bridge.Util.colorText("66ccff",
                 string.format("获得 %s（三合一可自动合成）", coloredName(cfg, true))), 5)
         end
-        if finalId ~= nil and finalId ~= ids[i] then
+        if finalId ~= nil and finalId ~= pick.id then
             -- 触发了链式合成，额外提示
             local upCfg = EquipConfig.itemById[finalId]
             if upCfg ~= nil and upCfg.rarity >= 4 then
@@ -892,7 +1170,8 @@ function Equipment.buildStatDesc(cfg)
     if s.cleave then parts[#parts + 1] = "顺劈+" .. s.cleave .. "%" end
     if (s.split or 0) > 0 then parts[#parts + 1] = "分裂箭+" .. s.split end
     if cfg.enchant then
-        local elName = cfg.enchant == "fire" and "火" or "冰"
+        local elNames = { fire = "火", frost = "冰", water = "水", thunder = "雷", light = "光" }
+        local elName = elNames[cfg.enchant] or cfg.enchant
         parts[#parts + 1] = "|cffff8844附魔:" .. elName .. "|r(攻击附加" .. elName .. "元素)"
     end
     if s.regen then parts[#parts + 1] = "回复+" .. s.regen .. "/秒" end
@@ -903,20 +1182,56 @@ function Equipment.buildStatDesc(cfg)
     return table.concat(parts, "  ")
 end
 
----构建装备悬浮提示（标题 + 多行正文），供装备面板使用
----@param itemId string
+---构建装备悬浮提示（标题 + 多行正文；条目可为实例表或目录 ID）
+---模板：星级标题 / 品阶副标题 / 基础属性 / 随机词条 / 暗金特效 / 熔炼价值
+---@param item table|string 实例条目或装备目录 ID
 ---@param extraHint string|nil 附加操作提示
 ---@return string title, string body
-function Equipment.buildTooltip(itemId, extraHint)
+function Equipment.buildTooltip(item, extraHint)
+    local itemId = entryId(item)
+    local entry = type(item) == "table" and item or nil
     local cfg = EquipConfig.itemById[itemId]
     if cfg == nil then
         return "", ""
     end
-    local rarity = EquipConfig.rarities[cfg.rarity] or EquipConfig.rarities[1]
-    local title = Bridge.Util.colorText(rarity.color, "[" .. rarity.name .. "] " .. cfg.name)
+    local rarity = entryRarity(item)
+    local rarityDef = EquipConfig.rarities[rarity] or EquipConfig.rarities[1]
+    local starText = entry ~= nil and entry.star > 0
+        and string.rep("★", entry.star) .. string.rep("☆", EquipConfig.maxStar - entry.star) .. " " or ""
+    local title = Bridge.Util.colorText(rarityDef.color, starText .. "[" .. rarityDef.name .. "] " .. cfg.name)
         .. "  |cffaaaaaa" .. (EquipConfig.slotNames[cfg.slot] or "") .. "|r"
 
-    local lines = { Equipment.buildStatDesc(cfg), "|cffaaaaaa价值 " .. cfg.price .. " 金币|r" }
+    local lines = { Equipment.buildStatDesc(cfg) }
+    if entry ~= nil and entry.star > 0 then
+        lines[#lines + 1] = "|cff66ff66升星加成 +" .. (entry.star * (EquipConfig.starBonusPerStar or 12)) .. "%|r"
+    end
+    if entry ~= nil and entry.affixes ~= nil and #entry.affixes > 0 then
+        local affParts = {}
+        for ai = 1, #entry.affixes do
+            local aff = entry.affixes[ai]
+            local def = nil
+            for pi = 1, #EquipConfig.affixPool do
+                if EquipConfig.affixPool[pi].key == aff.key then
+                    def = EquipConfig.affixPool[pi]
+                    break
+                end
+            end
+            if def ~= nil then
+                affParts[#affParts + 1] = "◆ " .. def.name .. " +" .. aff.val .. (def.pct and "%" or "")
+            end
+        end
+        if #affParts > 0 then
+            lines[#lines + 1] = "|cff88ddff" .. table.concat(affParts, "|n") .. "|r"
+        end
+    end
+    if entry ~= nil and entry.mythic ~= nil then
+        local mythicDef = EquipConfig.mythicEffects[entry.mythic]
+        if mythicDef ~= nil then
+            lines[#lines + 1] = "|cffff4d4d★ 暗金特效 · " .. mythicDef.name .. "|n" .. mythicDef.desc .. "|r"
+        end
+    end
+    lines[#lines + 1] = "|cffaaaaaa价值 " .. cfg.price
+        .. " 金币｜熔炼 " .. salvageValue(entry or itemId) .. " 强化石|r"
     if cfg.up then
         local upCfg = EquipConfig.itemById[cfg.up]
         lines[#lines + 1] = "|cff66ff66集齐 3 件自动合成 → " .. (upCfg ~= nil and upCfg.name or "?") .. "|r"
@@ -1040,6 +1355,22 @@ local function onUnitDamaged(amount, source, target)
             }
         end
         Elements.afterDamage(target, enchant)
+    end
+
+    -- 风暴之刃（暗金）：普攻 15% 概率连锁闪电（3 目标 60% 伤害）
+    if Equipment.hasMythic(source, "storm_edge") and math.random(100) <= 15 then
+        local txs, tys = Bridge.Unit.getXY(target)
+        local chains = Damage.pickNearestEnemies(txs, tys, 400, 3, Bridge.Player.owner(source), target)
+        for ci = 1, #chains do
+            Damage.fire {
+                source = source, target = chains[ci],
+                amount = amount * 0.6,
+                type = Damage.TYPE_MAGIC, silent = true, isSecondary = true,
+            }
+        end
+        if #chains > 0 then
+            Bridge.Effect.timed(EquipConfig.mythicEffects.storm_edge.vfx, txs, tys, 0.6, 1.0, { core = true })
+        end
     end
 
     -- 吸血：按实际落地伤害结算（框架共享计算）
@@ -1202,9 +1533,121 @@ function Equipment.init()
     UiSync.register("eqSell", function(p, payload)
         Equipment.sellFromBag(p, tonumber(payload))
     end)
-    UiSync.register("eqEnhance", function(p, payload)
-        Equipment.enhanceSlot(p, tostring(payload or ""))
+    UiSync.register("eqStarUp", function(p, payload)
+        Equipment.starUp(p, tostring(payload or ""))
     end)
+    UiSync.register("eqReforge", function(p, payload)
+        Equipment.reforge(p, tostring(payload or ""))
+    end)
+    UiSync.register("eqSalvage", function(p, payload)
+        Equipment.salvage(p, tostring(payload or ""))
+    end)
+    UiSync.register("eqSalvageAll", function(p, payload)
+        Equipment.salvageAll(p, tonumber(payload) or 3)
+    end)
+    UiSync.register("eqAutoSalvage", function(p, payload)
+        Equipment.setAutoSalvage(p, tonumber(payload) or 0)
+    end)
+
+    -- ===== 暗金特效钩子（6 种；经事件总线触发，判定与伤害均在同步上下文）=====
+    local mythicProcs = {
+        thunder_icdTick = 0, -- 由 BuffManager 计时（tick 确定性），此处仅读取
+    }
+    EventBus.on("ON_DAMAGE_POST", function(ctx)
+        -- 雷怒之触：暴击时 25% 召唤雷柱（0.8s 内置冷却，tick 计数）
+        if Equipment.hasMythic(ctx.source, "thunder_touch") and (ctx.physCrit or (ctx.spellCritMult or 1) > 1) then
+            if BuffManager.get(ctx.source, "mythic_tt_icd") == nil and not ctx.isSecondary then
+                BuffManager.apply(ctx.source, { key = "mythic_tt_icd", duration = 0.8 })
+                local tx, ty = Bridge.Unit.getXY(ctx.target)
+                Bridge.Effect.timed(EquipConfig.mythicEffects.thunder_touch.vfx, tx, ty, 0.8, 1.2, { core = true })
+                Damage.fire {
+                    source = ctx.source, target = ctx.target,
+                    amount = (ctx.finalAmount or 0) * 0.8,
+                    type = Damage.TYPE_MAGIC, element = "thunder",
+                    silent = true, isSecondary = true,
+                }
+            end
+        end
+        -- 霜寒回响：法术命中 20% 概率冰爆减速
+        if Equipment.hasMythic(ctx.source, "frost_echo") and not ctx.isSecondary
+            and ctx.damageType == Damage.TYPE_MAGIC and math.random(100) <= 20 then
+            local Skills = require "modules.skills"
+            local fx, fy = Bridge.Unit.getXY(ctx.target)
+            Bridge.Effect.timed(EquipConfig.mythicEffects.frost_echo.vfx, fx, fy, 0.8, 1.0)
+            Skills.applySlow(ctx.target, 0.30, 2.0)
+        end
+        -- 圣光壁垒：致命打击格挡（保留 1 点生命，20 秒一次）
+        if Equipment.hasMythic(ctx.target, "holy_aegis")
+            and BuffManager.get(ctx.target, "mythic_aegis_gate") == nil
+            and Bridge.Unit.isAlive(ctx.target)
+            and (ctx.finalAmount or 0) >= Bridge.Unit.getHp(ctx.target) then
+            BuffManager.apply(ctx.target, { key = "mythic_aegis_gate", duration = 20 })
+            ctx.cancel = true
+            ctx.amount = 0
+            Bridge.Unit.setHp(ctx.target, 1)
+            local tx2, ty2 = Bridge.Unit.getXY(ctx.target)
+            Bridge.Effect.timed(EquipConfig.mythicEffects.holy_aegis.vfx, tx2, ty2, 1.0, 1.4, { core = true })
+            Bridge.Effect.floatText("圣光壁垒!", tx2, ty2, { r = 255, g = 240, b = 150, size = 0.03 })
+        end
+        -- 炎狱守心护盾吸收：PRE 阶段的护盾由下方 ON_DAMAGE_PRE 订阅处理
+    end)
+
+    EventBus.on("ON_UNIT_KILL", function(ctx)
+        -- 血契：击杀回复 5% 最大生命
+        if ctx.killer ~= nil and Equipment.hasMythic(ctx.killer, "blood_pact") then
+            local heal = Bridge.Unit.getMaxHp(ctx.killer) * 0.05
+            if heal >= 1 then
+                Bridge.Unit.heal(ctx.killer, heal)
+                local kx, ky = Bridge.Unit.getXY(ctx.killer)
+                Bridge.Effect.onUnit(EquipConfig.mythicEffects.blood_pact.vfx, ctx.killer, "origin", 0.9)
+                Bridge.Effect.floatText("+" .. math.floor(heal) .. " 血契", kx, ky,
+                    { r = 255, g = 90, b = 90, size = 0.02 })
+            end
+        end
+    end)
+
+    -- 风暴之刃：普攻 15% 连锁闪电（普攻落地旁路在 onUnitDamaged 中触发，见下方挂点）
+    -- 炎狱守心：低血触发护盾 + 护盾吸收（1s 检查 + PRE 吸收）
+    Bridge.Timer.every(1.0, function()
+        for pid, data in Bridge.Util.safePairs(_players) do
+            local hero = data.hero
+            if hero ~= nil and Bridge.Unit.isAlive(hero) and Equipment.hasMythic(hero, "flame_guard") then
+                local shield = BuffManager.get(hero, "mythic_flame_shield")
+                local gate = BuffManager.get(hero, "mythic_fg_gate")
+                if shield == nil and gate == nil
+                    and Bridge.Unit.getHp(hero) < Bridge.Unit.getMaxHp(hero) * 0.35 then
+                    BuffManager.apply(hero, { key = "mythic_fg_gate", duration = 60 })
+                    local remain = Bridge.Unit.getMaxHp(hero) * 0.08
+                    BuffManager.apply(hero, {
+                        key = "mythic_flame_shield", duration = 10,
+                        data = { remain = remain },
+                        onAttach = function(h)
+                            Bridge.Effect.onUnit(EquipConfig.mythicEffects.flame_guard.vfx, h.target, "origin", 1.2)
+                        end,
+                    })
+                end
+            end
+        end
+    end)
+
+    EventBus.on("ON_DAMAGE_PRE", function(ctx)
+        -- 炎狱守心护盾吸收
+        local shield = BuffManager.get(ctx.target, "mythic_flame_shield")
+        if shield ~= nil and not ctx.isSecondary then
+            local remain = shield.data.remain - ctx.amount
+            if remain >= 0 then
+                shield.data.remain = remain
+                ctx.cancel = true
+                ctx.amount = 0
+            else
+                shield.data.remain = 0
+                ctx.amount = -remain
+                BuffManager.remove(ctx.target, "mythic_flame_shield")
+            end
+        end
+    end)
+
+    mythicProcs.thunder_icdTick = mythicProcs.thunder_icdTick -- 保持形状（无操作）
 
     Bridge.Timer.every(1.0, regenTick)
     Bridge.Timer.every(2.0, refreshBoardScore)

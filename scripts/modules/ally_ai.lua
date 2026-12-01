@@ -7,9 +7,40 @@
 local Bridge = require "bridge.engine_bridge"
 local Config = require "config.init"
 local Defense = require "modules.defense"
+local UiSync = require "core.ui_sync"
+local Damage = require "core.damage_pipeline"
 
 ---@class GameAITeam
 local AITeam = {}
+
+------------------------------------------------------------------
+-- 友军战术指令（铁壁固守 / 全线反推 / 元素齐射）
+-- 冷却用 aiTick tick 计数（1s 精度，联机确定性），执行经 UiSync 同步回调校验金币
+------------------------------------------------------------------
+local TACTIC_DEFS = {
+    hold     = { name = "铁壁固守", cost = 0,   cdTicks = 120, durationTicks = 25,
+                 desc = "全员回防主基地固守 25 秒" },
+    push_all = { name = "全线反推", cost = 150, cdTicks = 90,  durationTicks = 20,
+                 desc = "守卫也加入进攻，全线压制推进 20 秒" },
+    volley   = { name = "元素齐射", cost = 200, cdTicks = 60,  durationTicks = 0,
+                 desc = "三路友军对防区内敌人打出五系元素齐射" },
+}
+local TACTIC_ORDER = { "hold", "push_all", "volley" }
+local VOLLEY_ELEMENTS = { "fire", "frost", "water", "thunder", "light" }
+local VOLLEY_VFX = {
+    fire = [[Abilities\Spells\Human\FlameStrike\FlameStrikeTarget.mdx]],
+    frost = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]],
+    water = [[Abilities\Spells\Other\BreathOfFrost\BreathOfFrostMissile.mdx]],
+    thunder = [[Abilities\Spells\Other\Monsoon\MonsoonBoltTarget.mdx]],
+    light = [[Abilities\Spells\NightElf\Starfall\StarfallTarget.mdx]],
+}
+
+---@type string auto | hold | push_all 当前全局战术模式
+local _tacticMode = "auto"
+---@type integer 模式恢复 auto 的 tick
+local _tacticExpireTick = 0
+---@type table<string, integer> 各战术就绪 tick
+local _tacticReadyTick = { hold = 0, push_all = 0, volley = 0 }
 
 local SLOT_COUNT = 4
 local DEFEND_RANGE = 1300
@@ -233,6 +264,139 @@ function AITeam.getAliveFighterCount(p)
     return count
 end
 
+---三路元素齐射：三路防区内敌人吃五系元素伤害 + 各玩家英雄周围 550 码可见特效圈
+local function fireVolley()
+    local wave = math.max(1, Defense.state.currentWave)
+    local volleyDmg = 40 + wave * 8
+    local laneElem = { "fire", "frost", "thunder" }
+
+    -- 齐射来源：任一存活友军（击杀归属）
+    local sourceUnit = nil
+    for i = 1, #_records do
+        local rec = _records[i]
+        if rec.unit ~= nil and Bridge.Unit.isAlive(rec.unit) then
+            sourceUnit = rec.unit
+            break
+        end
+    end
+
+    for laneIdx = 1, #Config.spawnPoints do
+        local lane = Config.spawnPoints[laneIdx]
+        local lx, ly = lane.x, lane.y
+        -- 以本路最前线的推进友军为锚（无友军时用路点）
+        for i = 1, #_records do
+            local rec = _records[i]
+            if rec.role == "push" and (rec.lane or 0) + 1 == laneIdx
+                and rec.unit ~= nil and Bridge.Unit.isAlive(rec.unit) then
+                lx, ly = Bridge.Unit.getXY(rec.unit)
+                break
+            end
+        end
+        local element = laneElem[laneIdx]
+        Bridge.Effect.timed(VOLLEY_VFX[element], lx, ly, 1.2, 1.8, { core = true })
+        if sourceUnit ~= nil then
+            local srcOwner = Bridge.Player.owner(sourceUnit)
+            local targets = Bridge.Unit.enumInRange(lx, ly, 550, function(u)
+                return Bridge.Unit.isAlive(u)
+                    and not Bridge.Unit.isStructure(u)
+                    and Bridge.Unit.isEnemy(u, srcOwner)
+            end)
+            for i = 1, #targets do
+                Damage.fire {
+                    source = sourceUnit, target = targets[i],
+                    amount = volleyDmg, type = Damage.TYPE_MAGIC,
+                    element = VOLLEY_ELEMENTS[(laneIdx + i - 1) % #VOLLEY_ELEMENTS + 1],
+                }
+            end
+        end
+    end
+
+    -- 各玩家英雄周围 550 码可见特效圈（延迟 require 防循环依赖）
+    local Hero = require "modules.hero_system"
+    Bridge.Player.forEachUser(function(p)
+        local hero = Hero.get(p)
+        if hero ~= nil and Bridge.Unit.isAlive(hero) then
+            local hx, hy = Bridge.Unit.getXY(hero)
+            for i = 1, 12 do
+                local deg = i * 30
+                local px, py = Bridge.Util.polarOffset(hx, hy, 550, deg)
+                Bridge.Effect.timed(VOLLEY_VFX[VOLLEY_ELEMENTS[(i % #VOLLEY_ELEMENTS) + 1]], px, py, 0.8, 0.7)
+            end
+        end
+    end)
+
+    Bridge.Player.broadcast(Bridge.Util.colorText("f5c451", "三路元素齐射已锁定！"), 5)
+end
+
+---执行战术指令（同步回调；校验冷却与金币）
+---@param tacticId string hold | push_all | volley
+---@param p player|nil 付费玩家（免费战术可为 nil）
+---@return boolean ok
+---@return string|nil reason 失败原因
+function AITeam.ExecuteTactic(tacticId, p)
+    local def = TACTIC_DEFS[tacticId]
+    if def == nil or Defense.state.isGameOver then
+        return false, "无效战术"
+    end
+    if _tickCount < _tacticReadyTick[tacticId] then
+        return false, string.format("%s 冷却中（剩余 %d 秒）", def.name, _tacticReadyTick[tacticId] - _tickCount)
+    end
+    if def.cost > 0 and p ~= nil then
+        if not Bridge.Player.spendGold(p, def.cost) then
+            return false, string.format("金币不足（需要 %d 金币）", def.cost)
+        end
+    end
+    _tacticReadyTick[tacticId] = _tickCount + def.cdTicks
+
+    if tacticId == "hold" then
+        _tacticMode = "hold"
+        _tacticExpireTick = _tickCount + def.durationTicks
+        Bridge.Player.broadcast(Bridge.Util.colorText("66ddff",
+            string.format("【战术指令】%s！全部友军回防主基地（%d 秒）", def.name, def.durationTicks)), 5)
+        Bridge.Player.pingMinimap(Config.base.x, Config.base.y, 4, 80, 200, 255)
+    elseif tacticId == "push_all" then
+        _tacticMode = "push_all"
+        _tacticExpireTick = _tickCount + def.durationTicks
+        Bridge.Player.broadcast(Bridge.Util.colorText("66ff66",
+            string.format("【战术指令】%s！守卫部队也全线压上（%d 秒）", def.name, def.durationTicks)), 5)
+    else
+        fireVolley()
+    end
+    return true
+end
+
+---读取战术面板状态（HUD 渲染用）
+---@return table { mode, remain, ready = {[id]=剩余冷却秒}, defs, order }
+function AITeam.getTacticState()
+    local ready = {}
+    for i = 1, #TACTIC_ORDER do
+        local id = TACTIC_ORDER[i]
+        local remain = _tacticReadyTick[id] - _tickCount
+        ready[id] = remain > 0 and remain or 0
+    end
+    return {
+        mode = _tacticMode,
+        remain = math.max(0, _tacticExpireTick - _tickCount),
+        ready = ready,
+        defs = TACTIC_DEFS,
+        order = TACTIC_ORDER,
+    }
+end
+
+---读取三路推进兵团存活数（HUD 三路协防显示用；有序数组 0左 1中 2右）
+---@return integer[]
+function AITeam.getLaneFighterCounts()
+    local counts = { 0, 0, 0 }
+    for i = 1, #_records do
+        local rec = _records[i]
+        if rec.role == "push" and rec.unit ~= nil and Bridge.Unit.isAlive(rec.unit) then
+            local lane = (rec.lane or 0) % 3 + 1
+            counts[lane] = counts[lane] + 1
+        end
+    end
+    return counts
+end
+
 ---将后勤基地生产的单位或英雄注册到战斗 AI
 ---@param p player
 ---@param unit unit
@@ -445,7 +609,16 @@ local function updateRecord(rec)
     local battleStarted = Defense.state.currentWave > 0
 
     -- 守卫与战前阶段：留在主基地附近防守/巡逻
-    if rec.role == "guard" or not battleStarted then
+    -- 战术模式覆盖：hold=全员回防；push_all=守卫也压上（英雄仍独立决策）
+    local behaveAsGuard = rec.role == "guard" or not battleStarted
+    if not rec.isHero then
+        if _tacticMode == "hold" then
+            behaveAsGuard = true
+        elseif _tacticMode == "push_all" and rec.role == "guard" then
+            behaveAsGuard = false
+        end
+    end
+    if behaveAsGuard then
         local target = findNearestEnemy(rec.player, ux, uy, Config.base.x, Config.base.y, DEFEND_RANGE)
         if target ~= nil then
             Bridge.Unit.issueAttackTarget(unit, target)
@@ -502,6 +675,11 @@ local function aiTick()
         return
     end
     _tickCount = _tickCount + 1
+
+    -- 战术模式到期还原
+    if _tacticMode ~= "auto" and _tickCount >= _tacticExpireTick then
+        _tacticMode = "auto"
+    end
 
     for i = 1, #_records do
         updateRecord(_records[i])
@@ -614,6 +792,11 @@ function AITeam.init()
 
     Bridge.Event.onUnitDeath(onAIDeath)
     Bridge.Timer.every(TICK_INTERVAL, aiTick)
+
+    -- 战术指令同步通道（UI 点击经 UiSync 广播 → 同步回调校验金币后执行）
+    UiSync.register("tacticHold", function(p) AITeam.ExecuteTactic("hold", p) end)
+    UiSync.register("tacticPush", function(p) AITeam.ExecuteTactic("push_all", p) end)
+    UiSync.register("tacticVolley", function(p) AITeam.ExecuteTactic("volley", p) end)
 
     Bridge.Log.info("[AITeam] 已为", #aiList, "个空玩家位补充 AI 队友，共", #_records, "个守卫（在线人类", #humans, "人）")
 end
