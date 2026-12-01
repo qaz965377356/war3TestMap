@@ -1,0 +1,630 @@
+---[L0.5] 引擎桥接层（多平台/底层访问唯一入口）
+---业务代码（core / modules / ui）禁止直接调用 jass / japi / kkapi，
+---所有引擎能力（计时器、受伤拦截、技能 CD 与图标改写、UI Frame、同步、音效、特效）
+---必须通过本模块访问。本层职责：
+---  1) 门面转发 xg 框架稳定能力（Timer / Board / Sync / UI / Util / Log）
+---  2) 收编业务裸调：单位/英雄属性、指令、商店货架、受伤落地事件（onUnitDamaged）
+---  3) 新增护栏：音效节流 PlaySoundSafe、特效并发熔断、DEBUG_RESOURCE_AUDIT 资源审计
+---  4) 技能实例数据写入（CD / 图标 / 标题 / 描述，KKWE japi 扩展，不可用时安全降级）
+---  5) jass / japi 白名单代理：仅放行白名单内的底层访问，其余直接报错（防 API 幻觉）
+
+local XG = require "xg.init"
+
+---@class Bridge
+local Bridge = {}
+
+-- 开发期调试开关（发布/联机环境保持关闭）
+Bridge.DEBUG_MODE = false
+Bridge.DEBUG_RESOURCE_AUDIT = false
+
+local jass = XG.jass
+local japi = XG.japi
+
+------------------------------------------------------------------
+-- 门面直通（稳定能力）
+------------------------------------------------------------------
+Bridge.Timer = XG.Timer
+Bridge.Board = XG.Board
+Bridge.Sync = XG.Sync
+Bridge.UI = XG.UI
+Bridge.Util = XG.Util
+Bridge.Log = XG.Log
+Bridge.Event = XG.Event -- 原生事件触发器桥接（onUnitDeath / onSpellEffect / onChat ...）
+
+------------------------------------------------------------------
+-- 玩家桥接（收编 GetPlayerId / GetOwningPlayer / GetLocalPlayer 等裸调）
+------------------------------------------------------------------
+Bridge.Player = setmetatable({}, { __index = XG.Player })
+
+---单位/玩家句柄 -> 玩家索引
+function Bridge.Player.idOf(p)
+    if p == nil or p == 0 then
+        return -1
+    end
+    return jass.GetPlayerId(p)
+end
+
+---单位 -> 归属玩家
+function Bridge.Player.owner(u)
+    if u == nil or u == 0 then
+        return nil
+    end
+    return jass.GetOwningPlayer(u)
+end
+
+---本地玩家（仅允许在纯本地视觉/听觉分支使用，严禁改游戏状态）
+function Bridge.Player.localPlayer()
+    return jass.GetLocalPlayer()
+end
+
+---本地玩家索引（-1 = 不可用）
+function Bridge.Player.localId()
+    local lp = jass.GetLocalPlayer()
+    if lp == nil or lp == 0 then
+        return -1
+    end
+    return jass.GetPlayerId(lp)
+end
+
+---是否本机玩家（UI 门控专用）
+function Bridge.Player.isLocal(p)
+    if p == nil then
+        return false
+    end
+    local lp = jass.GetLocalPlayer()
+    return lp ~= nil and lp ~= 0 and jass.GetPlayerId(lp) == jass.GetPlayerId(p)
+end
+
+function Bridge.Player.name(p)
+    if p == nil then
+        return "?"
+    end
+    return jass.GetPlayerName(p) or "?"
+end
+
+function Bridge.Player.controller(p)
+    if p == nil then
+        return nil
+    end
+    return jass.GetPlayerController(p)
+end
+
+function Bridge.Player.isUser(p)
+    return Bridge.Player.controller(p) == jass.MAP_CONTROL_USER
+end
+
+function Bridge.Player.isComputer(p)
+    return Bridge.Player.controller(p) == jass.MAP_CONTROL_COMPUTER
+end
+
+function Bridge.Player.slotState(p)
+    if p == nil then
+        return nil
+    end
+    return jass.GetPlayerSlotState(p)
+end
+
+function Bridge.Player.setName(p, name)
+    if p ~= nil and p ~= 0 then
+        jass.SetPlayerName(p, name)
+    end
+end
+
+function Bridge.Player.setState(p, state, value)
+    if p ~= nil and p ~= 0 then
+        jass.SetPlayerState(p, state, value)
+    end
+end
+
+function Bridge.Player.setController(p, controller)
+    if p ~= nil and p ~= 0 then
+        jass.SetPlayerController(p, controller)
+    end
+end
+
+------------------------------------------------------------------
+-- 单位桥接（在 xg.Unit 之上补齐业务常用封装）
+------------------------------------------------------------------
+local unitExt = {}
+
+---设置单位移速
+function unitExt.setMoveSpeed(u, speed)
+    if u ~= nil and u ~= 0 and speed ~= nil then
+        jass.SetUnitMoveSpeed(u, speed)
+    end
+end
+
+---读取单位移速
+function unitExt.getMoveSpeed(u)
+    if u == nil or u == 0 then
+        return 0
+    end
+    return jass.GetUnitMoveSpeed(u) or 0
+end
+
+---移除单位技能
+function unitExt.removeAbility(u, abilId)
+    if u ~= nil and u ~= 0 and abilId ~= nil then
+        jass.UnitRemoveAbility(u, abilId)
+    end
+end
+
+---读取单位技能等级（未习得返回 0）
+function unitExt.getAbilityLevel(u, abilId)
+    if u == nil or u == 0 or abilId == nil then
+        return 0
+    end
+    return jass.GetUnitAbilityLevel(u, abilId) or 0
+end
+
+---设置/解除无敌
+function unitExt.setInvulnerable(u, flag)
+    if u ~= nil and u ~= 0 then
+        jass.SetUnitInvulnerable(u, flag and true or false)
+    end
+end
+
+---暂停/恢复单位（冻结控制）
+function unitExt.setPaused(u, flag)
+    if u ~= nil and u ~= 0 then
+        jass.PauseUnit(u, flag and true or false)
+    end
+end
+
+---播放单位动画
+function unitExt.setAnimation(u, animName)
+    if u ~= nil and u ~= 0 and animName ~= nil then
+        jass.SetUnitAnimation(u, animName)
+    end
+end
+
+---设置单位飞行高度
+function unitExt.setFlyHeight(u, height, speed)
+    if u ~= nil and u ~= 0 and height ~= nil then
+        jass.SetUnitFlyHeight(u, height, speed or 0)
+    end
+end
+
+---设置单位三轴缩放
+function unitExt.setScale(u, x, y, z)
+    if u ~= nil and u ~= 0 and x ~= nil then
+        jass.SetUnitScale(u, x, y or x, z or x)
+    end
+end
+
+---设置单位颜色（PLAYER_COLOR_* 常量）
+function unitExt.setColor(u, playerColor)
+    if u ~= nil and u ~= 0 and playerColor ~= nil then
+        jass.SetUnitColor(u, playerColor)
+    end
+end
+
+---单位类型 ID（整数）
+function unitExt.typeId(u)
+    if u == nil or u == 0 then
+        return 0
+    end
+    return jass.GetUnitTypeId(u)
+end
+
+---单位名称
+function unitExt.name(u)
+    if u == nil or u == 0 then
+        return ""
+    end
+    return jass.GetUnitName(u) or ""
+end
+
+---句柄 ID（确定性排序用）
+function unitExt.handleId(u)
+    if u == nil or u == 0 then
+        return 0
+    end
+    return jass.GetHandleId(u)
+end
+
+---攻击移动指令
+function unitExt.orderPoint(u, order, x, y)
+    if u ~= nil and u ~= 0 and order ~= nil then
+        jass.IssuePointOrder(u, order, x, y)
+    end
+end
+
+---目标指令
+function unitExt.orderTarget(u, order, target)
+    if u ~= nil and u ~= 0 and order ~= nil and target ~= nil then
+        jass.IssueTargetOrder(u, order, target)
+    end
+end
+
+---真实伤害（无视护甲类型，DAMAGE_TYPE_UNIVERSAL）
+function unitExt.damageTrue(source, target, amount)
+    if source == nil or source == 0 or amount == nil or amount <= 0 then
+        return false
+    end
+    return jass.UnitDamageTarget(source, target, amount, true, false,
+        jass.ATTACK_TYPE_NORMAL, jass.DAMAGE_TYPE_UNIVERSAL, jass.WEAPON_TYPE_WHOKNOWS)
+end
+
+---读取单位基础攻击（ConvertUnitState(0x12)）
+function unitExt.getBaseDamage(u)
+    if u == nil or u == 0 then
+        return 0
+    end
+    return XG.Unit.getState(u, Bridge.Unit.baseDamageState())
+end
+
+Bridge.Unit = setmetatable(unitExt, { __index = XG.Unit })
+
+------------------------------------------------------------------
+-- 英雄桥接（三维属性 / 等级 / 学技能）
+------------------------------------------------------------------
+Bridge.Hero = {}
+
+local HERO_ATTR = { str = "Str", agi = "Agi", int = "Int" }
+
+---设置英雄三维属性（key = "str" | "agi" | "int"）
+function Bridge.Hero.setAttr(u, key, value)
+    if u == nil or u == 0 or key == nil or value == nil then
+        return
+    end
+    local suffix = HERO_ATTR[key]
+    if suffix == "Str" then
+        jass.SetHeroStr(u, value)
+    elseif suffix == "Agi" then
+        jass.SetHeroAgi(u, value)
+    elseif suffix == "Int" then
+        jass.SetHeroInt(u, value)
+    end
+end
+
+---读取英雄三维属性
+function Bridge.Hero.getAttr(u, key)
+    if u == nil or u == 0 or key == nil then
+        return 0
+    end
+    local suffix = HERO_ATTR[key]
+    if suffix == "Str" then
+        return jass.GetHeroStr(u) or 0
+    elseif suffix == "Agi" then
+        return jass.GetHeroAgi(u) or 0
+    elseif suffix == "Int" then
+        return jass.GetHeroInt(u) or 0
+    end
+    return 0
+end
+
+---设置英雄等级（flash = 是否播放升级特效）
+function Bridge.Hero.setLevel(u, level, flash)
+    if u ~= nil and u ~= 0 and level ~= nil then
+        jass.SetHeroLevel(u, level, flash ~= false)
+    end
+end
+
+-- 三维属性直通封装（力量/敏捷/智力）
+function Bridge.Hero.setStr(u, v) Bridge.Hero.setAttr(u, "str", v) end
+function Bridge.Hero.getStr(u) return Bridge.Hero.getAttr(u, "str") end
+function Bridge.Hero.setAgi(u, v) Bridge.Hero.setAttr(u, "agi", v) end
+function Bridge.Hero.getAgi(u) return Bridge.Hero.getAttr(u, "agi") end
+function Bridge.Hero.setInt(u, v) Bridge.Hero.setAttr(u, "int", v) end
+function Bridge.Hero.getInt(u) return Bridge.Hero.getAttr(u, "int") end
+
+---基础攻击 UnitState 键（ConvertUnitState(0x12)，惰性求值缓存）
+local _stateBaseDamageKey
+function Bridge.Unit.baseDamageState()
+    if _stateBaseDamageKey == nil then
+        _stateBaseDamageKey = jass.ConvertUnitState(0x12)
+    end
+    return _stateBaseDamageKey
+end
+
+---学习英雄技能（升级技能等级）
+function Bridge.Hero.learnSkill(u, abilId)
+    if u ~= nil and u ~= 0 and abilId ~= nil then
+        jass.SelectHeroSkill(u, abilId)
+    end
+end
+
+---读取英雄等级
+function Bridge.Hero.getLevel(u)
+    if u == nil or u == 0 then
+        return 0
+    end
+    return jass.GetHeroLevel(u) or 0
+end
+
+------------------------------------------------------------------
+-- 商店 / 物品桥接
+------------------------------------------------------------------
+Bridge.Stock = {}
+
+---向商店货架添加商品库存
+function Bridge.Stock.add(unit, itemIdInt, cur, max)
+    if unit ~= nil and unit ~= 0 and itemIdInt ~= nil then
+        jass.AddItemToStock(unit, itemIdInt, cur or 1, max or 1)
+    end
+end
+
+---直接给单位塞入物品（原生物品）
+Bridge.Item = {}
+
+function Bridge.Item.addById(unit, itemIdInt)
+    if unit ~= nil and unit ~= 0 and itemIdInt ~= nil then
+        return jass.UnitAddItemById(unit, itemIdInt)
+    end
+    return nil
+end
+
+---建筑桥接（金矿储量等）
+Bridge.Building = {}
+
+function Bridge.Building.setResourceAmount(unit, amount)
+    if unit ~= nil and unit ~= 0 and amount ~= nil then
+        jass.SetResourceAmount(unit, amount)
+    end
+end
+
+------------------------------------------------------------------
+-- 单位受伤落地事件（收编 equipment 裸触发器四件套）
+---同一单位允许多个监听（有序数组派发）；回调签名 fn(damage, source, triggeredUnit)
+------------------------------------------------------------------
+local _damagedHandlers = {} -- handle -> { fn... }
+local _damagedTriggers = {} -- handle -> trigger
+
+function Bridge.onUnitDamaged(u, fn)
+    if u == nil or u == 0 or type(fn) ~= "function" then
+        return function() end
+    end
+    local key = jass.GetHandleId(u)
+    local list = _damagedHandlers[key]
+    if list == nil then
+        list = {}
+        _damagedHandlers[key] = list
+    end
+    list[#list + 1] = fn
+    if _damagedTriggers[key] == nil then
+        local trig = jass.CreateTrigger()
+        jass.TriggerRegisterUnitEvent(trig, u, jass.EVENT_UNIT_DAMAGED)
+        jass.TriggerAddAction(trig, function()
+            local handlers = _damagedHandlers[key]
+            if handlers == nil then
+                return
+            end
+            local dmg = jass.GetEventDamage()
+            local source = jass.GetEventDamageSource()
+            local triggered = jass.GetTriggerUnit()
+            for i = 1, #handlers do
+                handlers[i](dmg, source, triggered)
+            end
+        end)
+        _damagedTriggers[key] = trig
+    end
+    return function()
+        local handlers = _damagedHandlers[key]
+        if handlers ~= nil then
+            for i = #handlers, 1, -1 do
+                if handlers[i] == fn then
+                    table.remove(handlers, i)
+                end
+            end
+        end
+    end
+end
+
+------------------------------------------------------------------
+-- 技能实例数据写入（KKWE japi 扩展；不可用时静默降级）
+------------------------------------------------------------------
+local function japiFn(name)
+    if japi ~= nil and type(japi[name]) == "function" then
+        return japi[name]
+    end
+    return nil
+end
+
+---改写技能实例冷却（KKWE 实测写实例 CD 不完全可靠，仅作辅助；CDR 主路径见 core/cdr_manager）
+function Bridge.setAbilityCooldown(u, abilId, cool, maxCool)
+    local fn = japiFn("DzSetUnitAbilityCool")
+    if fn ~= nil and u ~= nil and u ~= 0 then
+        pcall(fn, u, abilId, cool, maxCool)
+    end
+end
+
+---改写技能图标
+function Bridge.setAbilityArt(u, abilId, artPath)
+    local fn = japiFn("DzSetUnitAbilityArt")
+    if fn ~= nil and u ~= nil and u ~= 0 then
+        pcall(fn, u, abilId, artPath)
+    end
+end
+
+---改写技能标题
+function Bridge.setAbilityTip(u, abilId, tip)
+    local fn = japiFn("DzSetUnitAbilityTip")
+    if fn ~= nil and u ~= nil and u ~= 0 then
+        pcall(fn, u, abilId, tip)
+    end
+end
+
+---改写技能详细描述
+function Bridge.setAbilityUberTip(u, abilId, tip)
+    local fn = japiFn("DzSetUnitAbilityUberTip")
+    if fn ~= nil and u ~= nil and u ~= 0 then
+        pcall(fn, u, abilId, tip)
+    end
+end
+
+------------------------------------------------------------------
+-- 音效节流 PlaySoundSafe(path, cooldown)
+---同一音效在冷却窗口内最多播放 1 次，防止海量怪同时触发占满音轨
+------------------------------------------------------------------
+local _soundLast = {}
+
+function Bridge.PlaySoundSafe(path, cooldown)
+    if path == nil or path == "" then
+        if Bridge.DEBUG_RESOURCE_AUDIT then
+            Bridge.Log.warn("[Bridge][Audit] 尝试播放空音效路径")
+        end
+        return false
+    end
+    local now = os.clock()
+    local cd = cooldown or 0.1
+    local last = _soundLast[path]
+    if last ~= nil and now - last < cd then
+        return false
+    end
+    _soundLast[path] = now
+    if jass.PlaySound ~= nil then
+        pcall(jass.PlaySound, path)
+    end
+    return true
+end
+
+------------------------------------------------------------------
+-- 特效并发熔断 + 资源审计
+---高频受击/反应特效超限自动跳过非核心特效保帧率
+------------------------------------------------------------------
+local EFFECT_WINDOW = 0.25     -- 熔断统计窗口（秒）
+local EFFECT_WINDOW_CAP = 40   -- 窗口内一次性特效上限
+
+local _fxBurstStamps = {}
+
+---@param modelPath string
+---@param isCore boolean|nil 核心特效（BOSS/技能主体）不受熔断限制
+---@return boolean 是否放行
+local function fxAdmit(modelPath, isCore)
+    if modelPath == nil or modelPath == "" then
+        if Bridge.DEBUG_RESOURCE_AUDIT then
+            Bridge.Log.warn("[Bridge][Audit] 空特效模型路径被拦截")
+        end
+        return false
+    end
+    if isCore then
+        return true
+    end
+    local now = os.clock()
+    -- 滑动窗口计数
+    local keep = {}
+    local count = 1
+    for i = 1, #_fxBurstStamps do
+        if now - _fxBurstStamps[i] < EFFECT_WINDOW then
+            keep[#keep + 1] = _fxBurstStamps[i]
+            count = count + 1
+        end
+    end
+    _fxBurstStamps = keep
+    if count > EFFECT_WINDOW_CAP then
+        if Bridge.DEBUG_RESOURCE_AUDIT then
+            Bridge.Log.warn(string.format("[Bridge][Audit] 特效熔断触发（窗口 %ds 内 %d 个），跳过 %s",
+                EFFECT_WINDOW, count, tostring(modelPath)))
+        end
+        return false
+    end
+    _fxBurstStamps[#_fxBurstStamps + 1] = now
+    return true
+end
+
+---护栏特效门面（签名与 xg.Effect 完全一致；timed 额外支持 opts.core）
+Bridge.Effect = setmetatable({}, { __index = XG.Effect })
+
+---一次性特效（带熔断与审计）
+function Bridge.Effect.burst(modelPath, x, y, opts)
+    local isCore = type(opts) == "table" and opts.core or false
+    if not fxAdmit(modelPath, isCore) then
+        return nil
+    end
+    if Bridge.DEBUG_RESOURCE_AUDIT then
+        _fxAuditCreated = (_fxAuditCreated or 0) + 1
+    end
+    return XG.Effect.burst(modelPath, x, y)
+end
+
+---限时特效（带熔断与审计；xg.timed 内部经 Timer.after 自动销毁）
+function Bridge.Effect.timed(modelPath, x, y, duration, optsScale, opts)
+    local isCore = type(opts) == "table" and opts.core or false
+    if not fxAdmit(modelPath, isCore) then
+        return nil
+    end
+    if Bridge.DEBUG_RESOURCE_AUDIT then
+        _fxAuditCreated = (_fxAuditCreated or 0) + 1
+    end
+    return XG.Effect.timed(modelPath, x, y, duration, optsScale)
+end
+
+------------------------------------------------------------------
+-- jass / japi 白名单代理（防 API 幻觉：白名单外访问直接报错）
+------------------------------------------------------------------
+local JASS_ALLOW = {
+    -- 常量（业务残存引用；新增代码请使用语义封装或 Bridge.CONST）
+    UNIT_STATE_MANA = true,
+    UNIT_STATE_MAX_MANA = true,
+    UNIT_STATE_LIFE = true,
+    UNIT_STATE_MAX_LIFE = true,
+    PLAYER_STATE_RESOURCE_GOLD = true,
+    PLAYER_STATE_RESOURCE_LUMBER = true,
+    PLAYER_SLOT_STATE_PLAYING = true,
+    PLAYER_SLOT_STATE_EMPTY = true,
+    PLAYER_SLOT_STATE_LEFT = true,
+    PLAYER_COLOR_RED = true,
+    WEAPON_TYPE_WHOKNOWS = true,
+    ATTACK_TYPE_NORMAL = true,
+    DAMAGE_TYPE_UNIVERSAL = true,
+    -- 函数（残存低阶用法，逐步收编）
+    GetUnitState = true,
+    SetUnitState = true,
+    ConvertUnitState = true,
+    SetUnitFlyHeight = true,
+    GetWidgetLife = true,
+}
+
+local JAPI_ALLOW = {
+    DzCreateFrameByTagName = true,
+    DzFrameSetSize = true,
+    DzFrameSetAllPoints = true,
+    DzFrameSetText = true,
+    DzDestroyFrame = true,
+}
+
+local function makeProxy(source, allow, tag)
+    return setmetatable({}, {
+        __index = function(_, k)
+            if allow[k] then
+                return source[k]
+            end
+            error("[Bridge] 禁止绕过桥接层调用底层 API: " .. tag .. "." .. tostring(k)
+                .. "（请在 bridge/engine_bridge.lua 增加语义封装）", 2)
+        end,
+        __newindex = function()
+            error("[Bridge] 禁止写入底层代理表 " .. tag, 2)
+        end,
+    })
+end
+
+---白名单底层代理（残存调用迁移过渡用；新代码一律用语义封装）
+Bridge.jass = makeProxy(jass, JASS_ALLOW, "jass")
+Bridge.japi = makeProxy(japi or {}, JAPI_ALLOW, "japi")
+
+---常用底层常量直通（只读）
+Bridge.CONST = {
+    UNIT_STATE_LIFE = jass.UNIT_STATE_LIFE,
+    UNIT_STATE_MAX_LIFE = jass.UNIT_STATE_MAX_LIFE,
+    UNIT_STATE_MANA = jass.UNIT_STATE_MANA,
+    UNIT_STATE_MAX_MANA = jass.UNIT_STATE_MAX_MANA,
+    PLAYER_STATE_RESOURCE_GOLD = jass.PLAYER_STATE_RESOURCE_GOLD,
+    PLAYER_SLOT_STATE_PLAYING = jass.PLAYER_SLOT_STATE_PLAYING,
+    MAP_CONTROL_USER = jass.MAP_CONTROL_USER,
+    MAP_CONTROL_COMPUTER = jass.MAP_CONTROL_COMPUTER,
+    PLAYER_COLOR_RED = jass.PLAYER_COLOR_RED,
+}
+
+------------------------------------------------------------------
+-- 资源审计周期任务
+------------------------------------------------------------------
+if Bridge.DEBUG_RESOURCE_AUDIT then
+    Bridge.Timer.every(5.0, function()
+        Bridge.Log.info(string.format("[Bridge][Audit] 特效创建累计: %d", _fxAuditCreated or 0))
+    end)
+end
+
+Bridge.Log.info("[Bridge] 引擎桥接层初始化完成")
+
+return Bridge

@@ -1,0 +1,275 @@
+---[L1] 纯 Lua 统一 Buff 引擎
+---挂靠唯一中心计时器（0.1s 步进），承载元素附着、减速/冻结、护盾、波次词缀状态、
+---英雄专属层数（维拉共鸣等）等全部临时状态，摆脱按技能硬编码的状态表。
+---
+---标准生命周期：
+---  onAttach(handle)   挂载（写属性源 / 建特效 / 捕获基准值）
+---  onTick(handle)     周期结算（interval 步进，可选）
+---  onDetach(handle)   到期 / 被移除 / 单位死亡自动回收（恢复基准 / 删特效 / 摘属性源）
+---
+---联机确定性：时长按中心 tick 计数递减（不使用 os.clock，各端 tick 数一致），
+---活跃 Buff 存于有序数组，派发用数字 for，严禁 pairs（防异步铁律）。
+---同 key 重复 apply 默认「刷新时长 + 叠层」，旧 handle 原地续用，不重复挂载。
+
+local Bridge = require "bridge.engine_bridge"
+
+---@class BuffManager
+local BuffManager = {}
+
+local TICK = 0.1 -- 中心计时器步进（秒）
+
+---@type table[] 活跃 Buff 有序数组（handle 列表；swap-remove 保持确定性）
+local _active = {}
+---@type table<unit, table<string, table>> unit -> key -> handle 快速索引
+local _byUnit = {}
+---@type table<unit, string[]> unit -> key 有序数组（遍历/清理用，防异步）
+local _unitKeys = {}
+local _inited = false
+
+---登记单位的 key（有序，防重复）
+local function addUnitKey(target, key)
+    local keys = _unitKeys[target]
+    if keys == nil then
+        keys = {}
+        _unitKeys[target] = keys
+    end
+    for i = 1, #keys do
+        if keys[i] == key then
+            return
+        end
+    end
+    keys[#keys + 1] = key
+end
+
+---移除单位的 key
+local function removeUnitKey(target, key)
+    local keys = _unitKeys[target]
+    if keys == nil then
+        return
+    end
+    for i = 1, #keys do
+        if keys[i] == key then
+            keys[i] = keys[#keys]
+            keys[#keys] = nil
+            return
+        end
+    end
+end
+
+---将秒数换算为 tick 数（四舍五入，至少 1）
+---@param seconds number
+---@return integer
+local function toTicks(seconds)
+    return math.max(1, math.floor(seconds / TICK + 0.5))
+end
+
+---从有序数组中摘除 handle（swap-remove，顺序变化但不引入无序遍历）
+local function removeFromActive(handle)
+    for i = 1, #_active do
+        if _active[i] == handle then
+            _active[i] = _active[#_active]
+            _active[#_active] = nil
+            return
+        end
+    end
+end
+
+---执行卸载（调 onDetach + 清索引）
+local function detach(handle)
+    if handle.detached then
+        return
+    end
+    handle.detached = true
+    removeFromActive(handle)
+    local idx = _byUnit[handle.target]
+    if idx ~= nil and idx[handle.key] == handle then
+        idx[handle.key] = nil
+        removeUnitKey(handle.target, handle.key)
+    end
+    if handle.def.onDetach ~= nil then
+        local ok, err = pcall(handle.def.onDetach, handle)
+        if not ok then
+            Bridge.Log.error("[Buff] onDetach " .. tostring(handle.key) .. " 失败: " .. tostring(err))
+        end
+    end
+end
+
+---向目标施加 Buff
+---def = {
+---   key        string   同类互斥/刷新标识（必填）
+---   duration   number   持续秒数（必填）
+---   interval   number|nil onTick 周期（秒，0.1 的整数倍）
+---   maxStacks  integer|nil 层数上限（默认 1）
+---   stackDelta integer|nil 重复 apply 每次叠层数（默认 0：仅刷新时长）
+---   data       table|nil 附加数据（挂到 handle.data）
+---   onAttach/onRefresh/onTick/onDetach function|nil 生命周期回调（handle 为入参）
+--- }
+---@param target unit
+---@param def table
+---@return table|nil handle（目标无效时为 nil）
+function BuffManager.apply(target, def)
+    if target == nil or target == 0 or type(def) ~= "table" or def.key == nil then
+        return nil
+    end
+    local idx = _byUnit[target]
+    if idx == nil then
+        idx = {}
+        _byUnit[target] = idx
+    end
+    local handle = idx[def.key]
+    if handle ~= nil and not handle.detached then
+        -- 刷新：时长重置为满（与原元素附着刷新语义一致，取 max 防短时长缩短剩余时间）+ 叠层
+        local fullTicks = toTicks(def.duration)
+        if fullTicks > handle.expireTick then
+            handle.expireTick = fullTicks
+        end
+        local maxStacks = def.maxStacks or handle.def.maxStacks or 1
+        handle.stacks = math.min(handle.stacks + (def.stackDelta or 0), maxStacks)
+        if def.onRefresh ~= nil then
+            local ok, err = pcall(def.onRefresh, handle)
+            if not ok then
+                Bridge.Log.error("[Buff] onRefresh " .. tostring(def.key) .. " 失败: " .. tostring(err))
+            end
+        end
+        return handle
+    end
+
+    handle = {
+        target = target,
+        key = def.key,
+        def = def,
+        expireTick = toTicks(def.duration),
+        stacks = 1,
+        tickCount = 0,
+        nextTickIn = def.interval ~= nil and toTicks(def.interval) or nil,
+        data = def.data,
+        detached = false,
+    }
+    idx[def.key] = handle
+    addUnitKey(target, def.key)
+    _active[#_active + 1] = handle
+    if def.onAttach ~= nil then
+        local ok, err = pcall(def.onAttach, handle)
+        if not ok then
+            Bridge.Log.error("[Buff] onAttach " .. tostring(def.key) .. " 失败: " .. tostring(err))
+            detach(handle)
+            return nil
+        end
+    end
+    return handle
+end
+
+---移除目标身上指定 key 的 Buff
+---@param target unit
+---@param key string
+function BuffManager.remove(target, key)
+    local idx = _byUnit[target]
+    if idx ~= nil and idx[key] ~= nil then
+        detach(idx[key])
+    end
+end
+
+---读取目标身上指定 key 的 Buff handle（不存在或已过期返回 nil）
+---@param target unit
+---@param key string
+---@return table|nil
+function BuffManager.get(target, key)
+    local idx = _byUnit[target]
+    local handle = idx ~= nil and idx[key] or nil
+    if handle ~= nil and not handle.detached then
+        return handle
+    end
+    return nil
+end
+
+---读取目标身上全部活跃 Buff（有序数组快照；UI 展示/测试用）
+---@param target unit
+---@return table[]
+function BuffManager.list(target)
+    local out = {}
+    local keys = _unitKeys[target]
+    if keys ~= nil then
+        for i = 1, #keys do
+            local h = _byUnit[target][keys[i]]
+            if h ~= nil and not h.detached then
+                out[#out + 1] = h
+            end
+        end
+    end
+    return out
+end
+
+---移除目标身上全部 Buff（死亡/移除单位时调用）
+---@param target unit
+function BuffManager.removeAll(target)
+    local keys = _unitKeys[target]
+    if keys == nil then
+        return
+    end
+    -- 先收集再卸载，避免遍历中修改（防异步铁律）
+    local snapshot = {}
+    for i = 1, #keys do
+        snapshot[i] = keys[i]
+    end
+    for i = 1, #snapshot do
+        local h = _byUnit[target] ~= nil and _byUnit[target][snapshot[i]] or nil
+        if h ~= nil then
+            detach(h)
+        end
+    end
+    if _byUnit[target] ~= nil and #(_unitKeys[target] or {}) == 0 then
+        _byUnit[target] = nil
+        _unitKeys[target] = nil
+    end
+end
+
+---活跃 Buff 总数（审计/测试用）
+---@return integer
+function BuffManager.countActive()
+    return #_active
+end
+
+---初始化：中心 0.1s tick + 死亡自动回收
+function BuffManager.init()
+    if _inited then
+        return
+    end
+    _inited = true
+
+    Bridge.Timer.every(TICK, function()
+        -- 倒序遍历：detach 采用 swap-remove（尾元素换入当前位），倒序保证不漏检
+        for i = #_active, 1, -1 do
+            local handle = _active[i]
+            handle.expireTick = handle.expireTick - 1
+            local expired = handle.expireTick <= 0
+            local dead = not Bridge.Unit.isAlive(handle.target)
+            if expired or dead then
+                detach(handle)
+            elseif handle.nextTickIn ~= nil then
+                handle.tickCount = handle.tickCount + 1
+                handle.nextTickIn = handle.nextTickIn - 1
+                if handle.nextTickIn <= 0 then
+                    handle.nextTickIn = toTicks(handle.def.interval)
+                    if handle.def.onTick ~= nil then
+                        local ok, stop = pcall(handle.def.onTick, handle)
+                        if not ok then
+                            Bridge.Log.error("[Buff] onTick " .. tostring(handle.key)
+                                .. " 失败: " .. tostring(stop))
+                        elseif stop == false then
+                            detach(handle)
+                        end
+                    end
+                end
+            end
+        end
+    end)
+
+    -- 死亡自动回收：onDetach 负责恢复基准值（回调内自行判断 isAlive 跳过恢复动作）
+    Bridge.Event.onUnitDeath(function(dyingUnit)
+        BuffManager.removeAll(dyingUnit)
+    end)
+
+    Bridge.Log.info("[BuffManager] 统一 Buff 引擎就绪（中心 0.1s tick）")
+end
+
+return BuffManager
