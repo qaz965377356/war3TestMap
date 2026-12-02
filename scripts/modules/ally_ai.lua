@@ -49,16 +49,22 @@ local SIEGE_TARGET_RANGE = 1400 -- 投石车搜索敌方建筑的半径
 local TICK_INTERVAL = 1.0
 local PATROL_MOVE_INTERVAL = 4
 local PUSH_INTERVAL = 5
-local RESPAWN_DELAY = 18.0
+local RESPAWN_DELAY = 14.0
 local HERO_RETREAT_RATIO = 0.30
 local HERO_RESUME_RATIO = 0.70
 
--- AI 队友守卫兵种配置（数值略低于敌方常规部队，因为我方拥有英雄）
+-- AI 队友守卫兵种配置：基础属性 + 随波数成长，避免后期完全打不动亡灵部队
 local AI_UNIT_TYPES = {
-    { typeId = "hfoo", stats = { maxHp = 750, damage = 20, armor = 4, moveSpeed = 270 } },
-    { typeId = "hrif", stats = { maxHp = 550, damage = 26, armor = 3, moveSpeed = 270 } },
-    { typeId = "hkni", stats = { maxHp = 900, damage = 30, armor = 5, moveSpeed = 285 } },
+    { typeId = "hfoo", stats = { maxHp = 900, damage = 26, armor = 5, moveSpeed = 270 },
+      growth = { maxHp = 90, damage = 5, armorPer2Wave = 1 } },
+    { typeId = "hrif", stats = { maxHp = 700, damage = 32, armor = 4, moveSpeed = 270 },
+      growth = { maxHp = 80, damage = 6, armorPer2Wave = 1 } },
+    { typeId = "hkni", stats = { maxHp = 1100, damage = 38, armor = 6, moveSpeed = 285 },
+      growth = { maxHp = 110, damage = 7, armorPer2Wave = 1 } },
 }
+
+-- AI 英雄同样随波数成长（等级 + 属性），否则后期只能当靶子
+local AI_HERO_GROWTH = { maxHp = 180, damage = 8, armorPer2Wave = 1 }
 
 -- 基地附近的巡逻点（相对基地坐标的偏移）
 local PATROL_POINTS = {
@@ -105,6 +111,7 @@ local _records = {}
 local _aiPlayers = {}
 local _inited = false
 local _tickCount = 0
+local _lastWave = 0
 
 ---判断某个玩家位是否为在线人类
 ---@param p player
@@ -123,7 +130,8 @@ end
 
 ---按军团强化等级刷新单个部队的属性（基于 rec.stats 确定性重放，可重复调用）
 ---@param rec table
-function AITeam.refreshFighterStats(rec)
+---@param fillLife boolean|nil 是否把当前生命补到新上限（出生/每波整补时用）
+function AITeam.refreshFighterStats(rec, fillLife)
     local unit = rec.unit
     if unit == nil or unit == 0 or not Bridge.Unit.isAlive(unit) then
         return
@@ -136,13 +144,19 @@ function AITeam.refreshFighterStats(rec)
     local atkCfg = Config.armyUpgrades.atk
     local hpCfg = Config.armyUpgrades.hp
     local armorCfg = Config.armyUpgrades.armor
+    -- 守卫/AI 英雄按当前波数成长，保证与亡灵部队的成长曲线不脱节
+    local wave = math.max(0, Defense.state.currentWave or 0)
+    local growth = rec.growth
+    local growHp = growth ~= nil and wave * (growth.maxHp or 0) or 0
+    local growDmg = growth ~= nil and wave * (growth.damage or 0) or 0
+    local growArmor = growth ~= nil and math.floor(wave / 2) * (growth.armorPer2Wave or 0) or 0
     -- 霍克钢铁阵线 / 全军总攻对军团的乘数（平衡数值集中在 config/balance_cfg）
     local HawkeBal = require("config.balance_cfg").hawke
     local presence = Defense.state.hawkePresence == true
     local rallying = (Defense.state.hawkeRallyTicks or 0) > 0
 
     if stats.damage ~= nil then
-        local dmg = stats.damage + levels.atk * atkCfg.per + (talentArmy.atk or 0) + (shop.atk or 0)
+        local dmg = stats.damage + growDmg + levels.atk * atkCfg.per + (talentArmy.atk or 0) + (shop.atk or 0)
         if presence then
             dmg = math.floor(dmg * HawkeBal.passive.armyAtkMult + 0.5)
         end
@@ -152,24 +166,25 @@ function AITeam.refreshFighterStats(rec)
         Bridge.Unit.setBaseDamage(unit, dmg)
     end
     if stats.maxHp ~= nil and stats.maxHp > 0 then
-        local hp = stats.maxHp + levels.hp * hpCfg.per + (talentArmy.hp or 0) + (shop.hp or 0)
+        local hp = stats.maxHp + growHp + levels.hp * hpCfg.per + (talentArmy.hp or 0) + (shop.hp or 0)
         if presence then
             hp = math.floor(hp * HawkeBal.passive.armyHpMult + 0.5)
         end
-        Bridge.Unit.setMaxHp(unit, hp, false)
+        Bridge.Unit.setMaxHp(unit, hp, fillLife == true)
     end
     local extraArmor = presence and HawkeBal.passive.armyArmor or 0
-    setArmyArmor(unit, levels.armor * armorCfg.per + (talentArmy.armor or 0) + (shop.armor or 0) + extraArmor)
+    setArmyArmor(unit, levels.armor * armorCfg.per + (talentArmy.armor or 0) + (shop.armor or 0) + extraArmor + growArmor)
     if stats.moveSpeed ~= nil and stats.moveSpeed > 0 then
         local spd = rallying and math.min(522, stats.moveSpeed * HawkeBal.r.aiSpeedMult) or stats.moveSpeed
         Bridge.Unit.setMoveSpeed(unit, spd)
     end
 end
 
----刷新全部在场部队（购买军团强化后调用）
-function AITeam.refreshAllFighters()
+---刷新全部在场部队（购买军团强化、波次推进整补时调用）
+---@param fillLife boolean|nil 是否同时把当前生命补满
+function AITeam.refreshAllFighters(fillLife)
     for i = 1, #_records do
-        AITeam.refreshFighterStats(_records[i])
+        AITeam.refreshFighterStats(_records[i], fillLife)
     end
 end
 
@@ -181,34 +196,48 @@ function AITeam.forEachFighter(fn)
     end
 end
 
--- AI 英雄学习顺序（标准英雄原版技能，rawcode 与 1.27a 一致；
--- SelectHeroSkill 对无效/无点数的技能静默失败，按序全量尝试即可）
--- AI 英雄施法配置（order 为 1.27a 原版指令串；施法节流由 castAccum 控制）
-local AI_HERO_CAST = {
-    Hmkg = { point = "thunderclap", unit = "stormbolt" }, -- 雷霆一击 / 风暴之锤
-    Hpal = { instant = "divineshield", ally = "heal" },   -- 神圣护盾 / 圣光治疗友军
-    Hamg = { point = "blizzard" },                        -- 暴雪
-    Hblm = { point = "flamestrike" },                     -- 烈焰风暴
+-- AI 英雄技能加点顺序（按英雄等级逐级学习，第 6 级优先点出大招/关键技能）
+local AI_HERO_SKILL_BUILD = {
+    Hmkg = { "AHtb", "AHtc", "AHtb", "AHtc", "AHtb", "AHav", "AHtc", "AHbh", "AHbh", "AHbh" },
+    Hpal = { "AHhb", "AHds", "AHhb", "AHds", "AHhb", "AHad", "AHds", "AHad", "AHad", "AHre" },
+    Hamg = { "AHwe", "AHbz", "AHwe", "AHbz", "AHwe", "AHab", "AHbz", "AHab", "AHab", "AHmt" },
+    Hblm = { "AHfs", "AHbn", "AHfs", "AHbn", "AHfs", "AHpx", "AHbn", "AHdr", "AHdr", "AHdr" },
 }
-local HERO_CAST_INTERVAL = 8 -- 英雄施法尝试间隔（秒；引擎自行处理技能冷却）
-
-local AI_HERO_SKILL_ORDER = {
-    Hmkg = { "AHtb", "AHtc", "AHbh", "AHav" }, -- 风暴之锤/雷霆一击/重击/化身
-    Hpal = { "AHhb", "AHds", "AHad", "AHre" }, -- 圣光/神圣护盾/专注光环/复活
-    Hamg = { "AHwe", "AHbz", "AHab", "AHmt" }, -- 水元素/暴雪/辉煌光环/群体传送
-    Hblm = { "AHfs", "AHdr", "AHbn", "AHpx" }, -- 烈焰风暴/魔法吸吮/放逐/凤凰
+-- 每个 AI 英雄的全部可学技能（用于统计已投技能点，失败时下轮重试）
+local AI_HERO_SKILL_IDS = {
+    Hmkg = { "AHtb", "AHtc", "AHbh", "AHav" },
+    Hpal = { "AHhb", "AHds", "AHad", "AHre" },
+    Hamg = { "AHwe", "AHbz", "AHab", "AHmt" },
+    Hblm = { "AHfs", "AHbn", "AHdr", "AHpx" },
 }
+local HERO_CAST_INTERVAL = 4 -- 英雄施法尝试间隔（秒；引擎自行处理技能冷却）
+local HERO_MANA_REGEN = 6   -- AI 英雄每秒额外回蓝，保证技能能持续释放
+local _learnedLevels = {}   -- 英雄单位 -> 已学习到的等级（按级加点，避免重复消耗技能点）
 
----让 AI 英雄学习原版技能（按预设顺序尝试，已有技能点则学会下一个）
+---让 AI 英雄按等级逐级学习技能（重复调用不会重复投点）
 ---@param hero unit
 ---@param typeIdStr string 四字符单位ID
 function AITeam.learnHeroSkills(hero, typeIdStr)
-    local order = AI_HERO_SKILL_ORDER[typeIdStr]
-    if order == nil or hero == nil or hero == 0 then
+    local build = AI_HERO_SKILL_BUILD[typeIdStr]
+    if build == nil or hero == nil or hero == 0 then
         return
     end
-    for i = 1, #order do
-        pcall(Bridge.Hero.learnSkill, hero, Bridge.Util.s2id(order[i]))
+    local level = math.min(Bridge.Hero.getLevel(hero), #build)
+    local learned = _learnedLevels[hero] or 0
+    for lv = learned + 1, level do
+        pcall(Bridge.Hero.learnSkill, hero, Bridge.Util.s2id(build[lv]))
+    end
+    -- 用实际已投技能点校验，技能点不足导致学习失败时下次继续重试
+    local spent = 0
+    local ids = AI_HERO_SKILL_IDS[typeIdStr]
+    if ids ~= nil then
+        for i = 1, #ids do
+            spent = spent + Bridge.Unit.getAbilityLevel(hero, Bridge.Util.s2id(ids[i]))
+        end
+    end
+    local reached = math.min(level, spent)
+    if reached > learned then
+        _learnedLevels[hero] = reached
     end
 end
 
@@ -225,7 +254,8 @@ local function spawnRecord(rec)
     end
     Bridge.Unit.setStats(unit, rec.stats)
     rec.unit = unit
-    AITeam.refreshFighterStats(rec)
+    -- 出生时直接按当前波数成长后的属性补满生命
+    AITeam.refreshFighterStats(rec, true)
 
     local pt = PATROL_POINTS[rec.patrolIdx]
     Bridge.Unit.issueMove(unit, Config.base.x + pt.x + rec.offsetX, Config.base.y + pt.y + rec.offsetY)
@@ -440,11 +470,13 @@ function AITeam.registerFighter(p, unit, isHero, stats, isSiege)
         offsetY = 0,
         respawn = isHero == true,
         isHero = isHero == true,
+        growth = isHero == true and AI_HERO_GROWTH or nil,
         siege = isSiege == true,
         retreat = false,
         role = "push",
         lane = (#_records % 3), -- 分路：0左 1中 2右（推进时先沿路行军再合围主城）
         castAccum = 0,
+        castIndex = 0,
         pushOffsetX = ((#_records % 5) - 2) * 70,
         pushOffsetY = ((#_records % 3) - 1) * 50,
     }
@@ -518,71 +550,193 @@ local function findNearestEnemyStructure(p, ux, uy, radius)
     return best
 end
 
----寻找受伤最重的友军（圣光治疗目标）
----@param p player
----@param radius number
+---寻找附近受伤最重的友军（圣光治疗目标，包含玩家英雄）
+---@param p player 施法者所属玩家
+---@param cx number 搜索中心X
+---@param cy number 搜索中心Y
+---@param radius number 搜索半径
 ---@return unit|nil
-local function findWoundedAlly(p, radius)
-    local base = Defense.state.baseUnit
-    local bx, by = Config.base.x, Config.base.y
+local function findWoundedAlly(p, cx, cy, radius)
+    local list = Bridge.Unit.enumInRange(cx, cy, radius, function(u)
+        return Bridge.Unit.isAlive(u)
+            and not Bridge.Unit.isStructure(u)
+            and not Bridge.Unit.isEnemy(u, p)
+            and Bridge.Unit.getMaxHp(u) > 0
+    end)
     local best, bestRatio = nil, 0.70
-    for i = 1, #_records do
-        local rec = _records[i]
-        if rec.player == p and rec.unit ~= nil and Bridge.Unit.isAlive(rec.unit) then
-            local m = Bridge.Unit.getMaxHp(rec.unit)
-            if m > 0 then
-                local ratio = Bridge.Unit.getHp(rec.unit) / m
-                if ratio < bestRatio then
-                    bestRatio = ratio
-                    best = rec.unit
-                end
-            end
+    for i = 1, #list do
+        local u = list[i]
+        local m = Bridge.Unit.getMaxHp(u)
+        local ratio = Bridge.Unit.getHp(u) / m
+        if ratio < bestRatio then
+            bestRatio = ratio
+            best = u
         end
     end
     return best
 end
 
+---判断英雄是否已学会指定技能
+---@param hero unit
+---@param rawcode string
+---@return boolean
+local function hasAbility(hero, rawcode)
+    return Bridge.Unit.getAbilityLevel(hero, Bridge.Util.s2id(rawcode)) > 0
+end
+
+---统计指定点附近的敌对非建筑单位数量
+---@param p player
+---@param cx number
+---@param cy number
+---@param radius number
+---@return integer
+local function countEnemiesInRange(p, cx, cy, radius)
+    local list = Bridge.Unit.enumInRange(cx, cy, radius, function(u)
+        return Bridge.Unit.isAlive(u)
+            and Bridge.Unit.isEnemy(u, p)
+            and not Bridge.Unit.isStructure(u)
+    end)
+    return #list
+end
+
+---判断附近是否已有该 AI 召唤的水元素
+---@param p player
+---@param cx number
+---@param cy number
+---@return boolean
+local function hasWaterElemental(p, cx, cy)
+    local ids = {
+        [Bridge.Util.s2id("hwat")] = true,
+        [Bridge.Util.s2id("hwt2")] = true,
+        [Bridge.Util.s2id("hwt3")] = true,
+    }
+    local list = Bridge.Unit.enumInRange(cx, cy, 700, function(u)
+        return Bridge.Unit.isAlive(u)
+            and not Bridge.Unit.isEnemy(u, p)
+            and ids[Bridge.Unit.typeId(u)] == true
+    end)
+    return #list > 0
+end
+
 ---AI 英雄尝试施法（每 HERO_CAST_INTERVAL 秒尝试一次，冷却/蓝量由引擎裁决）
 ---@param rec table
+---@return integer|nil hold 施法后需要停手的秒数；未施法返回 nil
 local function tryHeroCast(rec)
-    local cfg = AI_HERO_CAST[rec.typeId]
-    if cfg == nil then
-        return
-    end
     local hero = rec.unit
     local hx, hy = Bridge.Unit.getXY(hero)
-    -- 蓝量门槛：低于 60 点不浪费指令
-    if (Bridge.Unit.getState(hero, Bridge.CONST.UNIT_STATE_MANA) or 0) < 60 then
-        return
+    -- 蓝量门槛：低于 50 点不浪费指令
+    if (Bridge.Unit.getState(hero, Bridge.CONST.UNIT_STATE_MANA) or 0) < 50 then
+        return nil
     end
 
     local target = findNearestEnemy(rec.player, hx, hy, hx, hy, 650)
-    if rec.typeId == "Hpal" then
-        -- 圣骑士：残血先开盾，其次治疗重伤友军
-        local maxHp = Bridge.Unit.getMaxHp(hero)
-        if maxHp > 0 and Bridge.Unit.getHp(hero) / maxHp < 0.6 and cfg.instant ~= nil then
-            pcall(Bridge.Unit.orderPoint, hero, cfg.instant, hx, hy)
-            return
-        end
-        local ally = findWoundedAlly(rec.player, 2000)
-        if ally ~= nil and cfg.ally ~= nil then
-            pcall(Bridge.Unit.orderTarget, hero, cfg.ally, ally)
-            return
-        end
-    elseif target ~= nil then
-        local tx, ty = Bridge.Unit.getXY(target)
-        if cfg.unit ~= nil then
-            pcall(Bridge.Unit.orderTarget, hero, cfg.unit, target)
-            return
-        end
-        if cfg.point ~= nil then
-            pcall(Bridge.Unit.orderPoint, hero, cfg.point, tx, ty)
-            return
-        end
-    elseif cfg.point ~= nil then
-        pcall(Bridge.Unit.orderPoint, hero, cfg.point, hx + 100, hy + 100)
-        return
+    local tx, ty = 0, 0
+    if target ~= nil then
+        tx, ty = Bridge.Unit.getXY(target)
     end
+    local maxHp = Bridge.Unit.getMaxHp(hero)
+    local hpRatio = maxHp > 0 and (Bridge.Unit.getHp(hero) / maxHp) or 1
+
+    if rec.typeId == "Hpal" then
+        -- 圣骑士：残血先开盾，其次圣光治疗附近友军（含玩家），无伤员时用圣光输出
+        if hpRatio <= 0.60 and hasAbility(hero, "AHds")
+            and (_tickCount - (rec.shieldTryTick or -999) >= 35) then
+            rec.shieldTryTick = _tickCount
+            pcall(Bridge.Unit.orderInstant, hero, "divineshield")
+            return 1
+        end
+        local ally = findWoundedAlly(rec.player, hx, hy, 800)
+        if ally ~= nil and hasAbility(hero, "AHhb")
+            and (_tickCount - (rec.holyTryTick or -999) >= 5) then
+            rec.holyTryTick = _tickCount
+            pcall(Bridge.Unit.orderTarget, hero, "holybolt", ally)
+            return 1
+        end
+        if target ~= nil and hasAbility(hero, "AHhb")
+            and (_tickCount - (rec.holyTryTick or -999) >= 5) then
+            rec.holyTryTick = _tickCount
+            pcall(Bridge.Unit.orderTarget, hero, "holybolt", target)
+            return 1
+        end
+        return nil
+    end
+
+    if target == nil then
+        return nil
+    end
+
+    if rec.typeId == "Hmkg" then
+        -- 山丘之王：身边人多先雷霆一击，危险时开化身，其余风暴之锤点杀
+        local nearCount = countEnemiesInRange(rec.player, hx, hy, 300)
+        if hasAbility(hero, "AHav") and (hpRatio <= 0.55 or nearCount >= 3)
+            and (_tickCount - (rec.avatarTryTick or -999) >= 60) then
+            rec.avatarTryTick = _tickCount
+            pcall(Bridge.Unit.orderInstant, hero, "avatar")
+            return 1
+        end
+        if hasAbility(hero, "AHtc") and nearCount >= 2
+            and (_tickCount - (rec.thunderTryTick or -999) >= 7) then
+            rec.thunderTryTick = _tickCount
+            pcall(Bridge.Unit.orderInstant, hero, "thunderclap")
+            return 1
+        end
+        if hasAbility(hero, "AHtb")
+            and (_tickCount - (rec.boltTryTick or -999) >= 9) then
+            rec.boltTryTick = _tickCount
+            pcall(Bridge.Unit.orderTarget, hero, "thunderbolt", target)
+            return 1
+        end
+        return nil
+    end
+
+    if rec.typeId == "Hamg" then
+        -- 大魔法师：场上没有水元素就召唤，否则暴雪覆盖敌群
+        if hasAbility(hero, "AHwe") and not hasWaterElemental(rec.player, hx, hy)
+            and (_tickCount - (rec.summonTryTick or -999) >= 22) then
+            rec.summonTryTick = _tickCount
+            pcall(Bridge.Unit.orderInstant, hero, "waterelemental")
+            return 1
+        end
+        if hasAbility(hero, "AHbz") then
+            pcall(Bridge.Unit.orderPoint, hero, "blizzard", tx, ty)
+            return 6
+        end
+        return nil
+    end
+
+    if rec.typeId == "Hblm" then
+        -- 血法师：凤凰（有敌群时）→ 烈焰风暴 → 放逐 → 吸魔，按轮转依次尝试
+        local nearCount = countEnemiesInRange(rec.player, hx, hy, 450)
+        if hasAbility(hero, "AHpx") and nearCount >= 2
+            and (_tickCount - (rec.phoenixTryTick or -999) >= 125) then
+            rec.phoenixTryTick = _tickCount
+            pcall(Bridge.Unit.orderPoint, hero, "summonphoenix", hx + 80, hy + 80)
+            return 2
+        end
+
+        rec.castIndex = (rec.castIndex or 0) + 1
+        local step = rec.castIndex % 3
+        if step == 0 and hasAbility(hero, "AHfs") then
+            pcall(Bridge.Unit.orderPoint, hero, "flamestrike", tx, ty)
+            return 2
+        elseif step == 1 and hasAbility(hero, "AHbn") then
+            pcall(Bridge.Unit.orderTarget, hero, "banish", target)
+            return 1
+        elseif hasAbility(hero, "AHdr") then
+            local mana = Bridge.Unit.getState(target, Bridge.CONST.UNIT_STATE_MANA) or 0
+            if mana >= 30 then
+                pcall(Bridge.Unit.orderTarget, hero, "drain", target)
+                return 1
+            end
+        end
+        if hasAbility(hero, "AHfs") then
+            pcall(Bridge.Unit.orderPoint, hero, "flamestrike", tx, ty)
+            return 2
+        end
+        return nil
+    end
+
+    return nil
 end
 
 ---单个 AI 单位的每秒决策
@@ -597,6 +751,16 @@ local function updateRecord(rec)
 
     -- AI 英雄低血撤退到生命之泉
     if rec.isHero then
+        -- 额外回蓝：让 AI 英雄能持续释放技能
+        local maxMana = Bridge.Unit.getState(unit, Bridge.CONST.UNIT_STATE_MAX_MANA) or 0
+        if maxMana > 0 then
+            local mana = Bridge.Unit.getState(unit, Bridge.CONST.UNIT_STATE_MANA) or 0
+            if mana < maxMana then
+                Bridge.Unit.setState(unit, Bridge.CONST.UNIT_STATE_MANA,
+                    math.min(maxMana, mana + HERO_MANA_REGEN))
+            end
+        end
+
         local hp = Bridge.Unit.getHp(unit)
         local maxHp = Bridge.Unit.getMaxHp(unit)
         local ratio = maxHp > 0 and (hp / maxHp) or 1
@@ -618,12 +782,23 @@ local function updateRecord(rec)
             return
         end
 
-        -- 施法尝试（battleStarted 后才动手）
-        rec.castAccum = (rec.castAccum or 0) + 1
-        if rec.castAccum >= HERO_CAST_INTERVAL and Defense.state.currentWave > 0 then
-            rec.castAccum = 0
-            tryHeroCast(rec)
+        -- 施法尝试（battleStarted 后才动手）；成功施法后短暂停手，避免攻击指令打断读条
+        if _tickCount >= (rec.castHoldUntil or 0) then
+            rec.castAccum = (rec.castAccum or 0) + 1
+            if rec.castAccum >= HERO_CAST_INTERVAL and Defense.state.currentWave > 0 then
+                rec.castAccum = 0
+                local hold = tryHeroCast(rec)
+                if hold ~= nil then
+                    rec.castHoldUntil = _tickCount + hold
+                    return
+                end
+            end
         end
+    end
+
+    -- 施法读条期间不再下发移动/攻击指令
+    if _tickCount < (rec.castHoldUntil or 0) then
+        return
     end
 
     local battleStarted = Defense.state.currentWave > 0
@@ -701,6 +876,21 @@ local function aiTick()
         _tacticMode = "auto"
     end
 
+    -- 波次推进：AI 英雄升级、全体部队按新波数重算并整补
+    local wave = Defense.state.currentWave or 0
+    if wave ~= _lastWave then
+        _lastWave = wave
+        local heroLevel = math.min(10, 3 + math.floor(math.max(0, wave) * 0.7))
+        for i = 1, #_records do
+            local rec = _records[i]
+            if rec.isHero and rec.unit ~= nil and Bridge.Unit.isAlive(rec.unit) then
+                pcall(Bridge.Hero.setLevel, rec.unit, heroLevel, true)
+                AITeam.learnHeroSkills(rec.unit, Bridge.Util.id2s(rec.typeId))
+            end
+        end
+        AITeam.refreshAllFighters(true)
+    end
+
     for i = 1, #_records do
         updateRecord(_records[i])
     end
@@ -728,7 +918,7 @@ local function onAIDeath(dyingUnit)
                                 end
                                 rec.unit = dyingUnit
                                 rec.retreat = false
-                                AITeam.refreshFighterStats(rec)
+                                AITeam.refreshFighterStats(rec, true)
                             end
                         end)
                     else
@@ -794,6 +984,7 @@ function AITeam.init()
                 x = Config.base.x + slotOffsetX + (k - 2) * 60,
                 y = Config.base.y - 170 - (k % 2) * 40,
                 stats = cfg.stats,
+                growth = cfg.growth,
                 unit = nil,
                 patrolIdx = k,
                 offsetX = (k - 2) * 60,

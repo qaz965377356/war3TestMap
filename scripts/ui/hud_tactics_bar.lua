@@ -12,7 +12,6 @@ local Defense = require "modules.defense"
 local Hero = require "modules.hero_system"
 local Waves = require "modules.wave_director"
 local Shop = require "modules.shop_upgrade"
-local EquipUI = require "ui.panel_equip"
 
 ---@class GameUIPanel
 local UIPanel = {}
@@ -44,12 +43,12 @@ local _tooltipBuilders = {}
 local function buildHelpContent()
     return table.concat({
         "|cffffd166【胜利目标】|r  保护基地城堡，抵御 10 波亡灵进攻；与 AI 队友协同推进，摧毁北方亡灵主城即可获胜。",
-        "|n|n|cff38bdf8【核心热键与系统入口】|r  点击英雄状态栏上方的 |cffffd166快捷横条|r 可快速打开：装备 / 商城 / 补给 / 军团 / 挑战 / 说明。",
-        "|n|n|cff4ade80【装备与养成】|r  击杀怪物掉落装备，商城购基础装；3 件同名自动合成进阶！装备面板支持穿戴、升星（强化石）、洗炼（洗炼石）与自动熔炼。",
+        "|n|n|cff38bdf8【核心热键与系统入口】|r  点击英雄状态栏上方的 |cffffd166快捷横条|r 可快速打开：商城 / 军团 / 挑战 / 宠物 / 说明。",
+        "|n|n|cff4ade80【装备与养成】|r  装备直接放入英雄原生 6 格物品栏并即时生效；选中基地旁「装备宠物」可升星、洗炼、熔炼、3 件同品阶随机合成，以及消耗吞噬丹永久吞噬装备属性与技能。",
         "|n|n|cffc084fc【升级三选一】|r  英雄升级、清波或击败首领获得天赋三选一（强化自己 / 强化军团 / 削弱敌人），可随时最小化并在顶部角标重开。",
         "|n|n|cfffb923c【元素反应】|r  火 / 冰 / 水 / 雷 / 光 五系元素附着 6 秒，异属性触发 10 种强力反应（融化×2 / 蒸发×1.8 / 天罚×1.8 / 冻结定身等）。",
         "|n|n|cffffd166【军团与亡灵进化】|r  「军团强化」提升全体 AI 部队与英雄；亡灵大军每 90 秒自动进化一档，请抓紧节奏推进！",
-        "|n|n|cffc5d0e0【常用聊天指令】|r  -hg 回城 | -up 强属性 | -tower 建塔 | -repair 修基地 | -next 提前出怪 | -eq 装备 | -army 军团 | -talent 天赋",
+        "|n|n|cffc5d0e0【常用聊天指令】|r  -hg 回城 | -up 强属性 | -tower 建塔 | -repair 修基地 | -next 提前出怪 | -eq/-pet 装备宠物 | -army 军团 | -talent 天赋",
     })
 end
 
@@ -406,13 +405,29 @@ local function createTacticRow(opts)
             box.setAlpha(en and 255 or 165, en and 255 or 165)
             Bridge.UI.setAlpha(icon, en and 255 or 150)
         end,
+        setEnabledStyle = function(en)
+            box.setAlpha(en and 255 or 165, en and 255 or 165)
+            Bridge.UI.setAlpha(icon, en and 255 or 150)
+        end,
     }
 end
 
 ---构建底部 6 键系统快捷横条（位于英雄状态栏正上方 x: 0.196~0.510, y: 0.148~0.174）
 local function buildSysRibbon(gameUI)
     local rc = UiLayoutCfg.hud.sysRibbon
-    local count = 6
+    local entries = {
+        { id = "eqshop",    label = "商城", icon = [[ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp]],
+          click = function() Shop.toggleEquipShop() end },
+        { id = "army",      label = "军团", icon = [[ReplaceableTextures\CommandButtons\BTNGauntletsOfOgrePower.blp]],
+          click = function() require("modules.army").toggleModal() end },
+        { id = "challenge", label = "挑战", icon = [[ReplaceableTextures\CommandButtons\BTNChestOfGold.blp]],
+          click = function() require("ui.panel_challenge").toggleModal() end },
+        { id = "pet",       label = "宠物", icon = [[ReplaceableTextures\CommandButtons\BTNSheep.blp]],
+          click = function() require("ui.panel_pet").toggleModal() end },
+        { id = "help",      label = "说明", icon = [[ReplaceableTextures\CommandButtons\BTNTomeOfRetraining.blp]],
+          click = function() UiPool.toggle("help") end },
+    }
+    local count = #entries
     local gap = 0.002
     local btnW = (rc.w - (count - 1) * gap) / count
 
@@ -429,21 +444,6 @@ local function buildSysRibbon(gameUI)
         _ribbonRoot = _ribbonBox.root
         Bridge.UI.setAbsPos(_ribbonRoot, Bridge.UI.Anchor.BOTTOM_LEFT, rc.left, rc.bottom)
     end
-
-    local entries = {
-        { id = "equip",     label = "装备", icon = [[ReplaceableTextures\CommandButtons\BTNHelmutPurple.blp]],
-          click = function() EquipUI.toggleModal() end },
-        { id = "eqshop",    label = "商城", icon = [[ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp]],
-          click = function() Shop.toggleEquipShop() end },
-        { id = "shop",      label = "补给", icon = [[ReplaceableTextures\CommandButtons\BTNPotionGreenSmall.blp]],
-          click = function() Shop.toggleModal() end },
-        { id = "army",      label = "军团", icon = [[ReplaceableTextures\CommandButtons\BTNGauntletsOfOgrePower.blp]],
-          click = function() require("modules.army").toggleModal() end },
-        { id = "challenge", label = "挑战", icon = [[ReplaceableTextures\CommandButtons\BTNChestOfGold.blp]],
-          click = function() require("ui.panel_challenge").toggleModal() end },
-        { id = "help",      label = "说明", icon = [[ReplaceableTextures\CommandButtons\BTNTomeOfRetraining.blp]],
-          click = function() UiPool.toggle("help") end },
-    }
 
     for i = 1, #entries do
         local e = entries[i]

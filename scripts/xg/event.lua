@@ -124,6 +124,21 @@ function Event.onPickupItem(fn)
     return Event.on("native.pickup_item", fn)
 end
 
+---监听单位丢弃物品事件
+---@param fn fun(unit:unit, item:item, itemId:integer)
+---@return fun() 取消监听函数
+function Event.onDropItem(fn)
+    if jass.EVENT_PLAYER_UNIT_DROP_ITEM == nil then
+        return function() end
+    end
+    ensurePlayerUnitTrigger("native.drop_item", jass.EVENT_PLAYER_UNIT_DROP_ITEM, function()
+        local it = jass.GetManipulatedItem()
+        local itemId = it ~= nil and jass.GetItemTypeId(it) or 0
+        Event.emit("native.drop_item", jass.GetManipulatingUnit(), it, itemId)
+    end)
+    return Event.on("native.drop_item", fn)
+end
+
 ---监听商店售出物品事件（任意玩家从带「出售物品」能力的单位处购买成功）
 ---@param fn fun(sellingUnit:unit, buyingUnit:unit, soldItem:item, itemId:integer)
 ---@return fun() 取消监听函数

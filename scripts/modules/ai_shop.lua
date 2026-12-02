@@ -14,6 +14,8 @@ local AiShop = {}
 
 local VFX_BUY = [[Abilities\Spells\Other\Levelup\Levelupcaster.mdl]]
 local TICK_INTERVAL = 3.0
+-- 购买装备后至少保留的造兵资金，避免 AI 把金币全花在商店、兵营却造不出兵
+local TRAIN_RESERVE = 300
 
 -- 商店目录
 -- self：仅购买者英雄生效（累计进 rec.shopBonus，经属性重放生效）
@@ -85,14 +87,15 @@ local function shopForHero(rec)
         return
     end
     local gold = Bridge.Player.getGold(rec.player)
-    if gold < 450 then
+    local spendable = gold - TRAIN_RESERVE
+    if spendable < 450 then
         return
     end
 
     -- 1. 团队增益（数量未达上限且买得起）
     for i = 1, #TEAM_ITEMS do
         local item = TEAM_ITEMS[i]
-        if (_teamBought[item.id] or 0) < item.cap and gold >= item.price then
+        if (_teamBought[item.id] or 0) < item.cap and spendable >= item.price then
             if buy(rec, item, true) then
                 return -- 每 3 秒最多购买一件
             end
@@ -103,7 +106,7 @@ local function shopForHero(rec)
     local bought = getBought(rec.unit)
     for i = 1, #SELF_ITEMS do
         local item = SELF_ITEMS[i]
-        if (bought[item.id] or 0) < item.cap and gold >= item.price then
+        if (bought[item.id] or 0) < item.cap and spendable >= item.price then
             if buy(rec, item, false) then
                 return
             end

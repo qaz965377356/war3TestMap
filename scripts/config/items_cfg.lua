@@ -405,6 +405,92 @@ for i = 1, #ItemsConfig.items do
     ItemsConfig.itemById[ItemsConfig.items[i].id] = ItemsConfig.items[i]
 end
 
+-- 装备 -> 原生 War3 物品类型 ID（物编 xlsx 中 E001~E054）
+-- 显式映射，避免以后插入/调整装备顺序导致已有物品 rawcode 漂移
+ItemsConfig.itemTypeIds = {
+    w1 = "E001",
+    w2 = "E002",
+    w3 = "E003",
+    w4 = "E004",
+    w5 = "E005",
+    h1 = "E006",
+    h2 = "E007",
+    h3 = "E008",
+    h4 = "E009",
+    c1 = "E010",
+    c2 = "E011",
+    c3 = "E012",
+    c4 = "E013",
+    b1 = "E014",
+    b2 = "E015",
+    b3 = "E016",
+    o1 = "E017",
+    o2 = "E018",
+    o3 = "E019",
+    n1 = "E020",
+    n2 = "E021",
+    n3 = "E022",
+    n4 = "E023",
+    r1x = "E024",
+    r2x = "E025",
+    r3x = "E026",
+    r4x = "E027",
+    w6 = "E028",
+    w7 = "E029",
+    h5 = "E030",
+    h6 = "E031",
+    c5 = "E032",
+    c6 = "E033",
+    b4 = "E034",
+    b5 = "E035",
+    o4 = "E036",
+    n5 = "E037",
+    n6 = "E038",
+    r5x = "E039",
+    r6x = "E040",
+    w11 = "E041",
+    w12 = "E042",
+    w15 = "E043",
+    w16 = "E044",
+    w17 = "E045",
+    w9 = "E046",
+    w10 = "E047",
+    w13 = "E048",
+    w14 = "E049",
+    tt1 = "E050",
+    tt2 = "E051",
+    w8 = "E052",
+    h7 = "E053",
+    o5 = "E054",
+}
+
+-- 把物品类型 ID 回填到每件装备配置，供装备系统发放/识别原生物品
+for i = 1, #ItemsConfig.items do
+    local cfg = ItemsConfig.items[i]
+    cfg.itemTypeId = ItemsConfig.itemTypeIds[cfg.id]
+end
+
+-- 原生装备栏与宠物养成配置
+ItemsConfig.nativeSlots = 6
+ItemsConfig.synthNeed = 3
+ItemsConfig.collectionPageSize = 15
+
+-- 吞噬丹：商城高价出售，宠物面板消耗后永久吞噬一件装备
+ItemsConfig.devourPill = {
+    typeId = "E000",
+    name = "吞噬丹",
+    price = 4000,
+    icon = [[NPC图标\装备抽奖\吞噬丹_64x64.blp]],
+    desc = "在装备宠物处消耗，永久吞噬一件装备的属性与技能，不再占用装备栏。",
+}
+
+-- 装备宠物 NPC
+ItemsConfig.petNpc = {
+    typeId = "npet",
+    x = 560,
+    y = -830,
+}
+
 -- 掉落规则：chance 触发概率；rolls 掉落次数；tiers 品阶权重 {品阶, 权重}
 -- （概率判定使用整数形式 math.random(1,10000)，权重需为整数）
 ItemsConfig.dropRules = {

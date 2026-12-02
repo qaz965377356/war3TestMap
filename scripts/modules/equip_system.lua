@@ -35,10 +35,19 @@ local ARMOR_ABILITY_SET = {
 }
 
 
----@type table<integer, { player:player, hero:unit, bag:string[], equipped:table<string,string|nil> }>
+---@type table<integer, { player:player, hero:unit, bag:string[], equipped:table<string,string|nil>, collection:table[] }>
 local _players = {}
 ---@type table<unit, integer> 英雄 -> 玩家索引
 local _pidByHero = {}
+---@type table<item, table> 原生物品句柄 -> 装备实例 { cfg, star, affixes, mythic }
+local _entryByItem = {}
+---@type table<integer, string> 物品类型整数 ID -> 装备目录 ID
+local _cfgIdByItemTypeInt = {}
+---@type table<integer, string> pid -> 原生 6 格签名（变化时重算属性）
+local _nativeSig = {}
+local _devourSeq = 0
+---@type unit|nil 装备宠物 NPC
+local _petUnit = nil
 ---@type table<unit, { spd:number, dmg:number }> 英雄创建时与装备无关的基础移速/基础攻击
 local _heroBaseline = {}
 ---@type table<integer, integer> pid -> 当前已应用到英雄的最大生命增量
@@ -92,7 +101,7 @@ local function getData(p)
     local pid = Bridge.Player.idOf(p)
     local data = _players[pid]
     if data == nil then
-        data = { player = p, hero = nil, bag = {}, equipped = {} }
+        data = { player = p, hero = nil, bag = {}, equipped = {}, collection = {} }
         _players[pid] = data
     end
     return data
@@ -163,6 +172,94 @@ end
 local function salvageValue(entry)
     local rarity = entryRarity(entry)
     return EquipConfig.salvageValueByRarity[rarity] or 1
+end
+
+---深拷贝装备实例（吞噬收藏用，避免与原物品共享词条表）
+---@param entry table
+---@return table
+local function copyEntry(entry)
+    local copy = {
+        uid = entry.uid,
+        cfg = entry.cfg,
+        star = entry.star or 0,
+        mythic = entry.mythic,
+    }
+    if entry.affixes ~= nil then
+        copy.affixes = {}
+        for i = 1, #entry.affixes do
+            copy.affixes[i] = { key = entry.affixes[i].key, val = entry.affixes[i].val }
+        end
+    end
+    return copy
+end
+
+---随机暗金特效 ID（有序键，保证多端随机结果一致）
+---@return string|nil
+local function rollMythicId()
+    local ids = {}
+    for id in Bridge.Util.safePairs(EquipConfig.mythicEffects) do
+        ids[#ids + 1] = id
+    end
+    table.sort(ids)
+    if #ids == 0 then
+        return nil
+    end
+    return ids[math.random(#ids)]
+end
+
+---把单件装备的星级倍率属性与随机词条累加进属性表
+---@param src table
+---@param cfg table|nil
+---@param entry table|string|nil
+local function addEntryStats(src, cfg, entry)
+    if cfg == nil or cfg.stats == nil then
+        return
+    end
+    local star = type(entry) == "table" and (entry.star or 0) or 0
+    local mult = 1 + (EquipConfig.starBonusPerStar or 12) * star / 100
+    local statKeys = {}
+    for k, v in Bridge.Util.safePairs(cfg.stats) do
+        if type(v) == "number" then
+            statKeys[#statKeys + 1] = k
+        end
+    end
+    table.sort(statKeys)
+    for j = 1, #statKeys do
+        local k = statKeys[j]
+        src[k] = (src[k] or 0) + math.floor(cfg.stats[k] * mult + 0.5)
+    end
+    if type(entry) == "table" and entry.affixes ~= nil then
+        for ai = 1, #entry.affixes do
+            local aff = entry.affixes[ai]
+            src[aff.key] = (src[aff.key] or 0) + aff.val
+        end
+    end
+end
+
+---读取物品类型对应的装备目录 ID
+---@param item item
+---@return string|nil
+local function cfgIdOfItem(item)
+    local typeInt = Bridge.Item.typeId(item)
+    return _cfgIdByItemTypeInt[typeInt]
+end
+
+---读取/补建物品实例（只在同步上下文调用；会 roll 词条）
+---@param item item
+---@param cfgId string
+---@return table
+local function ensureEntry(item, cfgId)
+    local entry = _entryByItem[item]
+    if entry ~= nil and entry.cfg == cfgId then
+        return entry
+    end
+    local cfg = EquipConfig.itemById[cfgId]
+    entry = newInstance(cfgId)
+    if cfg ~= nil and cfg.rarity ~= nil and EquipConfig.affixCountByRarity[cfg.rarity] ~= nil then
+        entry.affixes = rollAffixes(cfg.rarity)
+    end
+    _entryByItem[item] = entry
+    return entry
 end
 
 ---实例兼容读取目录 ID（面板/外部模块公共入口）
@@ -369,7 +466,9 @@ function Equipment.setAutoSalvage(p, threshold)
     end
 end
 
----暗金特效查询：英雄是否持有指定暗金（来自任意已穿戴实例）
+local refreshEquipSource
+
+---暗金特效查询：英雄是否持有指定暗金（原生装备栏或吞噬收藏）
 ---@param hero unit
 ---@param mythicId string
 ---@return boolean
@@ -379,13 +478,10 @@ function Equipment.hasMythic(hero, mythicId)
     if data == nil then
         return false
     end
-    for si = 1, #EquipConfig.slots do
-        local e = data.equipped[EquipConfig.slots[si]]
-        if type(e) == "table" and e.mythic == mythicId then
-            return true
-        end
+    if data.mythicSet == nil then
+        refreshEquipSource(pid)
     end
-    return false
+    return data.mythicSet ~= nil and data.mythicSet[mythicId] == true
 end
 
 -- 属性键全集（装备 stats 键与源追踪池汇总形状一致）
@@ -398,9 +494,9 @@ local STAT_KEYS = {
 ---@type table<integer, table> equip 来源属性表（挂载到源追踪属性池，原地重填避免反复建表）
 local _equipSource = {}
 
----把当前穿戴装备（含部位强化星数放大）重填进属性池的 equip 来源
+---把当前生效装备（原生 6 格 + 吞噬收藏 + 旧 equipped 测试数据）重填进属性池
 ---@param pid integer
-local function refreshEquipSource(pid)
+refreshEquipSource = function(pid)
     local src = _equipSource[pid]
     if src == nil then
         src = {}
@@ -410,40 +506,75 @@ local function refreshEquipSource(pid)
         src[STAT_KEYS[i]] = nil
     end
     local data = _players[pid]
-    if data ~= nil then
-        -- 按部位定义顺序遍历（有序，防异步）
-        for si = 1, #EquipConfig.slots do
-            local slotKey = EquipConfig.slots[si]
-            local entry = data.equipped[slotKey]
-            local itemId = entryId(entry)
-            local cfg = itemId ~= nil and EquipConfig.itemById[itemId] or nil
-            if cfg ~= nil and cfg.stats ~= nil then
-                -- 升星：物品本体星级每星基础属性 +12%（旧按部位强化已移除）
-                local star = type(entry) == "table" and entry.star or 0
-                local mult = 1 + (EquipConfig.starBonusPerStar or 12) * star / 100
-                -- 词条键排序后累加（收集-排序-遍历，联机确定性）
-                local statKeys = {}
-                for k, v in Bridge.Util.safePairs(cfg.stats) do
-                    if type(v) == "number" then
-                        statKeys[#statKeys + 1] = k
-                    end
+    if data == nil then
+        return
+    end
+
+    data.mythicSet = {}
+    data.weaponEnchant = nil
+    local enchantRarity = -1
+    local nativeEnchantLocked = false
+
+    -- 1. 英雄原生 6 格（当前装备栏）
+    local hero = data.hero
+    if hero ~= nil and hero ~= 0 then
+        local size = Bridge.Item.inventorySize(hero)
+        for pos = 0, size - 1 do
+            local item = Bridge.Item.inSlot(hero, pos)
+            local cfgId = item ~= nil and cfgIdOfItem(item) or nil
+            local entry = item ~= nil and _entryByItem[item] or nil
+            local cfg = cfgId ~= nil and EquipConfig.itemById[cfgId] or nil
+            if cfg ~= nil and entry ~= nil then
+                addEntryStats(src, cfg, entry)
+                if entry.mythic ~= nil then
+                    data.mythicSet[entry.mythic] = true
                 end
-                table.sort(statKeys)
-                for j = 1, #statKeys do
-                    local k = statKeys[j]
-                    src[k] = (src[k] or 0) + math.floor(cfg.stats[k] * mult + 0.5)
-                end
-                -- 随机词条汇入
-                if type(entry) == "table" and entry.affixes ~= nil then
-                    for ai = 1, #entry.affixes do
-                        local aff = entry.affixes[ai]
-                        src[aff.key] = (src[aff.key] or 0) + aff.val
-                    end
+                if cfg.slot == "weapon" and cfg.enchant ~= nil and not nativeEnchantLocked then
+                    data.weaponEnchant = cfg.enchant
+                    nativeEnchantLocked = true
+                    enchantRarity = 999
                 end
             end
         end
-        AttrManager.setSource(pid, "equip", src)
     end
+
+    -- 2. 吞噬收藏（永久生效；不占格）
+    local collection = data.collection or {}
+    data.collection = collection
+    for i = 1, #collection do
+        local entry = collection[i]
+        local cfg = EquipConfig.itemById[entry.cfg]
+        if cfg ~= nil then
+            addEntryStats(src, cfg, entry)
+            if entry.mythic ~= nil then
+                data.mythicSet[entry.mythic] = true
+            end
+            if cfg.slot == "weapon" and cfg.enchant ~= nil
+                and not nativeEnchantLocked and (cfg.rarity or 1) > enchantRarity then
+                data.weaponEnchant = cfg.enchant
+                enchantRarity = cfg.rarity or 1
+            end
+        end
+    end
+
+    -- 3. 旧 equipped（仅 smoke/测试数据；游戏运行时不使用）
+    for si = 1, #EquipConfig.slots do
+        local slotKey = EquipConfig.slots[si]
+        local entry = data.equipped[slotKey]
+        local itemId = entryId(entry)
+        local cfg = itemId ~= nil and EquipConfig.itemById[itemId] or nil
+        if cfg ~= nil then
+            addEntryStats(src, cfg, entry)
+            if type(entry) == "table" and entry.mythic ~= nil then
+                data.mythicSet[entry.mythic] = true
+            end
+            if cfg.slot == "weapon" and cfg.enchant ~= nil and data.weaponEnchant == nil then
+                data.weaponEnchant = cfg.enchant
+            end
+        end
+    end
+
+    AttrManager.setSource(pid, "equip", src)
 end
 
 ---刷新全部属性来源挂载（equip / talent；upgrade 由 hero_system 挂载）
@@ -615,18 +746,22 @@ local function computeAttackPower(hero)
     return base + 2.5
 end
 
----读取英雄当前武器附魔元素（weapon 部位装备的 enchant 字段；无附魔返回 nil）
+---读取英雄当前武器附魔元素（原生 6 格 → 吞噬收藏 → 旧 equipped）
 ---@param hero unit
----@return string|nil "fire"|"frost"|nil
+---@return string|nil "fire"|"frost"|"water"|"thunder"|"light"
 function Equipment.getWeaponEnchant(hero)
     if hero == nil or hero == 0 then
         return nil
     end
     local pid = _pidByHero[hero]
     local data = pid ~= nil and _players[pid] or nil
-    local weaponId = entryId(data ~= nil and data.equipped.weapon or nil)
-    local cfg = weaponId ~= nil and EquipConfig.itemById[weaponId] or nil
-    return cfg ~= nil and cfg.enchant or nil
+    if data == nil then
+        return nil
+    end
+    if data.weaponEnchant == nil and data.mythicSet == nil then
+        refreshEquipSource(pid)
+    end
+    return data.weaponEnchant
 end
 
 ---法术暴击判定（每次施法判定一次，成功则整次技能伤害放大，蓝字大字体提示）
@@ -676,12 +811,14 @@ function Equipment.registerHero(p, hero)
     }
     _appliedHp[pid] = nil
     _appliedAttrs[pid] = nil
+    _nativeSig[pid] = nil
     if _heroDamagedUnsubs[hero] ~= nil then
         _heroDamagedUnsubs[hero]()
     end
     _heroDamagedUnsubs[hero] = Bridge.onUnitDamaged(hero, onHeroDamaged)
+    Equipment.reconcileNative(pid)
     Equipment.applyHeroStats(pid)
-    Bridge.Log.info("[Equipment] 玩家", pid, "英雄装备系统已挂接")
+    Bridge.Log.info("[Equipment] 玩家", pid, "英雄装备系统已挂接（原生 6 格）")
 end
 
 ---英雄复活后刷新装备属性（防御性重放，确保死亡/复活不丢失加成）
@@ -754,6 +891,576 @@ function Equipment.getScore(p)
         + s.split * 8
         + s.spd * 0.8
     return math.floor(score + 0.5)
+end
+
+---读取英雄原生 6 格中的装备列表（只读，不补建实例/不 roll 随机）
+---@param p player
+---@return table[] { slot(0..5), item, cfg, entry }
+function Equipment.getNativeItems(p)
+    local list = {}
+    if p == nil then
+        return list
+    end
+    local pid = Bridge.Player.idOf(p)
+    local data = _players[pid]
+    local hero = data ~= nil and data.hero or nil
+    if hero == nil or hero == 0 then
+        return list
+    end
+    local size = Bridge.Item.inventorySize(hero)
+    for pos = 0, size - 1 do
+        local item = Bridge.Item.inSlot(hero, pos)
+        local cfgId = item ~= nil and cfgIdOfItem(item) or nil
+        local entry = item ~= nil and _entryByItem[item] or nil
+        local cfg = cfgId ~= nil and EquipConfig.itemById[cfgId] or nil
+        if cfg ~= nil and entry ~= nil then
+            list[#list + 1] = { slot = pos, item = item, cfg = cfg, entry = entry }
+        end
+    end
+    return list
+end
+
+---按原生格位读取装备信息（只读，不补建实例；供原生物品栏悬浮提示用）
+---@param p player
+---@param slot0 integer 0 基格位
+---@return item|nil, table|nil, table|nil, string|nil
+function Equipment.getNativeItemAtSlot(p, slot0)
+    if p == nil then
+        return nil, nil, nil, nil
+    end
+    local data = _players[Bridge.Player.idOf(p)]
+    local hero = data ~= nil and data.hero or nil
+    if hero == nil or hero == 0 then
+        return nil, nil, nil, nil
+    end
+    slot0 = math.floor(tonumber(slot0) or 0)
+    local item = Bridge.Item.inSlot(hero, slot0)
+    if item == nil then
+        return nil, nil, nil, nil
+    end
+    local cfgId = cfgIdOfItem(item)
+    local cfg = cfgId ~= nil and EquipConfig.itemById[cfgId] or nil
+    local entry = _entryByItem[item]
+    return item, entry, cfg, cfgId
+end
+
+---统计吞噬丹数量
+---@param p player
+---@return integer
+function Equipment.getPillCount(p)
+    if p == nil then
+        return 0
+    end
+    local data = _players[Bridge.Player.idOf(p)]
+    local hero = data ~= nil and data.hero or nil
+    if hero == nil or hero == 0 then
+        return 0
+    end
+    local pillType = Bridge.Util.s2id(EquipConfig.devourPill.typeId)
+    local count = 0
+    local size = Bridge.Item.inventorySize(hero)
+    for pos = 0, size - 1 do
+        local item = Bridge.Item.inSlot(hero, pos)
+        if item ~= nil and Bridge.Item.typeId(item) == pillType then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+---查找一个吞噬丹所在格
+---@param hero unit
+---@return integer|nil slot0
+local function findPillSlot(hero)
+    local pillType = Bridge.Util.s2id(EquipConfig.devourPill.typeId)
+    local size = Bridge.Item.inventorySize(hero)
+    for pos = 0, size - 1 do
+        local item = Bridge.Item.inSlot(hero, pos)
+        if item ~= nil and Bridge.Item.typeId(item) == pillType then
+            return pos
+        end
+    end
+    return nil
+end
+
+---物品是否在英雄原生物品栏中
+---@param hero unit
+---@param target item
+---@return boolean
+local function isItemInInventory(hero, target)
+    local size = Bridge.Item.inventorySize(hero)
+    for pos = 0, size - 1 do
+        if Bridge.Item.inSlot(hero, pos) == target then
+            return true
+        end
+    end
+    return false
+end
+
+---按槽位读取原生装备（slot1 为 UI 的 1..6）
+---@param p player
+---@param slot1 integer|string
+---@return item|nil, table|nil, table|nil, integer|nil
+local function getNativeItemAt(p, slot1)
+    if p == nil then
+        return nil, nil, nil, nil
+    end
+    local data = _players[Bridge.Player.idOf(p)]
+    local hero = data ~= nil and data.hero or nil
+    if hero == nil or hero == 0 or not Bridge.Unit.isAlive(hero) then
+        return nil, nil, nil, nil
+    end
+    local slot0 = (tonumber(slot1) or 0) - 1
+    if slot0 < 0 or slot0 >= Bridge.Item.inventorySize(hero) then
+        return nil, nil, nil, nil
+    end
+    local item = Bridge.Item.inSlot(hero, slot0)
+    local cfgId = item ~= nil and cfgIdOfItem(item) or nil
+    local entry = item ~= nil and _entryByItem[item] or nil
+    local cfg = cfgId ~= nil and EquipConfig.itemById[cfgId] or nil
+    if cfg == nil or entry == nil then
+        return nil, nil, nil, nil
+    end
+    return item, entry, cfg, slot0
+end
+
+---从英雄物品栏移除并销毁指定物品
+---@param hero unit
+---@param item item
+---@return boolean
+local function removeItemFromHero(hero, item)
+    local size = Bridge.Item.inventorySize(hero)
+    for pos = 0, size - 1 do
+        if Bridge.Item.inSlot(hero, pos) == item then
+            Bridge.Item.removeFromSlot(hero, pos)
+            Bridge.Item.destroy(item)
+            _entryByItem[item] = nil
+            return true
+        end
+    end
+    return false
+end
+
+---向英雄发放原生装备（满格时落在地面）
+---@param p player
+---@param cfgId string
+---@param dropX number|nil
+---@param dropY number|nil
+---@param opts table|nil { mythic:boolean|nil }
+---@return table|nil entry
+---@return item|nil item
+function Equipment.acquireNative(p, cfgId, dropX, dropY, opts)
+    if p == nil or Defense.state.isGameOver then
+        return nil, nil
+    end
+    local cfg = EquipConfig.itemById[cfgId]
+    local data = _players[Bridge.Player.idOf(p)]
+    local hero = data ~= nil and data.hero or nil
+    if cfg == nil or cfg.itemTypeId == nil or hero == nil or hero == 0 then
+        return nil, nil
+    end
+    local typeInt = Bridge.Util.s2id(cfg.itemTypeId)
+    local item = Bridge.Item.addById(hero, typeInt)
+    local wasDropped = false
+    if item == nil then
+        local hx, hy = Bridge.Unit.getXY(hero)
+        item = Bridge.Item.createAt(typeInt, dropX or hx, dropY or hy)
+        if item ~= nil then
+            wasDropped = true
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933",
+                string.format("装备栏已满，%s 掉落在英雄脚下。", cfg.name)), 5)
+        end
+    end
+    if item == nil then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "装备发放失败（物品栏已满）。"), 4)
+        return nil, nil
+    end
+
+    local entry = newInstance(cfgId)
+    if cfg.rarity ~= nil and EquipConfig.affixCountByRarity[cfg.rarity] ~= nil then
+        entry.affixes = rollAffixes(cfg.rarity)
+    end
+    if opts ~= nil and opts.mythic == true then
+        entry.mythic = rollMythicId()
+    end
+    _entryByItem[item] = entry
+    _nativeSig[Bridge.Player.idOf(p)] = nil
+    Equipment.applyHeroStats(Bridge.Player.idOf(p))
+    if not wasDropped and not isItemInInventory(hero, item) then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933",
+            string.format("装备栏已满，%s 掉落在附近。", cfg.name)), 5)
+    end
+    return entry, item
+end
+
+---原生装备升星
+---@param p player
+---@param slot1 integer|string
+---@return boolean
+function Equipment.starUpItem(p, slot1)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local item, entry, cfg = getNativeItemAt(p, slot1)
+    if item == nil or type(entry) ~= "table" then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "该格没有可升星的装备。"), 4)
+        return false
+    end
+    if entry.star >= EquipConfig.maxStar then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "该装备已达最高 5 星！"), 4)
+        return false
+    end
+    local cost = EquipConfig.starCost[entry.star + 1]
+    if (Defense.state.forgeStones or 0) < cost then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
+            string.format("强化石不足（升星需要 %d，当前 %d）。", cost, Defense.state.forgeStones or 0)), 4)
+        return false
+    end
+    Defense.state.forgeStones = Defense.state.forgeStones - cost
+    entry.star = entry.star + 1
+    Equipment.applyHeroStats(Bridge.Player.idOf(p))
+    EventBus.emit("ON_EQUIP_CHANGED", Bridge.Player.idOf(p), "native", entry, entry)
+    local hx, hy = Bridge.Unit.getXY(getData(p).hero)
+    Bridge.Effect.burst([[Abilities\Spells\Other\Levelup\Levelupcaster.mdl]], hx, hy)
+    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
+        string.format("升星成功：%s -> +%d星（基础属性 +%d%%）",
+            cfg.name, entry.star, entry.star * EquipConfig.starBonusPerStar)), 4)
+    return true
+end
+
+---原生装备洗炼
+---@param p player
+---@param slot1 integer|string
+---@return boolean
+function Equipment.reforgeItem(p, slot1)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local item, entry, cfg = getNativeItemAt(p, slot1)
+    if item == nil or type(entry) ~= "table" then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "该格没有可洗炼的装备。"), 4)
+        return false
+    end
+    if EquipConfig.affixCountByRarity[cfg.rarity] == nil then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "该品阶装备没有词条可洗炼（精良及以上才有词条）。"), 4)
+        return false
+    end
+    if (Defense.state.rerollStones or 0) < EquipConfig.reforgeCost then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
+            string.format("洗炼石不足（需要 %d）。击杀贪婪秘境哥布林可获得洗炼石。", EquipConfig.reforgeCost)), 4)
+        return false
+    end
+    Defense.state.rerollStones = Defense.state.rerollStones - EquipConfig.reforgeCost
+    entry.affixes = rollAffixes(cfg.rarity)
+    Equipment.applyHeroStats(Bridge.Player.idOf(p))
+    EventBus.emit("ON_EQUIP_CHANGED", Bridge.Player.idOf(p), "native", entry, entry)
+    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66", "洗炼完成，词条已重随！"), 4)
+    return true
+end
+
+---原生装备熔炼
+---@param p player
+---@param slot1 integer|string
+---@return boolean
+function Equipment.salvageItem(p, slot1)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local item, entry, cfg = getNativeItemAt(p, slot1)
+    if item == nil or type(entry) ~= "table" then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "该格没有可熔炼的装备。"), 4)
+        return false
+    end
+    local value = salvageValue(entry)
+    local pid = Bridge.Player.idOf(p)
+    removeItemFromHero(getData(p).hero, item)
+    Defense.state.forgeStones = (Defense.state.forgeStones or 0) + value
+    _nativeSig[pid] = nil
+    Equipment.applyHeroStats(pid)
+    EventBus.emit("ON_EQUIP_CHANGED", pid, "native", nil, nil)
+    Bridge.Player.msg(p, Bridge.Util.colorText("f5c451",
+        string.format("熔炼 [%s] 获得 %d 强化石（当前 %d）。", cfg.name, value, Defense.state.forgeStones)), 4)
+    return true
+end
+
+---装备词条价值（自动合成时优先保留词条更好的装备）
+---@param entry table
+---@return integer
+local function entryAffixValue(entry)
+    local total = 0
+    if entry ~= nil and entry.affixes ~= nil then
+        for i = 1, #entry.affixes do
+            total = total + (entry.affixes[i].val or 0)
+        end
+    end
+    return total
+end
+
+---三合一合成：3 件同品阶 -> 1 件高一阶随机装备
+---@param p player
+---@param slotsCsv string|nil 可选 "1,2,3"（UI 槽位 1..6）
+---@return boolean
+function Equipment.synthesize(p, slotsCsv)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local pid = Bridge.Player.idOf(p)
+    local data = getData(p)
+    local hero = data.hero
+    if hero == nil or hero == 0 or not Bridge.Unit.isAlive(hero) then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "英雄存活时才能合成装备。"), 4)
+        return false
+    end
+
+    local picked = {}
+    if slotsCsv ~= nil and tostring(slotsCsv) ~= "" then
+        for num in string.gmatch(tostring(slotsCsv), "%d+") do
+            local slot1 = tonumber(num)
+            local item, entry, cfg = getNativeItemAt(p, slot1)
+            if item ~= nil and entry ~= nil and cfg ~= nil then
+                picked[#picked + 1] = { item = item, entry = entry, cfg = cfg, slot = slot1 - 1 }
+            end
+        end
+        if #picked ~= EquipConfig.synthNeed then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "请选择 3 件同品阶装备。"), 4)
+            return false
+        end
+        local rarity = picked[1].cfg.rarity
+        for i = 2, #picked do
+            if picked[i].cfg.rarity ~= rarity then
+                Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "3 件装备必须是同一品阶。"), 4)
+                return false
+            end
+        end
+    else
+        -- 自动选择：优先最低品阶，保留星级/词条价值更高的装备
+        local list = Equipment.getNativeItems(p)
+        local groups = {}
+        for i = 1, #list do
+            local cfg = list[i].cfg
+            local rarity = cfg.rarity or 1
+            groups[rarity] = groups[rarity] or {}
+            groups[rarity][#groups[rarity] + 1] = list[i]
+        end
+        local chosenRarity = nil
+        for rarity = 1, 5 do
+            if groups[rarity] ~= nil and #groups[rarity] >= EquipConfig.synthNeed then
+                chosenRarity = rarity
+                break
+            end
+        end
+        if chosenRarity == nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933",
+                "没有 3 件同品阶的可合成装备。"), 4)
+            return false
+        end
+        local group = groups[chosenRarity]
+        table.sort(group, function(a, b)
+            local sa, sb = a.entry.star or 0, b.entry.star or 0
+            if sa ~= sb then
+                return sa < sb
+            end
+            local va, vb = entryAffixValue(a.entry), entryAffixValue(b.entry)
+            if va ~= vb then
+                return va < vb
+            end
+            return a.slot < b.slot
+        end)
+        for i = 1, EquipConfig.synthNeed do
+            picked[#picked + 1] = group[i]
+        end
+    end
+
+    local sourceRarity = picked[1].cfg.rarity
+    if sourceRarity >= 6 then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "暗金装备无法继续合成。"), 4)
+        return false
+    end
+    local outputRarity = math.min(5, sourceRarity + 1)
+    local pool = EquipConfig.getItemsByRarity(outputRarity)
+    if #pool == 0 then
+        return false
+    end
+    local newCfg = pool[math.random(#pool)]
+
+    for i = 1, #picked do
+        removeItemFromHero(hero, picked[i].item)
+    end
+    local hx, hy = Bridge.Unit.getXY(hero)
+    local newEntry = Equipment.acquireNative(p, newCfg.id, hx, hy, { mythic = sourceRarity >= 5 })
+    _nativeSig[pid] = nil
+    Equipment.applyHeroStats(pid)
+    Bridge.Effect.burst(VFX_DROP, hx, hy)
+    Bridge.Player.broadcast(Bridge.Util.colorText("66ff66",
+        string.format("【合成】%s 将 3 件 %s 合成为 %s！",
+            playerName(p), EquipConfig.rarities[sourceRarity] ~= nil and EquipConfig.rarities[sourceRarity].name or "装备",
+            newCfg.name)), 6)
+    return newEntry ~= nil
+end
+
+---吞噬装备：消耗 1 颗吞噬丹 + 1 件装备，永久获得其属性与技能
+---@param p player
+---@param slot1 integer|string
+---@return boolean
+function Equipment.devour(p, slot1)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local item, entry, cfg = getNativeItemAt(p, slot1)
+    if item == nil or type(entry) ~= "table" then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "请选择一件要吞噬的装备。"), 4)
+        return false
+    end
+    local data = getData(p)
+    local hero = data.hero
+    if findPillSlot(hero) == nil then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "需要吞噬丹（装备商城购买）。"), 4)
+        return false
+    end
+
+    -- 先移除装备，再找吞噬丹：移除装备可能导致格子前移
+    if not removeItemFromHero(hero, item) then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "吞噬失败：装备已不在物品栏。"), 4)
+        return false
+    end
+    local pillSlot = findPillSlot(hero)
+    if pillSlot ~= nil then
+        local pill = Bridge.Item.removeFromSlot(hero, pillSlot)
+        if pill ~= nil then
+            Bridge.Item.destroy(pill)
+        end
+    end
+
+    local saved = copyEntry(entry)
+    _devourSeq = _devourSeq + 1
+    saved.devourSeq = _devourSeq
+    data.collection = data.collection or {}
+    data.collection[#data.collection + 1] = saved
+    _nativeSig[Bridge.Player.idOf(p)] = nil
+    Equipment.applyHeroStats(Bridge.Player.idOf(p))
+    EventBus.emit("ON_EQUIP_CHANGED", Bridge.Player.idOf(p), "devour", saved, nil)
+
+    local hx, hy = Bridge.Unit.getXY(hero)
+    Bridge.Effect.burst([[Abilities\Spells\Undead\RaiseSkeletonWarrior\RaiseSkeletonWarrior.mdx]], hx, hy)
+    Bridge.Player.broadcast(Bridge.Util.colorText("c084fc",
+        string.format("【吞噬】%s 永久吞噬了 %s，属性与技能已收入图鉴！", playerName(p), cfg.name)), 6)
+    return true
+end
+
+---读取吞噬收藏（只读）
+---@param p player
+---@return table[]
+function Equipment.getCollection(p)
+    if p == nil then
+        return {}
+    end
+    local data = _players[Bridge.Player.idOf(p)]
+    return data ~= nil and (data.collection or {}) or {}
+end
+
+---读取吞噬收藏的累计属性
+---@param p player
+---@return table
+function Equipment.getCollectionStats(p)
+    local total = {}
+    for i = 1, #STAT_KEYS do
+        total[STAT_KEYS[i]] = 0
+    end
+    local list = Equipment.getCollection(p)
+    for i = 1, #list do
+        local cfg = EquipConfig.itemById[list[i].cfg]
+        addEntryStats(total, cfg, list[i])
+    end
+    return total
+end
+
+---购买吞噬丹
+---@param p player
+---@return boolean
+function Equipment.buyDevourPill(p)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local pillCfg = EquipConfig.devourPill
+    local data = getData(p)
+    local hero = data.hero
+    if hero == nil or not Bridge.Unit.isAlive(hero) then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "英雄存活时才能购买吞噬丹！"), 4)
+        return false
+    end
+    if not Bridge.Player.spendGold(p, pillCfg.price) then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
+            string.format("金币不足（吞噬丹需要 %d 金币）。", pillCfg.price)), 4)
+        return false
+    end
+    local typeInt = Bridge.Util.s2id(pillCfg.typeId)
+    local item = Bridge.Item.addById(hero, typeInt)
+    if item == nil then
+        local hx, hy = Bridge.Unit.getXY(hero)
+        item = Bridge.Item.createAt(typeInt, hx, hy)
+        if item ~= nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "装备栏已满，吞噬丹掉落在英雄脚下。"), 5)
+        end
+    end
+    if item == nil then
+        Bridge.Player.addGold(p, pillCfg.price)
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "购买失败，已退还金币。"), 4)
+        return false
+    end
+    _nativeSig[Bridge.Player.idOf(p)] = nil
+    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
+        string.format("购买吞噬丹成功（-%d 金币），在装备宠物处选中装备吞噬。", pillCfg.price)), 5)
+    return true
+end
+
+---同步上下文对账：补建原生物品实例，检测 6 格变化后重算属性
+---@param pid integer
+function Equipment.reconcileNative(pid)
+    local data = _players[pid]
+    if data == nil or data.hero == nil or data.hero == 0 then
+        return
+    end
+    local hero = data.hero
+    local parts = {}
+    local size = Bridge.Item.inventorySize(hero)
+    for pos = 0, size - 1 do
+        local item = Bridge.Item.inSlot(hero, pos)
+        local typeInt = item ~= nil and Bridge.Item.typeId(item) or 0
+        local cfgId = item ~= nil and cfgIdOfItem(item) or nil
+        if cfgId ~= nil then
+            ensureEntry(item, cfgId)
+        end
+        parts[#parts + 1] = tostring(pos) .. ":" .. tostring(typeInt)
+    end
+    local sig = table.concat(parts, "|")
+    if _nativeSig[pid] ~= sig then
+        _nativeSig[pid] = sig
+        Equipment.applyHeroStats(pid)
+    end
+end
+
+---兜底对账全部玩家（0.5s 同步计时器）
+function Equipment.reconcileAll()
+    if Defense.state.isGameOver then
+        return false
+    end
+    for pid in Bridge.Util.safePairs(_players) do
+        Equipment.reconcileNative(pid)
+    end
+    return true
+end
+
+---获取装备宠物 NPC
+---@return unit|nil
+function Equipment.getPetUnit()
+    return _petUnit
+end
+
+---判断单位是否为装备宠物
+---@param u unit
+---@return boolean
+function Equipment.isPetUnit(u)
+    return u ~= nil and u ~= 0 and _petUnit ~= nil and u == _petUnit
 end
 
 ---统计背包中某装备数量
@@ -1043,17 +1750,18 @@ function Equipment.buyFromShop(p, itemId)
         Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", string.format("金币不足（需要 %d 金币）。", cfg.price)), 4)
         return false
     end
-    local finalId = Equipment.acquire(p, itemId)
-    if finalId == nil then
-        return true -- 折算金币成功
+    local finalEntry = Equipment.acquireNative(p, itemId)
+    if finalEntry == nil then
+        Bridge.Player.addGold(p, cfg.price)
+        return false
     end
     local hero = getData(p).hero
     if hero ~= nil and Bridge.Unit.isAlive(hero) then
         local hx, hy = Bridge.Unit.getXY(hero)
         Bridge.Effect.floatText("-" .. cfg.price .. "G", hx, hy, { r = 255, g = 200, b = 60 })
     end
-    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66", string.format("购买 %s 成功，已放入背包（-eq 打开装备面板穿戴）。",
-        coloredName(cfg, true))), 4)
+    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
+        string.format("购买 %s 成功，物品已发放（满格时掉落在英雄脚下）。", coloredName(cfg, true))), 4)
     return true
 end
 
@@ -1128,18 +1836,21 @@ function Equipment.dropFromKill(killerUnit, _dyingUnit, kind)
     if picks == nil then
         return
     end
-    local mythicIds = {}
-    for mythicId in Bridge.Util.safePairs(EquipConfig.mythicEffects) do
-        mythicIds[#mythicIds + 1] = mythicId
+    local dropX, dropY = nil, nil
+    if _dyingUnit ~= nil then
+        dropX, dropY = Bridge.Unit.getXY(_dyingUnit)
     end
-    table.sort(mythicIds) -- 确定性随机前的有序键（防异步）
     for i = 1, #picks do
         local pick = picks[i]
         local cfg = EquipConfig.itemById[pick.id]
-        local finalEntry = Equipment.acquire(p, pick.id)
+        local finalEntry = Equipment.acquireNative(p, pick.id, dropX, dropY, {
+            mythic = pick.rarity >= 6,
+        })
+        if finalEntry == nil then
+            return
+        end
         -- 暗金（rarity 6）：绑定随机暗金特效并全服播报
-        if pick.rarity >= 6 and type(finalEntry) == "table" and finalEntry.mythic == nil and #mythicIds > 0 then
-            finalEntry.mythic = mythicIds[math.random(#mythicIds)]
+        if pick.rarity >= 6 and finalEntry.mythic ~= nil then
             local mythicDef = EquipConfig.mythicEffects[finalEntry.mythic]
             Bridge.Player.broadcast(Bridge.Util.colorText("ff4d4d",
                 string.format("【暗金降临】%s 获得 [暗金·%s]%s！%s",
@@ -1148,26 +1859,14 @@ function Equipment.dropFromKill(killerUnit, _dyingUnit, kind)
                     cfg ~= nil and cfg.name or "?",
                     mythicDef ~= nil and mythicDef.desc or "")), 9)
         end
-        local finalId = type(finalEntry) == "table" and finalEntry.cfg or finalEntry
         if cfg ~= nil and cfg.rarity >= 4 then
-            local dx, dy = 0, 0
-            if _dyingUnit ~= nil then
-                dx, dy = Bridge.Unit.getXY(_dyingUnit)
-            end
+            local dx, dy = dropX or 0, dropY or 0
             Bridge.Effect.burst(VFX_DROP, dx, dy)
             Bridge.Player.broadcast(Bridge.Util.colorText("ffaa00",
                 string.format("【稀有掉落】%s 获得 %s！", playerName(p), coloredName(cfg, true))), 7)
         elseif cfg ~= nil and cfg.rarity == 3 then
             Bridge.Player.msg(p, Bridge.Util.colorText("66ccff",
-                string.format("获得 %s（三合一可自动合成）", coloredName(cfg, true))), 5)
-        end
-        if finalId ~= nil and finalId ~= pick.id then
-            -- 触发了链式合成，额外提示
-            local upCfg = EquipConfig.itemById[finalId]
-            if upCfg ~= nil and upCfg.rarity >= 4 then
-                Bridge.Player.broadcast(Bridge.Util.colorText("ffaa00",
-                    string.format("【稀有装备】%s 合成出 %s！", playerName(p), coloredName(upCfg, true))), 7)
-            end
+                string.format("获得 %s（宠物处 3 件同阶可随机合成）", coloredName(cfg, true))), 5)
         end
     end
 end
@@ -1201,8 +1900,7 @@ function Equipment.buildStatDesc(cfg)
     end
     if s.regen then parts[#parts + 1] = "回复+" .. s.regen .. "/秒" end
     if cfg.up then
-        local upCfg = EquipConfig.itemById[cfg.up]
-        parts[#parts + 1] = "×3合成:" .. (upCfg ~= nil and upCfg.name or "?")
+        parts[#parts + 1] = "同品阶×3随机合成"
     end
     return table.concat(parts, "  ")
 end
@@ -1258,9 +1956,9 @@ function Equipment.buildTooltip(item, extraHint)
     lines[#lines + 1] = "|cffaaaaaa价值 " .. cfg.price
         .. " 金币｜熔炼 " .. salvageValue(entry or itemId) .. " 强化石|r"
     if cfg.up then
-        local upCfg = EquipConfig.itemById[cfg.up]
-        lines[#lines + 1] = "|cff66ff66集齐 3 件自动合成 → " .. (upCfg ~= nil and upCfg.name or "?") .. "|r"
+        lines[#lines + 1] = "|cff66ff66同品阶 3 件在装备宠物处随机合成高一阶装备|r"
     end
+    lines[#lines + 1] = "|cffaaaaaa装备宠物：升星 / 洗炼 / 熔炼 / 合成 / 吞噬|r"
     if extraHint ~= nil and extraHint ~= "" then
         lines[#lines + 1] = extraHint
     end
@@ -1359,6 +2057,14 @@ local function onUnitDamaged(amount, source, target)
     end
     local s = buildStats(pid)
 
+    -- 原生普攻命中事件：供“每 N 次命中”类被动计数（派生伤害不再重复计入）
+    EventBus.emit("ON_HERO_ATTACK_HIT", {
+        source = source,
+        target = target,
+        amount = amount,
+        isNativeHit = true,
+    })
+
     -- 普攻伤害数字：白色，上半圆随机方向漂浮渐隐
     local ax, ay = Bridge.Unit.getXY(target)
     local drift0 = math.rad(math.random(35, 145))
@@ -1376,7 +2082,7 @@ local function onUnitDamaged(amount, source, target)
             Damage.fire {
                 source = source, target = target,
                 amount = amount * (mult - 1),
-                type = Damage.TYPE_PHYSICAL, silent = true,
+                type = Damage.TYPE_PHYSICAL, silent = true, fromNativeAttack = true,
             }
         end
         Elements.afterDamage(target, enchant)
@@ -1408,7 +2114,7 @@ local function onUnitDamaged(amount, source, target)
         Damage.fire {
             source = source, target = target,
             amount = bonus,
-            type = Damage.TYPE_PHYSICAL, silent = true,
+            type = Damage.TYPE_PHYSICAL, silent = true, fromNativeAttack = true,
         }
         local tx, ty = Bridge.Unit.getXY(target)
         Bridge.Effect.burst(VFX_CRIT_HIT, tx, ty)
@@ -1437,7 +2143,7 @@ local function onUnitDamaged(amount, source, target)
                 Damage.fire {
                     source = source, target = targets[i],
                     amount = splash,
-                    type = Damage.TYPE_PHYSICAL, silent = true,
+                    type = Damage.TYPE_PHYSICAL, silent = true, fromNativeAttack = true,
                 }
             end
             if #targets > 0 then
@@ -1466,7 +2172,7 @@ local function onUnitDamaged(amount, source, target)
                 Damage.fire {
                     source = source, target = targets[i],
                     amount = splitDmg,
-                    type = Damage.TYPE_PHYSICAL, silent = true,
+                    type = Damage.TYPE_PHYSICAL, silent = true, fromNativeAttack = true,
                 }
             end
             if #targets > 0 then
@@ -1600,6 +2306,46 @@ function Equipment.init()
     end
     _inited = true
 
+    -- 物品类型 rawcode -> 装备目录 ID（原生 6 格读取用）
+    _cfgIdByItemTypeInt = {}
+    for i = 1, #EquipConfig.items do
+        local cfg = EquipConfig.items[i]
+        if cfg.itemTypeId ~= nil then
+            _cfgIdByItemTypeInt[Bridge.Util.s2id(cfg.itemTypeId)] = cfg.id
+        end
+    end
+
+    -- 装备宠物 NPC（中立被动、无敌、原地不动；选中后由 PetUI 打开面板）
+    local petCfg = EquipConfig.petNpc
+    if petCfg ~= nil and _petUnit == nil then
+        local pet = Bridge.Unit.create(Bridge.Player.get(15), petCfg.typeId,
+            petCfg.x, petCfg.y, 270)
+        if pet ~= nil then
+            Bridge.Unit.setInvulnerable(pet, true)
+            Bridge.Unit.setMoveSpeed(pet, 0)
+            _petUnit = pet
+            Bridge.Player.pingMinimap(petCfg.x, petCfg.y, 4, 120, 220, 255)
+            Bridge.Log.info("[Equipment] 装备宠物已创建于", petCfg.x, petCfg.y)
+        else
+            Bridge.Log.warn("[Equipment] 装备宠物创建失败:", petCfg.typeId)
+        end
+    end
+
+    -- 拾取/丢弃后同步原生装备实例并重算属性
+    local function onCarryChanged(unit)
+        local pid = unit ~= nil and _pidByHero[unit] or nil
+        if pid ~= nil then
+            Equipment.reconcileNative(pid)
+            Equipment.applyHeroStats(pid)
+        end
+    end
+    Bridge.Event.onPickupItem(function(unit)
+        onCarryChanged(unit)
+    end)
+    Bridge.Event.onDropItem(function(unit)
+        onCarryChanged(unit)
+    end)
+
     -- 向统一伤害框架注入属性查询通道（暴击/吸血/攻击力估算共用一套计算）
     Damage.bind(buildStats, Equipment.getHeroPid, computeAttackPower)
 
@@ -1654,6 +2400,23 @@ function Equipment.init()
     end)
     UiSync.register("eqAutoSalvage", function(p, payload)
         Equipment.setAutoSalvage(p, tonumber(payload) or 0)
+    end)
+
+    -- 装备宠物面板动作（原生 6 格）
+    UiSync.register("petStarUp", function(p, payload)
+        Equipment.starUpItem(p, payload)
+    end)
+    UiSync.register("petReforge", function(p, payload)
+        Equipment.reforgeItem(p, payload)
+    end)
+    UiSync.register("petSalvage", function(p, payload)
+        Equipment.salvageItem(p, payload)
+    end)
+    UiSync.register("petDevour", function(p, payload)
+        Equipment.devour(p, payload)
+    end)
+    UiSync.register("petSynthesize", function(p, payload)
+        Equipment.synthesize(p, payload)
     end)
 
     -- ===== 暗金特效钩子（6 种；经事件总线触发，判定与伤害均在同步上下文）=====
@@ -1760,6 +2523,7 @@ function Equipment.init()
     mythicProcs.thunder_icdTick = mythicProcs.thunder_icdTick -- 保持形状（无操作）
 
     Bridge.Timer.every(1.0, regenTick)
+    Bridge.Timer.every(0.5, Equipment.reconcileAll)
     Bridge.Timer.every(2.0, refreshBoardScore)
 
     Bridge.Log.info("[Equipment] 装备系统初始化完成，目录装备数:", #EquipConfig.items)

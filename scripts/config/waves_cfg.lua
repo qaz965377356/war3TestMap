@@ -56,27 +56,11 @@ WavesCfg.fountain = {
     y = -820,
 }
 
--- 装备商店建筑（基地旁；药水走原生物品，装备类商品由装备模块动态提供）
+-- 装备商店建筑（金币购买装备与吞噬丹，具体商品由装备商城 UI 提供）
 WavesCfg.shop = {
     typeId = "ngme", -- 地精商店
     x = 330,
     y = -830,
-    items = {
-        {
-            id = "phea",
-            name = "治疗药水",
-            price = 80,
-            desc = "使用后恢复 250 生命",
-            icon = [[ReplaceableTextures\CommandButtons\BTNPotionGreenSmall.blp]],
-        },
-        {
-            id = "pman",
-            name = "魔法药水",
-            price = 80,
-            desc = "使用后恢复 150 魔法",
-            icon = [[ReplaceableTextures\CommandButtons\BTNPotionBlueSmall.blp]],
-        },
-    },
 }
 
 -- 三路刷怪点（自西北/正北/东北向中央基地俯冲，均位于可行走区域 X:-3328..3200, Y:-3584..2944 内）

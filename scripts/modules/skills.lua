@@ -635,32 +635,38 @@ local function castCharge(caster, tx, ty)
     Bridge.Effect.onUnit(VFX.innerFire, caster, "origin", 0.6)
     Bridge.Effect.floatText("斗神冲锋!", hx, hy, { r = 255, g = 190, b = 70, size = 0.024, z = 58 })
 
-    for step = 1, steps do
-        Bridge.Timer.after(step * 0.05, function()
-            if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
-                return
-            end
-            local nx, ny = Bridge.Util.polarOffset(hx, hy, stepDist * step, deg)
-            Bridge.Unit.setXY(caster, nx, ny)
-            -- 冲锋刃光沿冲刺方向（yaw 修正，不再是固定朝向）
-            Bridge.Effect.timed(VFX.shockwave, nx, ny, 0.4, { scale = 0.95, yawDeg = deg }, { core = true })
-            damageEnemiesInRange(caster, owner, nx, ny, 180, 45 + lv * 9 + strVal * 0.8, nil, critMult)
-        end)
-    end
-
-    -- 冲撞爆发
-    Bridge.Timer.after(steps * 0.05 + 0.1, function()
+    -- 延迟到通魔跟随时间结束后再位移：SPELL_EFFECT 内直接移动会被引擎判定施法中断并退还 CD
+    Bridge.Timer.after(0.20, function()
         if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
             return
         end
-        local cx, cy = Bridge.Unit.getXY(caster)
-        Bridge.Effect.timed(VFX.thunderClap, cx, cy, 1.0, 1.45, { core = true })
-        Bridge.Effect.timed(VFX.fireExplode, cx, cy, 0.9, 1.35, { core = true })
-        -- 冲撞点向外爆发的放射刃光
-        radialDirectionalRing(cx, cy, 190, 8, VFX.shockwave, { duration = 0.6, scale = 0.9 })
-        damageEnemiesInRange(caster, owner, cx, cy, 220, 90 + lv * 18 + strVal * 1.8, function(target)
-            applySlow(target, 0.30, 2.0)
-        end, critMult)
+        for step = 1, steps do
+            Bridge.Timer.after(step * 0.05, function()
+                if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+                    return
+                end
+                local nx, ny = Bridge.Util.polarOffset(hx, hy, stepDist * step, deg)
+                Bridge.Unit.setXY(caster, nx, ny)
+                -- 冲锋刃光沿冲刺方向（yaw 修正，不再是固定朝向）
+                Bridge.Effect.timed(VFX.shockwave, nx, ny, 0.4, { scale = 0.95, yawDeg = deg }, { core = true })
+                damageEnemiesInRange(caster, owner, nx, ny, 180, 45 + lv * 9 + strVal * 0.8, nil, critMult)
+            end)
+        end
+
+        -- 冲撞爆发
+        Bridge.Timer.after(steps * 0.05 + 0.1, function()
+            if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+                return
+            end
+            local cx, cy = Bridge.Unit.getXY(caster)
+            Bridge.Effect.timed(VFX.thunderClap, cx, cy, 1.0, 1.45, { core = true })
+            Bridge.Effect.timed(VFX.fireExplode, cx, cy, 0.9, 1.35, { core = true })
+            -- 冲撞点向外爆发的放射刃光
+            radialDirectionalRing(cx, cy, 190, 8, VFX.shockwave, { duration = 0.6, scale = 0.9 })
+            damageEnemiesInRange(caster, owner, cx, cy, 220, 90 + lv * 18 + strVal * 1.8, function(target)
+                applySlow(target, 0.30, 2.0)
+            end, critMult)
+        end)
     end)
 end
 
@@ -790,9 +796,6 @@ local function castLeapSlash(caster, tx, ty)
     local owner = Bridge.Player.owner(caster)
     local lv, agiVal = getSwiftPower(caster)
     local critMult = Equipment.rollSpellCrit(caster, tx, ty)
-    local hx, hy = Bridge.Unit.getXY(caster)
-    local dist = math.min(450, Bridge.Util.distance(hx, hy, tx, ty))
-    local deg = Bridge.Util.angleBetween(hx, hy, tx, ty)
     local slashDmg = 55 + lv * 10 + agiVal * 0.9
 
     -- 目标区预视：光刃落点标记 + 落点作用范围环（与 280 伤害半径一致）
@@ -800,67 +803,79 @@ local function castLeapSlash(caster, tx, ty)
     radialDirectionalRing(tx, ty, 270, 10, VFX.holyBolt, { duration = 0.6, scale = 0.75 })
     Bridge.Effect.floatText("影刃跳劈!", tx, ty, { r = 160, g = 240, b = 255, size = 0.025, z = 60 })
 
-    -- 起跳腾空：施法动作 + 乌鸦形态(Amrf)使地面单位获得真实飞行高度，落地后移除恢复
-    pcall(Bridge.Unit.setAnimation, caster, "spell")
-    local startX, startY = hx + math.cos(math.rad(deg)) * 30, hy + math.sin(math.rad(deg)) * 30
-    Bridge.Unit.setXY(caster, startX, startY)
-    pcall(Bridge.Unit.addAbility, caster, Bridge.Util.s2id("Amrf"))
-    pcall(Bridge.Unit.setFlyHeight, caster, 320, 0)
-
-    -- 跳跃弧线 12 步（0.42s），沿途留下光刃拖影
-    local steps = 12
-    for step = 1, steps do
-        Bridge.Timer.after(step * 0.035, function()
-            if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
-                return
-            end
-            local nx, ny = Bridge.Util.polarOffset(hx, hy, dist * step / steps, deg)
-            Bridge.Unit.setXY(caster, nx, ny)
-            pcall(Bridge.Unit.setFlyHeight, caster,
-                math.floor(320 * (1 - math.abs(step / steps * 2 - 1))), 0)
-            if step % 2 == 0 then
-                Bridge.Effect.timed(VFX.shockwave, nx, ny, 0.3, { scale = 0.7, yawDeg = deg })
-            end
-        end)
-    end
-
-    -- 落地：三连斩击（每击带攻击动作）+ 剑气爆发
-    Bridge.Timer.after(0.45, function()
+    -- 起跳与落地整段延迟到「跟随时间」结束之后：在 SPELL_EFFECT 内直接移动单位
+    -- 会被引擎判定为施法中断并退还冷却/耗蓝，导致 Q 偶尔无 CD（通魔跟随时间 0.15s）
+    Bridge.Timer.after(0.20, function()
         if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
             return
         end
-        pcall(Bridge.Unit.setFlyHeight, caster, 0, 400)
-        pcall(Bridge.Unit.removeAbility, caster, Bridge.Util.s2id("Amrf")) -- 移除乌鸦形态恢复地面
-        local lx, ly = Bridge.Unit.getXY(caster)
-        Bridge.Effect.timed(VFX.thunderClap, lx, ly, 0.8, 1.2)
-        for slash = 1, 3 do
-            Bridge.Timer.after(slash * 0.12, function()
+
+        local hx, hy = Bridge.Unit.getXY(caster)
+        local dist = math.min(450, Bridge.Util.distance(hx, hy, tx, ty))
+        local deg = Bridge.Util.angleBetween(hx, hy, tx, ty)
+
+        -- 起跳腾空：施法动作 + 乌鸦形态(Amrf)使地面单位获得真实飞行高度，落地后移除恢复
+        pcall(Bridge.Unit.setAnimation, caster, "spell")
+        local startX, startY = hx + math.cos(math.rad(deg)) * 30, hy + math.sin(math.rad(deg)) * 30
+        Bridge.Unit.setXY(caster, startX, startY)
+        pcall(Bridge.Unit.addAbility, caster, Bridge.Util.s2id("Amrf"))
+        pcall(Bridge.Unit.setFlyHeight, caster, 320, 0)
+
+        -- 跳跃弧线 12 步（0.42s），沿途留下光刃拖影
+        local steps = 12
+        for step = 1, steps do
+            Bridge.Timer.after(step * 0.035, function()
                 if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
                     return
                 end
-                pcall(Bridge.Unit.setAnimation, caster, "attack")
-                local sx, sy = Bridge.Unit.getXY(caster)
-                Bridge.Effect.timed(VFX.shockwave, sx, sy, 0.35,
-                    { scale = 0.9, yawDeg = deg + slash * 120 })
-                damageEnemiesInRange(caster, owner, sx, sy, 240, slashDmg, nil, critMult, "light")
+                local nx, ny = Bridge.Util.polarOffset(hx, hy, dist * step / steps, deg)
+                Bridge.Unit.setXY(caster, nx, ny)
+                pcall(Bridge.Unit.setFlyHeight, caster,
+                    math.floor(320 * (1 - math.abs(step / steps * 2 - 1))), 0)
+                if step % 2 == 0 then
+                    Bridge.Effect.timed(VFX.shockwave, nx, ny, 0.3, { scale = 0.7, yawDeg = deg })
+                end
             end)
         end
 
-        Bridge.Timer.after(0.30, function()
+        -- 落地：三连斩击（每击带攻击动作）+ 剑气爆发
+        Bridge.Timer.after(0.45, function()
             if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
                 return
             end
-            local fx, fy = Bridge.Unit.getXY(caster)
-            radialDirectionalRing(fx, fy, 270, 12, VFX.shockwave, { duration = 0.55, scale = 0.85 })
-            local burstDmg = 90 + lv * 18 + agiVal * 1.8
-            local hits = damageEnemiesInRange(caster, owner, fx, fy, 280, burstDmg, function(target)
-                applySlow(target, 0.25, 1.5)
-            end, critMult, "light")
-            if #hits > 0 then
-                Bridge.Effect.floatText(string.format("跳劈 %d!", math.floor(burstDmg)), fx, fy, {
-                    r = 150, g = 230, b = 255, size = 0.024,
-                })
+            pcall(Bridge.Unit.setFlyHeight, caster, 0, 400)
+            pcall(Bridge.Unit.removeAbility, caster, Bridge.Util.s2id("Amrf")) -- 移除乌鸦形态恢复地面
+            local lx, ly = Bridge.Unit.getXY(caster)
+            Bridge.Effect.timed(VFX.thunderClap, lx, ly, 0.8, 1.2)
+            for slash = 1, 3 do
+                Bridge.Timer.after(slash * 0.12, function()
+                    if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+                        return
+                    end
+                    pcall(Bridge.Unit.setAnimation, caster, "attack")
+                    local sx, sy = Bridge.Unit.getXY(caster)
+                    Bridge.Effect.timed(VFX.shockwave, sx, sy, 0.35,
+                        { scale = 0.9, yawDeg = deg + slash * 120 })
+                    damageEnemiesInRange(caster, owner, sx, sy, 240, slashDmg, nil, critMult, "light")
+                end)
             end
+
+            Bridge.Timer.after(0.30, function()
+                if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+                    return
+                end
+                local fx, fy = Bridge.Unit.getXY(caster)
+                radialDirectionalRing(fx, fy, 270, 12, VFX.shockwave, { duration = 0.55, scale = 0.85 })
+                local burstDmg = 90 + lv * 18 + agiVal * 1.8
+                local hits = damageEnemiesInRange(caster, owner, fx, fy, 280, burstDmg, function(target)
+                    applySlow(target, 0.25, 1.5)
+                end, critMult, "light")
+                if #hits > 0 then
+                    Bridge.Effect.floatText(string.format("跳劈 %d!", math.floor(burstDmg)), fx, fy, {
+                        r = 150, g = 230, b = 255, size = 0.024,
+                    })
+                end
+            end)
         end)
     end)
 end
@@ -1004,10 +1019,10 @@ local function castBladeDance(caster, tx, ty)
         Bridge.Effect.timed(VFX.holyBolt, px, py, 0.9, 0.95, { core = true })
     end
 
-    -- 0.15s 起共 12 跳穿行斩击（每 0.2s，节奏快）
+    -- 0.20s 起共 12 跳穿行斩击（每 0.2s，节奏快；晚于通魔跟随时间，避免位移打断施法退还 CD）
     local stepIdx = 0
     local prevX, prevY = Bridge.Unit.getXY(caster)
-    Bridge.Timer.after(0.15, function()
+    Bridge.Timer.after(0.20, function()
         Bridge.Timer.every(0.2, function()
             stepIdx = stepIdx + 1
             if stepIdx > 12 or Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then

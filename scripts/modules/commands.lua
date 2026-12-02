@@ -6,9 +6,7 @@ local Config = require "config.init"
 local Defense = require "modules.defense"
 local Hero = require "modules.hero_system"
 local Waves = require "modules.wave_director"
-local EquipConfig = require "config.items_cfg"
-local Equipment = require "modules.equip_system"
-local EquipUI = require "ui.panel_equip"
+local PetUI = require "ui.panel_pet"
 
 ---@class GameCommands
 local Commands = {}
@@ -44,19 +42,11 @@ function Commands.sendHelp(p)
     Bridge.Player.msg(p, Bridge.Util.colorText("ffcc00", "=== 烈阳守望 · 快捷指令列表 ==="), 10)
     Bridge.Player.msg(p, "-pick N  : 开局选择第 N 号英雄（也可点击中央选人面板）", 10)
     Bridge.Player.msg(p, "-hero    : 查看可选英雄列表", 10)
-    Bridge.Player.msg(p, "-shop    : 查看补给商店（药水）列表；装备商城点侧栏按钮或 -eqshop", 10)
-    Bridge.Player.msg(p, "-buy N   : 购买商店第 N 件商品", 10)
-    Bridge.Player.msg(p, "-eq      : 打开/关闭装备面板（按部位穿戴）", 10)
+    Bridge.Player.msg(p, "-eqshop  : 打开/关闭装备商城（装备与吞噬丹）", 10)
+    Bridge.Player.msg(p, "-eq/-pet : 打开/关闭装备宠物（升星/洗炼/熔炼/合成/吞噬）", 10)
     Bridge.Player.msg(p, "-army    : 打开/关闭军团强化面板（花钱强化 AI 部队）", 10)
     Bridge.Player.msg(p, "-talent  : 重新打开升级三选一面板（如有待选天赋）", 10)
     Bridge.Player.msg(p, "-chal    : 查看挑战训练场说明（基地西侧魔法宝库购买挑战令）", 10)
-    Bridge.Player.msg(p, "-eqw N   : 穿戴背包第 N 格装备", 10)
-    Bridge.Player.msg(
-        p,
-        "-equ X   : 卸下部位装备（" .. table.concat(EquipConfig.slots, "/") .. "）",
-        10
-    )
-    Bridge.Player.msg(p, "-sell N  : 出售背包第 N 格装备", 10)
     Bridge.Player.msg(p, "-hg      : 英雄立即回城到基地前方", 10)
     Bridge.Player.msg(
         p,
@@ -246,33 +236,13 @@ function Commands.init()
     Bridge.Event.onChat("-next", true, Commands.nextWave)
     Bridge.Event.onChat("-eq", true, function(p)
         if Bridge.Player.isLocal(p) then
-            EquipUI.toggleModal()
+            PetUI.toggleModal()
         end
     end)
-    Bridge.Event.onChat("-eqw", false, function(p, msg)
-        local num = tonumber(string.match(msg, "%-eqw%s+(%d+)"))
-        if num == nil then
-            Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "用法：-eqw 背包编号（1 ~ " .. EquipConfig.bagSize .. "）"), 4)
-            return
+    Bridge.Event.onChat("-pet", true, function(p)
+        if Bridge.Player.isLocal(p) then
+            PetUI.toggleModal()
         end
-        Equipment.wearFromBag(p, num)
-    end)
-    Bridge.Event.onChat("-equ", false, function(p, msg)
-        local key = string.match(msg, "%-equ%s+(%S+)")
-        if key == nil or EquipConfig.slotNames[key] == nil then
-            Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
-                "用法：-equ 部位（" .. table.concat(EquipConfig.slots, "/") .. "）"), 4)
-            return
-        end
-        Equipment.unwear(p, key)
-    end)
-    Bridge.Event.onChat("-sell", false, function(p, msg)
-        local num = tonumber(string.match(msg, "%-sell%s+(%d+)"))
-        if num == nil then
-            Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "用法：-sell 背包编号"), 4)
-            return
-        end
-        Equipment.sellFromBag(p, num)
     end)
     Bridge.Event.onChat("-gold", true, function(p)
         Bridge.Player.addGold(p, Config.costs.testGold)

@@ -184,7 +184,8 @@ end
 ---   element string|nil 元素（fire/frost/water/thunder/light，参与元素反应）,
 ---   spellCritMult number|nil 法术暴击倍率（调用方整次施法已 roll 时传入）,
 ---   silent boolean|nil 不展示伤害文字（反应提示不受影响）,
----   isSecondary boolean|nil 派生伤害（反应/暗金特效等二次伤害，受深度上限保护）
+---   isSecondary boolean|nil 派生伤害（反应/暗金特效等二次伤害，受深度上限保护）,
+---   fromNativeAttack boolean|nil 普攻落地派生的伤害（暴击/顺劈/分裂等，不计入命中类被动）
 --- }
 ---@return number 实际结算伤害（引擎护甲减免前；被守卫/校验/深度上限拦截时为 0）
 function Damage.fire(opts)
@@ -216,6 +217,7 @@ function Damage.fire(opts)
         spellCritMult = opts.spellCritMult,
         silent = opts.silent,
         isSecondary = opts.isSecondary == true,
+        fromNativeAttack = opts.fromNativeAttack == true,
         cancel = false,
     }
 

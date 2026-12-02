@@ -296,20 +296,14 @@ end
 -- CreateDrawerTabs：L2 抽屉顶部 5 页签一键切换栏（点击回调内懒加载各模块）
 ------------------------------------------------------------------
 local DRAWER_TABS = {
-    { key = "equip",     label = "英雄装备" },
     { key = "eqshop",    label = "装备商城" },
-    { key = "shop",      label = "补给商店" },
     { key = "army",      label = "军团强化" },
     { key = "challenge", label = "战场挑战" },
 }
 
 local function openDrawerByKey(key)
-    if key == "equip" then
-        require("ui.panel_equip").openModal()
-    elseif key == "eqshop" then
+    if key == "eqshop" then
         require("modules.shop_upgrade").openEquipShop()
-    elseif key == "shop" then
-        require("modules.shop_upgrade").openModal()
     elseif key == "army" then
         require("modules.army").openModal()
     elseif key == "challenge" then

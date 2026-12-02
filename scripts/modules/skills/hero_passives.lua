@@ -253,43 +253,58 @@ function HeroPassives.init()
         tryMountainCounter(hero, pid, ctx.source)
     end)
 
-    -- 2) 疾风·千刃每4次命中斩击 + 山丘 Damage.fire 受击反击
-    EventBus.on("ON_DAMAGE_POST", function(ctx)
-        if ctx.isSecondary then
+    -- 2) 疾风·千刃每4次命中斩击（普攻命中 + 技能命中）
+    ---@param source unit
+    ---@param target unit
+    local function addGaleHit(source, target)
+        local srcPid = source ~= nil and Equipment.getHeroPid(source) or nil
+        if srcPid == nil or passiveKeyOf(srcPid) ~= "gale"
+            or not Bridge.Unit.isAlive(source) or target == nil
+            or not Bridge.Unit.isAlive(target) then
             return
         end
-        local srcPid = ctx.source ~= nil and Equipment.getHeroPid(ctx.source) or nil
-        if srcPid ~= nil and passiveKeyOf(srcPid) == "gale" and Bridge.Unit.isAlive(ctx.source) and Bridge.Unit.isAlive(ctx.target) then
-            local hits = (_galeHits[srcPid] or 0) + 1
-            local opt = heroOptionOf(srcPid)
-            local icon = opt ~= nil and opt.passiveIcon or nil
-            if hits >= 4 then
-                _galeHits[srcPid] = 0
-                local lv = math.max(1, Bridge.Hero.getLevel(ctx.source) or 1)
-                local agiVal = math.max(0, Bridge.Hero.getAgi(ctx.source, true) or 0)
-                local dmg = 60 + lv * 12 + agiVal * 1.6
-                local tx, ty = Bridge.Unit.getXY(ctx.target)
-                local owner = Bridge.Player.owner(ctx.source)
-                Bridge.Effect.timed([[Abilities\Spells\Orc\Shockwave\ShockwaveMissile.mdx]], tx, ty, 0.45,
-                    { scale = 1.0, yawDeg = math.random(0, 359) }, { core = true })
-                Bridge.Effect.timed([[Abilities\Spells\Human\HolyBolt\HolyBoltSpecialArt.mdx]], tx, ty, 0.7, 1.2, { core = true })
-                Bridge.Effect.floatText("风刃追击 " .. math.floor(dmg) .. "!", tx, ty,
-                    { r = 170, g = 240, b = 255, size = 0.022, z = 55 })
-                local targets = Bridge.Unit.enumInRange(tx, ty, 220, function(u)
-                    return Bridge.Unit.isAlive(u) and not Bridge.Unit.isStructure(u) and Bridge.Unit.isEnemy(u, owner)
-                end)
-                for i = 1, #targets do
-                    Damage.fire {
-                        source = ctx.source, target = targets[i],
-                        amount = dmg, type = Damage.TYPE_MAGIC, element = "light", isSecondary = true,
-                    }
-                end
-                setPassiveHud(srcPid, "疾影连锋 0/4 (触发!)", 0, "第4次命中触发光刃追击 (220码光系AOE)", icon)
-            else
-                _galeHits[srcPid] = hits
-                setPassiveHud(srcPid, string.format("疾影连锋 %d/4", hits), hits / 4, "再命中 " .. (4 - hits) .. " 次斩出光刃", icon)
+        local hits = (_galeHits[srcPid] or 0) + 1
+        local opt = heroOptionOf(srcPid)
+        local icon = opt ~= nil and opt.passiveIcon or nil
+        if hits >= 4 then
+            _galeHits[srcPid] = 0
+            local lv = math.max(1, Bridge.Hero.getLevel(source) or 1)
+            local agiVal = math.max(0, Bridge.Hero.getAgi(source, true) or 0)
+            local dmg = 60 + lv * 12 + agiVal * 1.6
+            local tx, ty = Bridge.Unit.getXY(target)
+            local owner = Bridge.Player.owner(source)
+            Bridge.Effect.timed([[Abilities\Spells\Orc\Shockwave\ShockwaveMissile.mdx]], tx, ty, 0.45,
+                { scale = 1.0, yawDeg = math.random(0, 359) }, { core = true })
+            Bridge.Effect.timed([[Abilities\Spells\Human\HolyBolt\HolyBoltSpecialArt.mdx]], tx, ty, 0.7, 1.2, { core = true })
+            Bridge.Effect.floatText("风刃追击 " .. math.floor(dmg) .. "!", tx, ty,
+                { r = 170, g = 240, b = 255, size = 0.022, z = 55 })
+            local targets = Bridge.Unit.enumInRange(tx, ty, 220, function(u)
+                return Bridge.Unit.isAlive(u) and not Bridge.Unit.isStructure(u) and Bridge.Unit.isEnemy(u, owner)
+            end)
+            for i = 1, #targets do
+                Damage.fire {
+                    source = source, target = targets[i],
+                    amount = dmg, type = Damage.TYPE_MAGIC, element = "light", isSecondary = true,
+                }
             end
+            setPassiveHud(srcPid, "疾影连锋 0/4 (触发!)", 0, "第4次命中触发光刃追击 (220码光系AOE)", icon)
+        else
+            _galeHits[srcPid] = hits
+            setPassiveHud(srcPid, string.format("疾影连锋 %d/4", hits), hits / 4, "再命中 " .. (4 - hits) .. " 次斩出光刃", icon)
         end
+    end
+
+    -- 原生普攻命中（引擎自动攻击无法进入 Damage.fire，单独计数）
+    EventBus.on("ON_HERO_ATTACK_HIT", function(ctx)
+        addGaleHit(ctx.source, ctx.target)
+    end)
+
+    -- 技能/框架伤害命中（排除派生伤害与普攻派生伤害，避免同一次挥砍重复计数）
+    EventBus.on("ON_DAMAGE_POST", function(ctx)
+        if ctx.isSecondary or ctx.fromNativeAttack then
+            return
+        end
+        addGaleHit(ctx.source, ctx.target)
 
         local tgtPid = ctx.target ~= nil and Equipment.getHeroPid(ctx.target) or nil
         if tgtPid ~= nil then

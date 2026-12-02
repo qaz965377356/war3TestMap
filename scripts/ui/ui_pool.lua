@@ -25,7 +25,7 @@ local _lastAnyOpen = false
 
 ---互斥组：同组弹窗打开其一自动关闭其它
 local MUTEX_GROUPS = {
-    drawer = { "equip", "challenge", "shop", "eqshop", "army", "help" },
+    drawer = { "pet", "challenge", "eqshop", "army", "help" },
 }
 
 ---确保全屏暗幕遮罩在首个弹窗创建前生成（保证渲染层级位于所有弹窗之下）

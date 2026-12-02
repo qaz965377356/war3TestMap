@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import re
+import subprocess
 import sys
 import openpyxl
 
@@ -659,6 +660,227 @@ ITEM_RECORDS = [
 ]
 
 
+# 原生装备物品与吞噬丹/宠物：由 items_cfg.lua 生成，保证 Lua 配置与物编 rawcode 一致
+ITEMS_CFG_PATH = PROJECT_ROOT / "scripts" / "config" / "items_cfg.lua"
+
+STAT_LABELS = {
+    "dmg": "攻击", "hp": "生命", "armor": "护甲", "spd": "移速",
+    "str": "力量", "agi": "敏捷", "int": "智力",
+    "crit": "物暴", "critDmg": "物暴伤", "spellCrit": "法暴", "spellCritDmg": "法暴伤",
+    "cdr": "冷却缩减", "leech": "吸血", "thorn": "反伤",
+    "cleave": "顺劈", "split": "分裂箭", "regen": "每秒回复",
+}
+
+
+def _split_top_level_tables(block):
+    """按顶层花括号切分 Lua 表条目（字符串内的括号不计数）。"""
+    tables = []
+    depth = 0
+    start = None
+    in_str = False
+    esc = False
+    for i, ch in enumerate(block):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            if depth == 0:
+                start = i
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0 and start is not None:
+                tables.append(block[start:i + 1])
+                start = None
+    return tables
+
+
+def _field_str(block, name):
+    m = re.search(rf'\b{name}\s*=\s*"([^"]*)"', block)
+    return m.group(1) if m else None
+
+
+def _field_num(block, name):
+    m = re.search(rf'\b{name}\s*=\s*(-?\d+(?:\.\d+)?)', block)
+    return m.group(1) if m else None
+
+
+def load_equip_item_records():
+    """解析 items_cfg.lua，生成 54 条原生装备物品记录。"""
+    text = ITEMS_CFG_PATH.read_text(encoding="utf-8")
+
+    map_match = re.search(r"ItemsConfig\.itemTypeIds\s*=\s*\{(.*?)\n\}", text, re.S)
+    if not map_match:
+        raise RuntimeError("items_cfg.lua 中未找到 ItemsConfig.itemTypeIds")
+    type_ids = dict(re.findall(r'(\w+)\s*=\s*"(E\d{3})"', map_match.group(1)))
+
+    items_match = re.search(r"ItemsConfig\.items\s*=\s*\{(.*?)\n---@type table<string, table>",
+                            text, re.S)
+    if not items_match:
+        raise RuntimeError("items_cfg.lua 中未找到 ItemsConfig.items")
+    item_blocks = _split_top_level_tables(items_match.group(1))
+
+    records = []
+    seen_type_ids = set()
+    for block in item_blocks:
+        cfg_id = _field_str(block, "id")
+        name = _field_str(block, "name")
+        rarity = _field_num(block, "rarity")
+        icon = re.search(r'icon\s*=\s*ICON\s*\.\.\s*"([^"]+)"', block)
+        if cfg_id is None or name is None or rarity is None or icon is None:
+            raise RuntimeError(f"装备条目解析失败: {block[:120]}")
+        type_id = type_ids.get(cfg_id)
+        if type_id is None:
+            raise RuntimeError(f"装备 {cfg_id} 缺少 itemTypeIds 映射")
+        if type_id in seen_type_ids:
+            raise RuntimeError(f"物品类型 ID 重复: {type_id}")
+        seen_type_ids.add(type_id)
+
+        stats_block = re.search(r"stats\s*=\s*\{(.*?)\}", block, re.S)
+        stat_parts = []
+        if stats_block:
+            for key, val in re.findall(r"(\w+)\s*=\s*(-?\d+(?:\.\d+)?)", stats_block.group(1)):
+                label = STAT_LABELS.get(key, key)
+                suffix = "%" if key in ("crit", "critDmg", "spellCrit", "spellCritDmg",
+                                        "cdr", "leech", "cleave") else ""
+                stat_parts.append(f"{label}+{val}{suffix}")
+        enchant = _field_str(block, "enchant")
+        if enchant:
+            stat_parts.append(f"附魔:{enchant}")
+
+        ubertip = "基础属性：" + ("  ".join(stat_parts) if stat_parts else "无")
+        ubertip += "|n在装备宠物处可升星 / 洗炼 / 合成 / 吞噬。"
+
+        records.append({
+            "customId": type_id,
+            "baseId": "rat6",
+            "Name": name,
+            "Art": "ReplaceableTextures\\CommandButtons\\" + icon.group(1),
+            "class": "Permanent",
+            "Level": int(float(rarity)),
+            "oldLevel": int(float(rarity)),
+            "goldcost": 0,
+            "lumbercost": 0,
+            "sellable": 0,
+            "pawnable": 0,
+            "droppable": 1,
+            "drop": 0,
+            "usable": 0,
+            "perishable": 0,
+            "pickRandom": 0,
+            "powerup": 0,
+            "morph": 0,
+            "stockMax": 0,
+            "stockRegen": 0,
+            "stockStart": 0,
+            "abilList": "jne0",
+            "Tip": name,
+            "Ubertip": ubertip,
+            "Description": "装备",
+        })
+
+    expected = set(type_ids.values())
+    if seen_type_ids != expected:
+        raise RuntimeError(
+            f"装备与 itemTypeIds 数量不一致: items={len(seen_type_ids)} map={len(expected)}")
+    if len(records) != 54:
+        raise RuntimeError(f"装备物品记录数应为 54，实际 {len(records)}")
+    return records
+
+
+EQUIP_ITEM_RECORDS = load_equip_item_records()
+
+DEVOUR_PILL_RECORD = {
+    "customId": "E000",
+    "baseId": "rat6",
+    "Name": "吞噬丹",
+    "Art": r"NPC图标\装备抽奖\吞噬丹_64x64.blp",
+    "class": "Charged",
+    "Level": 1,
+    "oldLevel": 1,
+    "goldcost": 0,
+    "lumbercost": 0,
+    "sellable": 0,
+    "pawnable": 0,
+    "droppable": 1,
+    "drop": 0,
+    "usable": 0,
+    "perishable": 0,
+    "pickRandom": 0,
+    "powerup": 0,
+    "morph": 0,
+    "stockMax": 0,
+    "stockRegen": 0,
+    "stockStart": 0,
+    "abilList": "jne0",
+    "uses": 1,
+    "Tip": "吞噬丹",
+    "Ubertip": "在装备宠物处消耗：永久吞噬一件装备的属性与技能，装备不再占用装备栏。",
+    "Description": "吞噬丹",
+}
+
+PET_UNIT_RECORD = {
+    "customId": "npet",
+    "baseId": "nshe",
+    "Name": "装备宠物",
+    "Propernames": "装备宠物",
+    "nameCount": 1,
+    "EditorSuffix": "装备",
+    "race": "critters",
+    "useClickHelper": 1,
+    "goldcost": 0,
+    "lumbercost": 0,
+    "fused": 0,
+    "HP": 50000,
+    "def": 100,
+    "spd": 0,
+    "minSpd": 0,
+    "maxSpd": 0,
+    "canFlee": 0,
+    "canSleep": 0,
+    "dropItems": 0,
+    "hostilePal": 0,
+    "bountyplus": 0,
+    "points": 0,
+    "Requires": "_",
+    "Requires1": "_",
+    "Requires2": "_",
+    "modelScale": 1.2,
+    "Art": r"ReplaceableTextures\CommandButtons\BTNSheep.blp",
+    "Tip": "装备宠物",
+    "Ubertip": "选中后打开装备养成与吞噬图鉴。",
+    "Description": "装备宠物",
+}
+
+NOOP_ITEM_ABILITY = {
+    "customId": "jne0",
+    "baseId": "AIat",
+    "Name": "装备载体",
+    "EditorSuffix": "(装备)",
+    "item": 1,
+    "hero": 0,
+    "race": "other",
+    "levels": 1,
+    "Art": "None",
+    "TargetArt": "None",
+    "CasterArt": "None",
+    "Targetattach": "None",
+    "Casterattach": "None",
+    "Tip1": "装备载体",
+    "Ubertip1": "占位被动，不提供任何属性。",
+    "Cool1": 0,
+    "Cost1": 0,
+    "DataA1": 0,
+}
+
+
 def build_header_map(ws):
     """解析第 1 行表头中的 [fieldKey] 到列序号映射。"""
     col_map = {}
@@ -713,6 +935,25 @@ def upsert_rows(ws, records):
         print(f"[{ws.title}] 已更新行 {target_row}: {cid} ({rec.get('Name', '')})")
 
 
+def normalize_xlsx_with_excel(path):
+    """openpyxl 保存的 inlineStr 结构 xlsx2slk 无法解析，用 Excel 另存一次恢复标准结构。"""
+    ps = (
+        "$ErrorActionPreference='Stop';"
+        f"$p='{path}';"
+        "$x=New-Object -ComObject Excel.Application;"
+        "$x.Visible=$false;$x.DisplayAlerts=$false;"
+        "$wb=$x.Workbooks.Open($p);$wb.Save();$wb.Close($false);$x.Quit()"
+    )
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps],
+            check=True, capture_output=True, text=True,
+        )
+        print("已用 Excel 规范化 xlsx（保证 xlsx2slk 可解析）")
+    except Exception as exc:
+        print(f"警告: Excel 规范化失败，xlsx2slk 可能无法解析: {exc}", file=sys.stderr)
+
+
 def main():
     if not XLSX_PATH.exists():
         print(f"未找到物编表格: {XLSX_PATH}", file=sys.stderr)
@@ -721,11 +962,12 @@ def main():
     wb = openpyxl.load_workbook(XLSX_PATH)
     unit_ws = wb["单位"]
     ensure_column(unit_ws, "Levels", "等级上限 - 英雄")
-    upsert_rows(unit_ws, UNIT_RECORDS)
-    upsert_rows(wb["技能"], SKILL_RECORDS)
-    upsert_rows(wb["物品"], ITEM_RECORDS)
+    upsert_rows(unit_ws, UNIT_RECORDS + [PET_UNIT_RECORD])
+    upsert_rows(wb["技能"], SKILL_RECORDS + [NOOP_ITEM_ABILITY])
+    upsert_rows(wb["物品"], ITEM_RECORDS + [DEVOUR_PILL_RECORD] + EQUIP_ITEM_RECORDS)
     wb.save(XLSX_PATH)
     print(f"已保存物编表格: {XLSX_PATH}")
+    normalize_xlsx_with_excel(XLSX_PATH)
     return 0
 
 

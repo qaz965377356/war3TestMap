@@ -15,7 +15,8 @@ local AITeam = require "modules.ally_ai"
 local AllyBase = require "modules.ally_base"
 local EnemyBase = require "modules.enemy_base"
 local Equipment = require "modules.equip_system"
-local EquipUI = require "ui.panel_equip"
+local PetUI = require "ui.panel_pet"
+local ItemTip = require "ui.native_item_tip"
 local Army = require "modules.army"
 local EnemyScaling = require "modules.enemy_scaling"
 local BuffManager = require "core.buff_manager"
@@ -72,7 +73,8 @@ function Game.start()
     safeInit("HeroHawke", HeroHawke, "init")
     safeInit("HeroPassives", HeroPassives, "init")
     safeInit("Commands", Commands, "init")
-    safeInit("EquipUI", EquipUI, "init")
+    safeInit("PetUI", PetUI, "init")
+    safeInit("ItemTip", ItemTip, "init")
     safeInit("Army", Army, "init")
     safeInit("EnemyScaling", EnemyScaling, "init")
     safeInit("BuffManager", BuffManager, "init")
@@ -90,7 +92,7 @@ function Game.start()
         10
     )
     Bridge.Player.broadcast(
-        Bridge.Util.colorText("66ccff", "英雄自带 Q/W/E/R 四个自定义技能；左侧「战术指令」可回城/强化/建塔，「装备商店」购买药水与装备（-eq 穿戴）；基地西侧魔法宝库可购买挑战令（-chal 查看详情）。"),
+        Bridge.Util.colorText("66ccff", "英雄自带 Q/W/E/R 四个自定义技能；左侧「战术指令」可回城/强化/建塔；装备直接进英雄 6 格物品栏，选中基地旁「装备宠物」可升星/合成/吞噬（-eq 打开）；基地西侧魔法宝库可购买挑战令（-chal 查看详情）。"),
         10
     )
     Bridge.Log.info("[Defense] 简单防守图启动完成")

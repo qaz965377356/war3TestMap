@@ -231,6 +231,13 @@ function unitExt.orderPoint(u, order, x, y)
     end
 end
 
+---无目标指令（雷霆一击/化身/召唤水元素等即时技能）
+function unitExt.orderInstant(u, order)
+    if u ~= nil and u ~= 0 and order ~= nil and type(jass.IssueImmediateOrder) == "function" then
+        pcall(jass.IssueImmediateOrder, u, order)
+    end
+end
+
 ---目标指令
 function unitExt.orderTarget(u, order, target)
     if u ~= nil and u ~= 0 and order ~= nil and target ~= nil then
@@ -368,6 +375,53 @@ function Bridge.Item.addById(unit, itemIdInt)
         return jass.UnitAddItemById(unit, itemIdInt)
     end
     return nil
+end
+
+---读取单位原生物品栏格数（缺失 API 时返回 0，兼容易测试环境）
+function Bridge.Item.inventorySize(unit)
+    if unit == nil or unit == 0 or type(jass.UnitInventorySize) ~= "function" then
+        return 0
+    end
+    return jass.UnitInventorySize(unit) or 0
+end
+
+---读取单位指定原生物品格（pos 从 0 开始）
+function Bridge.Item.inSlot(unit, pos)
+    if unit == nil or unit == 0 or type(jass.UnitItemInSlot) ~= "function" then
+        return nil
+    end
+    return jass.UnitItemInSlot(unit, pos)
+end
+
+---读取物品类型 ID
+function Bridge.Item.typeId(item)
+    if item == nil or item == 0 or type(jass.GetItemTypeId) ~= "function" then
+        return 0
+    end
+    return jass.GetItemTypeId(item) or 0
+end
+
+---在地面创建物品
+function Bridge.Item.createAt(itemIdInt, x, y)
+    if itemIdInt == nil or type(jass.CreateItem) ~= "function" then
+        return nil
+    end
+    return jass.CreateItem(itemIdInt, x, y)
+end
+
+---从指定原生物品格移除物品（不销毁）
+function Bridge.Item.removeFromSlot(unit, pos)
+    if unit == nil or unit == 0 or type(jass.UnitRemoveItemFromSlot) ~= "function" then
+        return nil
+    end
+    return jass.UnitRemoveItemFromSlot(unit, pos)
+end
+
+---销毁物品句柄
+function Bridge.Item.destroy(item)
+    if item ~= nil and item ~= 0 and type(jass.RemoveItem) == "function" then
+        jass.RemoveItem(item)
+    end
 end
 
 ---建筑桥接（金矿储量等）
@@ -630,6 +684,21 @@ function Bridge.UI.setSimpleFrameVisible(frame, show)
     end
     local ok = pcall(fn, frame, show == true)
     return ok
+end
+
+---获取原生物品栏第 slot 格的按钮（不可用返回 nil）
+---@param slot integer 格位索引（按引擎实际 0/1 基，由调用方探测）
+---@return any|nil
+function Bridge.UI.getInventoryBarButton(slot)
+    local fn = japiFn("DzGetInventoryBarButton")
+    if fn == nil then
+        return nil
+    end
+    local ok, frame = pcall(fn, slot)
+    if ok and validFrame(frame) then
+        return frame
+    end
+    return nil
 end
 
 ---获取原生头像框架（自绘状态栏的锚点）；不可用返回 nil

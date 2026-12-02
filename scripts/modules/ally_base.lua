@@ -13,8 +13,8 @@ local AllyBase = {}
 local BASE_Y = -2350
 local BASE_SPACING = 1050
 local INCOME_INTERVAL = 2.0
-local INCOME_GOLD = 25
-local UNIT_CAP = 9
+local INCOME_GOLD = 40
+local UNIT_CAP = 12
 local NEUTRAL_PASSIVE = 15
 
 -- 每个 AI 队友搭配一名人类英雄
@@ -74,7 +74,7 @@ local function buildBase(p, x, index)
         AITeam.learnHeroSkills(hero, heroId)
         local heroStats = {
             maxHp = 1500 + index * 120,
-            maxMana = 320,
+            maxMana = 480 + index * 40,
             damage = 34 + index * 5,
             armor = 4,
             moveSpeed = 290,
@@ -100,20 +100,20 @@ local function buildBase(p, x, index)
     }
 end
 
----按当前波数选择训练兵种与费用（我方常规部队数值略低于敌方）
+---按当前波数选择训练兵种与费用（属性随波数成长，中后期仍能形成有效战力）
 ---@param wave integer
 ---@return string typeId, integer cost, table stats
 local function getTrainConfig(wave)
-    local maxHp = 450 + wave * 60
-    local damage = 15 + wave * 4
-    local armor = 3 + math.floor(wave / 2)
+    local maxHp = 560 + wave * 150
+    local damage = 17 + wave * 7
+    local armor = 3 + math.floor((wave + 1) / 2)
 
     if wave <= 2 then
         return "hfoo", 120, { maxHp = maxHp, damage = damage, armor = armor, moveSpeed = 270 }
     elseif wave <= 4 then
         return "hrif", 180, { maxHp = maxHp - 50, damage = damage + 6, armor = armor, moveSpeed = 270 }
     else
-        return "hkni", 240, { maxHp = maxHp + 200, damage = damage + 10, armor = armor + 2, moveSpeed = 285 }
+        return "hkni", 240, { maxHp = maxHp + 250, damage = damage + 10, armor = armor + 2, moveSpeed = 285 }
     end
 end
 
@@ -122,9 +122,9 @@ end
 ---@return integer cost, table stats
 local function getMortarConfig(wave)
     return 240, {
-        maxHp = 420 + wave * 70,
-        damage = 26 + wave * 8,
-        armor = math.floor(wave / 4),
+        maxHp = 520 + wave * 140,
+        damage = 30 + wave * 10,
+        armor = 2 + math.floor(wave / 4),
         moveSpeed = 270,
     }
 end
@@ -186,7 +186,7 @@ local function trainTick()
         return
     end
 
-    local interval = math.max(5.0, 10.0 - Defense.state.currentWave * 0.8)
+    local interval = math.max(4.0, 9.0 - Defense.state.currentWave * 0.8)
     for i = 1, #_bases do
         local base = _bases[i]
         base.trainAccum = base.trainAccum + 1
