@@ -66,11 +66,11 @@ local VFX_ARCANE_CAST = [[Abilities\Spells\NightElf\Starfall\StarfallCaster.mdx]
 local VFX_BRILLIANCE  = [[Abilities\Spells\Human\Brilliance\Brilliance.mdl]]
 local VFX_DOOM        = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]]
 local ELEMENT_SOUNDS = {
-    fire = [[Sound\Spells\FlameStrike.wav]],
-    frost = [[Sound\Spells\FrostNova.wav]],
-    thunder = [[Sound\Spells\ChainLightning.wav]],
+    fire = [[Abilities\Spells\Human\FlameStrike\FlameStrikeBirth1.wav]],
+    frost = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget1.wav]],
+    thunder = [[Abilities\Spells\Orc\ChainLightning\ChainLightning1.wav]],
 }
-local SOUND_PRISM = [[Sound\Spells\Starfall.wav]]
+local SOUND_PRISM = [[Abilities\Spells\NightElf\Starfall\StarfallCaster1.wav]]
 local ENABLE_DYNAMIC_ICONS = true
 local MAX_HIT_FX = 6
 local AREA_Q = 260
@@ -235,8 +235,8 @@ local function castElementShift(caster)
 
     pcall(Bridge.Unit.setAnimation, caster, "spell")
     local hx, hy = Bridge.Unit.getXY(caster)
-    Bridge.Effect.timed(VFX_RUNE_RING, hx, hy, 0.65, { scale = 0.55, z = 8 }, { core = true })
-    Bridge.Effect.timed(ELEMENT_BLOOM_FX[st.element] or ELEMENT_BLOOM_FX.fire, hx, hy, 0.55, { scale = 0.45, z = 12 }, { core = true })
+    Bridge.Effect.timed(VFX_RUNE_RING, hx, hy, 0.65, { scale = 0.55 }, { core = true })
+    Bridge.Effect.timed(ELEMENT_BLOOM_FX[st.element] or ELEMENT_BLOOM_FX.fire, hx, hy, 0.55, { scale = 0.45 }, { core = true })
     playElementSound(st.element, hx, hy)
     local col = ELEMENT_COLORS[st.element] or ELEMENT_COLORS.fire
     Bridge.Effect.floatText("切换元素：【" .. (ELEMENT_LABELS[st.element] or st.element) .. "】", hx, hy,
