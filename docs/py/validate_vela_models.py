@@ -105,6 +105,7 @@ def _check_resource_hygiene() -> None:
         assert p.is_file(), f"缺少图标文件: {p}"
         expected = Image.open(ART / "icons" / "final" / f"{p.stem}.png").convert("RGBA")
         decode_and_verify_blp1(p, expected)
+        assert p.stat().st_size <= 8192, f"{p.name}: 图标体积超限 ({p.stat().st_size} bytes > 8192)"
     for active_btn in ACTIVE_ICON_BLPS:
         dis_rel = disabled_icon_game_path(active_btn)
         assert (RESOURCE_ROOT / dis_rel.replace("\\", "/")).is_file(), f"缺少对应禁用图标: {dis_rel}"
@@ -182,6 +183,7 @@ def validate():
     _check_imp_ini()
 
     icon_kb = sum(icon_resource_path(p).stat().st_size for p in ICON_GAME_PATHS) / 1024.0
+    assert icon_kb <= 100.0, f"20 张维拉图标总体积超限: {icon_kb:.1f}KB > 100.0KB"
     tex_kb = sum((OUT / "textures" / t).stat().st_size for t in TEXTURE_BLPS) / 1024.0
     mdx_kb = sum((OUT / "models" / m).stat().st_size for m in MODEL_MDXS) / 1024.0
     print(

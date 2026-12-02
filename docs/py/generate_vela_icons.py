@@ -15,9 +15,14 @@ from vela_asset_manifest import (
     icon_resource_path,
 )
 from war3_art_lib import (
+    ICON_GAME_SIZE,
+    ICON_HUD_SIZE,
+    ICON_JPEG_QUALITY_ACTIVE,
+    ICON_JPEG_QUALITY_DISABLED,
     ICON_MASTER_SIZE,
     apply_icon_frame,
     decode_and_verify_blp1,
+    decode_blp1_to_rgba,
     disabled_icon_game_path,
     draw_soft_glow,
     finalize_icon,
@@ -148,7 +153,16 @@ def symbol(img, kind, accent):
     return img
 
 
-def generate():
+def generate(
+    *,
+    fmt: str = "auto",
+    quality: int = ICON_JPEG_QUALITY_ACTIVE,
+    disabled_quality: int = ICON_JPEG_QUALITY_DISABLED,
+    hud_size: int = ICON_HUD_SIZE,
+) -> None:
+    cmd_fmt = "jpeg" if fmt == "auto" else fmt
+    hud_fmt = "paletted" if fmt == "auto" else fmt
+
     specs = []
     for kind in ("Burst", "Nova"):
         for element, color in COLORS.items():
@@ -165,56 +179,131 @@ def generate():
         framed.save(ART / "icons" / f"{name}.png")
 
         btn_name = f"BTN{name}.blp"
-        btn_final = finalize_icon(framed, opaque=True)
+        btn_final = finalize_icon(
+            framed,
+            opaque=True,
+            size=ICON_GAME_SIZE,
+            quantize=(cmd_fmt == "paletted"),
+        )
         btn_final.save(ART / "icons" / "final" / f"{btn_name[:-4]}.png")
-        write_and_verify_blp(icon_resource_path(f"vela\\icons\\{btn_name}"), btn_final)
+        write_and_verify_blp(
+            icon_resource_path(f"vela\\icons\\{btn_name}"),
+            btn_final,
+            fmt=cmd_fmt,
+            quality=quality,
+            has_alpha=False,
+        )
 
         dis_game_path = disabled_icon_game_path(btn_name)
         dis_stem = Path(dis_game_path.replace("\\", "/")).stem
-        dis_final = make_disabled_icon(btn_final)
+        dis_final = make_disabled_icon(btn_final, quantize=(cmd_fmt == "paletted"))
         dis_final.save(ART / "icons" / "final" / f"{dis_stem}.png")
-        write_and_verify_blp(icon_resource_path(dis_game_path), dis_final)
+        write_and_verify_blp(
+            icon_resource_path(dis_game_path),
+            dis_final,
+            fmt=cmd_fmt,
+            quality=disabled_quality,
+            has_alpha=False,
+        )
 
     for element, color in COLORS.items():
         canvas = Image.new("RGBA", (ICON_MASTER_SIZE, ICON_MASTER_SIZE), (0, 0, 0, 0))
         source = symbol(canvas, "Element", color)
         source.save(ART / "icons" / f"VelaElement{element}.png")
-        final = finalize_icon(source, opaque=False)
+        final = finalize_icon(
+            source,
+            opaque=False,
+            size=hud_size,
+            quantize=(hud_fmt == "paletted"),
+        )
         final.save(ART / "icons" / "final" / f"VelaElement{element}.png")
-        write_and_verify_blp(icon_resource_path(f"vela\\icons\\VelaElement{element}.blp"), final)
+        write_and_verify_blp(
+            icon_resource_path(f"vela\\icons\\VelaElement{element}.blp"),
+            final,
+            fmt=hud_fmt,
+            quality=quality,
+            has_alpha=True,
+        )
 
     canvas = Image.new("RGBA", (ICON_MASTER_SIZE, ICON_MASTER_SIZE), (0, 0, 0, 0))
     source = symbol(canvas, "Prism", "#B86BFF")
     source.save(ART / "icons" / "VelaPrism.png")
-    final = finalize_icon(source, opaque=False)
+    final = finalize_icon(
+        source,
+        opaque=False,
+        size=hud_size,
+        quantize=(hud_fmt == "paletted"),
+    )
     final.save(ART / "icons" / "final" / "VelaPrism.png")
-    write_and_verify_blp(icon_resource_path("vela\\icons\\VelaPrism.blp"), final)
+    write_and_verify_blp(
+        icon_resource_path("vela\\icons\\VelaPrism.blp"),
+        final,
+        fmt=hud_fmt,
+        quality=quality,
+        has_alpha=True,
+    )
 
 
 def contact_sheet():
     cell = 160
     sheet = Image.new("RGBA", (4 * cell, 5 * cell), "#0A0E16")
     draw = ImageDraw.Draw(sheet)
+    by_name = {
+        Path(gp.replace("\\", "/")).name: icon_resource_path(gp)
+        for gp in ICON_GAME_PATHS
+    }
     for index, name in enumerate(ICON_BLPS):
-        img = Image.open(ART / "icons" / "final" / f"{name[:-4]}.png").convert("RGBA")
+        blp_path = by_name[name]
+        img = decode_blp1_to_rgba(blp_path)
         img = img.resize((112, 112), Image.Resampling.NEAREST)
         x = (index % 4) * cell
         y = (index // 4) * cell
         sheet.alpha_composite(img, (x + 24, y + 8))
-        label = name[:-4].replace("Vela", "")
-        draw.text((x + 8, y + 126), label, fill="#E7BD63")
+        kb = blp_path.stat().st_size / 1024.0
+        short = name[:-4].replace("Vela", "").replace("DISBTN", "DIS:")
+        label = f"{short} ({kb:.1f}K)"
+        draw.text((x + 6, y + 126), label, fill="#E7BD63")
     sheet.save(ART / "previews" / "vela-icons.png")
 
 
 def main():
     parser = argparse.ArgumentParser(description="生成并校验维拉技能与状态栏图标")
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument(
+        "--format",
+        choices=("auto", "jpeg", "paletted"),
+        default="auto",
+        help="BLP1 编码：auto 为命令栏用 BLP1 JPEG、HUD 用 32×32 无损调色板",
+    )
+    parser.add_argument(
+        "--quality",
+        type=int,
+        default=ICON_JPEG_QUALITY_ACTIVE,
+        help=f"亮态命令栏图标 JPEG 质量 (默认 {ICON_JPEG_QUALITY_ACTIVE})",
+    )
+    parser.add_argument(
+        "--disabled-quality",
+        type=int,
+        default=ICON_JPEG_QUALITY_DISABLED,
+        help=f"禁用态 DISBTN JPEG 质量 (默认 {ICON_JPEG_QUALITY_DISABLED})",
+    )
+    parser.add_argument(
+        "--hud-size",
+        type=int,
+        default=ICON_HUD_SIZE,
+        help=f"状态栏透明 HUD 图标边长 (默认 {ICON_HUD_SIZE})",
+    )
     args = parser.parse_args()
     (ART / "icons" / "final").mkdir(parents=True, exist_ok=True)
     (ART / "previews").mkdir(parents=True, exist_ok=True)
 
     if not args.verify_only:
-        generate()
+        generate(
+            fmt=args.format,
+            quality=args.quality,
+            disabled_quality=args.disabled_quality,
+            hud_size=args.hud_size,
+        )
 
     for game_path in ICON_GAME_PATHS:
         path = icon_resource_path(game_path)
@@ -229,7 +318,8 @@ def main():
 
     if not args.verify_only:
         contact_sheet()
-    print(f"完成: {len(ICON_GAME_PATHS)} 张维拉图标 BLP 校验通过（含 8 张标准 DISBTN 目录）")
+    total_kb = sum(icon_resource_path(gp).stat().st_size for gp in ICON_GAME_PATHS) / 1024.0
+    print(f"完成: {len(ICON_GAME_PATHS)} 张维拉图标 BLP 校验通过（含 8 张标准 DISBTN 目录, 总计 {total_kb:.1f}KB）")
 
 
 if __name__ == "__main__":
