@@ -49,18 +49,20 @@ Blender 3.4.1 + tw1lac/mdl-exporter 3.4
 | 动画 | 成对时间线标记；`name` 与 `seq_name` 同设；构建时暂停自动同步 | 每个预期序列恰好一份 |
 | 转换 | MDL→MDX，并做一次 MDX→MDL 往返 | MDX 800、序列和路径不变 |
 | 导入 | 同步 `imp.ini`，按需改物编与 Lua | 文件存在、路径唯一、无重复项 |
+| 范围/音效 | 伤害半径与模型缩放共用常量；3D 音效按施法/波次触发 | 外圈半径一致，无逐目标叠音 |
 | 验收 | Lua 语法/逻辑检查，随后 KKWE 实测 | 无绿色方块、动画和性能正确 |
 
 ## 项目实例
 
 维拉已经提供可复制的实现：
 
-- `docs/py/vela_asset_manifest.py`：32 项资源清单。
+- `docs/py/vela_asset_manifest.py`：38 项资源清单，含 9 模型与 9 纹理。
 - `docs/py/generate_vela_icons.py`：20 张 BTN/DISBTN 与状态栏 BLP。
 - `docs/py/generate_vela_textures.py`：模型纹理及二进制校验。
 - `docs/blender/build_vela_effects.py`：独立场景、UV、材质、动画、预览和 MDL。
-- `docs/py/validate_vela_models.py`：MDX 800 与相对路径检查。
+- `docs/py/validate_vela_models.py`：MDX 800、序列唯一性与相对路径检查。
 - `docs/py/sync_vela_imports.py`：幂等同步及 INI 转义。
+- `docs/py/compose_vela_previews.py`：九模型总览和元素绽放合成预览。
 
 复制时保留目录边界、校验和动画同步保护，只替换英雄键名、图案、几何、颜色与文件名。
 
@@ -75,4 +77,7 @@ Blender 3.4.1 + tw1lac/mdl-exporter 3.4
 | 手工加序列却不设 `name` | 同时设置 `name` 和 `seq_name`，并在构建期间暂停自动同步 |
 | 模型只剩中心或符文点 | 检查 UV 是否采样到透明区，不要先增大亮度 |
 | `imp.ini` 与 Lua 使用相同文本转义 | Lua/物编单反斜杠，INI 双反斜杠 |
+| 凭预览感觉设置技能范围 | 从 MDL 顶点计算最大 XY 半径，按作用半径÷模型半径缩放，并与伤害筛选共用常量 |
+| 每个命中目标都播放音效 | 只按施法/阶段/波次播放 3D 音效，使用节流与结束回收 |
+| 模型预览里看不到原版元素爆裂 | 预览只含原创 MDX；原版效果由 Lua 叠加，完整表现必须进 KKWE 检查 |
 | 在 macOS 上声称完成游戏验收 | Windows/KKWE 实测缺失时明确标记未验证 |

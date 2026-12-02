@@ -148,6 +148,7 @@ for mdl in docs/art/vela/mdl/*.mdl; do
   "$WAR3MDLX" --mdl2x -f "$mdl" "map/resource/vela/models/$name.mdx"
 done
 "$PYTHON" docs/py/validate_vela_models.py
+"$PYTHON" docs/py/compose_vela_previews.py
 ```
 
 Windows PowerShell：
@@ -160,6 +161,7 @@ Get-ChildItem docs\art\vela\mdl\*.mdl | ForEach-Object {
   & $env:WAR3MDLX --mdl2x -f $_.FullName $out
 }
 py -3 docs/py/validate_vela_models.py
+py -3 docs/py/compose_vela_previews.py
 ```
 
 Blender 导出调用：
@@ -252,7 +254,28 @@ Windows 再按 `docs/新框架说明.md` 使用项目 `tools/xlsx2slk.exe` 和 `
 
 Windows 的 `luac` 命令要求已有 Lua 可执行文件并加入 PATH，可先运行 `where.exe luac` 检查；不要假定 Rust 会安装 Lua。
 
-## 8. 建模检查点
+## 8. 范围与音效
+
+范围必须使用可计算约束：
+
+```text
+模型缩放 = 技能实际作用半径 ÷ 模型最大 XY 半径
+```
+
+- 从最终 MDL 的顶点计算模型最大 XY 半径；伤害筛选与视觉缩放共用技能半径常量。
+- 维拉 Q/E/R 为 260/380/420；符文环/收缩环/棱镜星阵为 140/180/190；火/冰/雷绽放为 110/115.5/126。
+- 原版中心爆裂只负责命中质感，自定义最外层法阵负责范围边界。
+- 无范围技能不强制放大，例如 W 保持小型切换反馈。
+
+音效使用项目的 3D 位置接口：
+
+```lua
+Bridge.PlaySoundAt(path, x, y, z, cooldown)
+```
+
+该接口带同路径节流、3D 位置、距离衰减、105/127 音量和播放结束回收。Q/W/E 每次施法一次当前元素音效；R 开场一次星落，每波一次当前元素音效。不要按命中目标数量播放。原版音效路径、音量与传播距离必须进入 KKWE 试听，文件存在性不能由 Lua 桩证明。
+
+## 9. 建模检查点
 
 - 每模型独立 Scene，避免共享时间线状态。
 - 网格父节点使用 `Bone_Root`，材质写 `material.mdl_layers`。
