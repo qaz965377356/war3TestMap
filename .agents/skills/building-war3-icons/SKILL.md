@@ -16,7 +16,8 @@ description: Use when drawing, generating, converting, importing, or integrating
 路线 B（有生图能力）：512×512+ 源图生成 → 裁切 + 边框合成
    ↓
 docs/py/war3_art_lib.py / docs/py/build_war3_icons.py
-   ↓  LANCZOS 64×64 + RGB 独立量化（保留 8-bit Alpha）
+   ├─ 命令栏 BTN/DIS*：LANCZOS 64×64 → BLP1 JPEG (comp=0, flags=0, 亮态 q=65 / 禁用 q=50, ~2.3~5.1 KB)
+   └─ 透明状态 HUD：  LANCZOS 32×32 → 无损调色板 BLP1 (comp=1, flags=8, ~3.8 KB, 无白/黑边溢色)
    ├─ 亮态 / HUD：map/resource/<group>/icons/*.blp
    └─ 禁用态：    map/resource/ReplaceableTextures/CommandButtonsDisabled/DIS*.blp
    ↓
@@ -56,17 +57,20 @@ map/table/imp.ini + 物编.xlsx (Art) / Bridge.setAbilityArt / DzFrame UI
 1. **`DISBTN` / `DISPASBTN` 必须放在 War3 固定禁用目录**：命令栏禁用图标无论 `BTN`/`PASBTN` 存放在什么子目录，引擎冷却/缺蓝/眩晕/沉默时**只会**按文件名去 `ReplaceableTextures\CommandButtonsDisabled\DISBTN<名称>.blp`（或 `DISPASBTN<名称>.blp`）读取。禁止把 `DISBTN*` 留在 `map/resource/<hero>/icons/`，必须落盘 `map/resource/ReplaceableTextures/CommandButtonsDisabled/` 并以此路径写进 `imp.ini`。
 2. **命令栏图标全不透明（`alpha=255`），贴合边缘无暗缝**：`BTN` / `DISBTN` / `PASBTN` / `DISPASBTN` 必须四边铺满不留透明角落（否则命令槽显示黑边或透底错乱）；只有自绘 `DzFrame` HUD/状态栏/Buff 图标才允许保留透明通道且无需 `DIS*`。
 3. **区分 `DISBTN` 与物编 `Unart`**：`DISBTN` 是引擎自动查找的冷却/不可用灰化图；物编 `Unart` 是开关技能“关闭状态”的另一张主动图标，不能混用。
-4. **BLP1 量化保留 8-bit Alpha**：统一用 `war3_art_lib.encode_blp1_paletted` 与 `quantize_rgb_keep_alpha`（仅量化 RGB、保留完整 8-bit Alpha），每张做 `decode_and_verify_blp1` 反解校验和 64×64 接触表目视确认。
+4. **紧凑 BLP1 编码与头规范**：
+   - 命令栏不透明图标默认用 `war3_art_lib.encode_blp1_jpeg`（`compression=0, flags=0, pictureType=5, pictureSubType=1`，4 通道 raw BGRA DCT 且共享 JPEG 头 `<= 624B`、无 `APP14` 标记，保留完整 7 级 mipmap 链），亮态默认 `quality=65`（约 4.2–5.1 KB）、禁用态 `quality=50`（约 2.3–2.8 KB）；如需绝对无损可选 `--format paletted`（`flags=0, pictureType=5`, 6.5 KB）。
+   - 透明底 HUD / 状态图标默认 `32×32` + `encode_blp1_paletted(..., include_alpha=True)`（`compression=1, flags=8`, `3.82 KB`）配合 `quantize_rgb_keep_alpha`（仅量化 RGB、保留完整 8-bit Alpha，消除 JPEG 透明边振铃）。
+   - 每张均须经 `decode_and_verify_blp1`（JPEG 核验 PSNR/MAE 与每层 mipmap，调色板核验像素精度）及真实 BLP1 反解接触表目视确认。
 5. **物编修改边界与同步提示**：静态图标仅改 `物编.xlsx`（禁止手改 `.w3a/.w3t/.w3u` 或 SLK），并提醒在 Windows 用 `tools/xlsx2slk.exe -x .\物编.xlsx -o .\map\map` 重新导出；修改代码或路径前确认 `map/table/imp.ini` 双向同步无重复。
 
 ## 图标类型与规格总表
 
-| 类型 (`--kind`) | 文件名与游戏路径 | 边框 (`--frame`) | Alpha 要求 | 是否生成禁用图 | 典型用途 |
-| --- | --- | --- | --- | --- | --- |
-| `btn` | `<group>\icons\BTN<Name>.blp` | `obsidian` 或 `classic` | 全不透明 `255` | 是（`CommandButtonsDisabled\DISBTN<Name>.blp`） | 主动技能、物品、建造按钮 |
-| `pasbtn` | `<group>\icons\PASBTN<Name>.blp` | `pasbtn`（无立体框+暗角） | 全不透明 `255` | 是（`CommandButtonsDisabled\DISPASBTN<Name>.blp`） | 被动技能图标 |
-| `atcbtn` | `<group>\icons\BTN<Name>.blp` | `atcbtn`（斜面+四角金标） | 全不透明 `255` | 是（`CommandButtonsDisabled\DISBTN<Name>.blp`） | 自动施法开关技能 |
-| `hud` | `<group>\icons\<Name>.blp` | `hud`（无边框） | 允许透明 `0..255` | 否 | 状态栏、Buff 带、装备/UI 面板图标 |
+| 类型 (`--kind`) | 文件名与游戏路径 | 边框 (`--frame`) | 默认尺寸与编码 | Alpha 要求 | 是否生成禁用图 | 典型用途 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `btn` | `<group>\icons\BTN<Name>.blp` | `obsidian` 或 `classic` | `64×64` BLP1 JPEG (`q=65` / 禁用 `q=50`) | 全不透明 `255` | 是（`CommandButtonsDisabled\DISBTN<Name>.blp`） | 主动技能、物品、建造按钮 |
+| `pasbtn` | `<group>\icons\PASBTN<Name>.blp` | `pasbtn`（无立体框+暗角） | `64×64` BLP1 JPEG (`q=65` / 禁用 `q=50`) | 全不透明 `255` | 是（`CommandButtonsDisabled\DISPASBTN<Name>.blp`） | 被动技能图标 |
+| `atcbtn` | `<group>\icons\BTN<Name>.blp` | `atcbtn`（斜面+四角金标） | `64×64` BLP1 JPEG (`q=65` / 禁用 `q=50`) | 全不透明 `255` | 是（`CommandButtonsDisabled\DISBTN<Name>.blp`） | 自动施法开关技能 |
+| `hud` | `<group>\icons\<Name>.blp` | `hud`（无边框） | `32×32` 无损调色板 BLP1 (`3.8 KB`) | 允许透明 `0..255` | 否 | 状态栏、Buff 带、装备/UI 面板图标 |
 
 ## 游戏内使用规范
 
