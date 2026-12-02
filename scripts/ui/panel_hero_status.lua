@@ -19,9 +19,9 @@ local REFRESH_INTERVAL = 0.15
 local DETAIL_NATIVE_NAME = "SimpleInfoPanelUnitDetail"
 
 local ICON_VELA = {
-    fire    = [[ReplaceableTextures\CommandButtons\BTNFire.blp]],
-    frost   = [[ReplaceableTextures\CommandButtons\BTNFrostBolt.blp]],
-    thunder = [[ReplaceableTextures\CommandButtons\BTNChainLightning.blp]],
+    fire    = [[vela\icons\VelaElementFire.blp]],
+    frost   = [[vela\icons\VelaElementFrost.blp]],
+    thunder = [[vela\icons\VelaElementThunder.blp]],
 }
 local NAME_VELA = {
     fire    = "烈焰形态",
@@ -30,7 +30,7 @@ local NAME_VELA = {
 }
 local ICON_HAWKE_IDLE  = [[ReplaceableTextures\PassiveButtons\PASBTNDevotion.blp]]
 local ICON_HAWKE_RALLY = [[ReplaceableTextures\CommandButtons\BTNInnerFire.blp]]
-local ICON_PRISM       = [[ReplaceableTextures\CommandButtons\BTNStarWand.blp]]
+local ICON_PRISM       = [[vela\icons\VelaPrism.blp]]
 local ICON_DEFAULT     = [[ReplaceableTextures\PassiveButtons\PASBTNEvasion.blp]]
 
 local ICON_BY_TYPE = {
