@@ -9,13 +9,13 @@ local Hero = require "modules.hero_system"
 local Waves = require "modules.wave_director"
 local UIPanel = require "ui.hud_tactics_bar"
 local UIStyle = require "ui.ui_style"
+local UiLayout = require "config.ui_layout_cfg"
+local UiKit = require "ui.ui_kit"
 
 ---@class GameHeroSelect
 local HeroSelect = {}
 
 local SELECT_TIME = Config.heroSelect.timeLimit or 60
-local CARD_TEX = [[UI\Widgets\Console\Human\human-inventory-slotfiller.blp]]
-local CARD_HILITE_TEX = [[UI\Widgets\EscMenu\Human\human-options-button-highlight.blp]]
 
 ---@type table<integer, integer> 玩家索引 -> 英雄选项序号
 local _picked = {}
@@ -105,63 +105,94 @@ end
 ---@param idx integer 选项序号
 ---@param option table 英雄配置
 local function createCard(parent, idx, option)
-    local cardW, cardH = 0.176, 0.070
-    local bg = track(Bridge.UI.createBackdrop("hero_pick_card_" .. idx, parent, CARD_TEX, cardW, cardH))
-    Bridge.UI.setAlpha(bg, UIStyle.ROW_ALPHA)
+    local cardW, cardH = 0.188, 0.080
+    local box = UiKit.CreateBox({
+        name = "hero_pick_card_" .. idx,
+        parent = parent,
+        w = cardW,
+        h = cardH,
+        borderTex = UiLayout.tex.borderSlate,
+        fillTex = UiLayout.tex.fillSlate,
+        inset = 0.0014,
+    })
+    track(box.root)
+    track(box.fill)
 
-    local icon = track(Bridge.UI.createBackdrop("hero_pick_icon_" .. idx, bg, option.icon, 0.040, 0.040))
-    Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.LEFT, bg, Bridge.UI.Anchor.LEFT, 0.007, 0)
+    local iconBox = UiKit.CreateBox({
+        name = "hero_pick_icon_box_" .. idx,
+        parent = box.root,
+        w = 0.046,
+        h = 0.046,
+        borderTex = UiLayout.tex.borderGold,
+        fillTex = UiLayout.tex.fillInset,
+        inset = 0.0012,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setRelPos(iconBox.root, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, 0.008, 0)
+    track(iconBox.root)
+    track(iconBox.fill)
+
+    local icon = track(Bridge.UI.createBackdrop("hero_pick_icon_" .. idx, iconBox.root, option.icon, 0.042, 0.042))
+    Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.CENTER, iconBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
     Bridge.UI.setIgnoreTrackEvents(icon, true)
 
-    local name = track(Bridge.UI.createText("hero_pick_name_" .. idx, bg, option.name, 0.0115, Bridge.UI.Align.LEFT, 0.112, 0.016))
-    Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP_LEFT, bg, Bridge.UI.Anchor.TOP_LEFT, 0.053, -0.006)
+    local name = track(Bridge.UI.createText(
+        "hero_pick_name_" .. idx,
+        box.root,
+        Bridge.Util.colorText(UiLayout.colors.textMain, option.name),
+        0.0124,
+        Bridge.UI.Align.LEFT,
+        0.088,
+        0.017
+    ))
+    Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.060, -0.006)
     Bridge.UI.setIgnoreTrackEvents(name, true)
 
     local tag = track(Bridge.UI.createText(
         "hero_pick_tag_" .. idx,
-        bg,
-        Bridge.Util.colorText("ffcc66", option.tag or ""),
-        0.0095,
+        box.root,
+        Bridge.Util.colorText(UiLayout.colors.gold, option.tag or ""),
+        0.0106,
         Bridge.UI.Align.LEFT,
-        0.112,
-        0.013
+        0.120,
+        0.014
     ))
-    Bridge.UI.setRelPos(tag, Bridge.UI.Anchor.TOP_LEFT, bg, Bridge.UI.Anchor.TOP_LEFT, 0.053, -0.022)
+    Bridge.UI.setRelPos(tag, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.060, -0.024)
     Bridge.UI.setIgnoreTrackEvents(tag, true)
 
     local desc = track(Bridge.UI.createText(
         "hero_pick_desc_" .. idx,
-        bg,
-        Bridge.Util.colorText("cccccc", option.desc or ""),
-        0.0086,
+        box.root,
+        Bridge.Util.colorText("d8dfea", option.desc or ""),
+        0.0102,
         Bridge.UI.Align.LEFT_TOP,
-        0.116,
-        0.026
+        0.120,
+        0.034
     ))
-    Bridge.UI.setRelPos(desc, Bridge.UI.Anchor.TOP_LEFT, bg, Bridge.UI.Anchor.TOP_LEFT, 0.053, -0.037)
+    Bridge.UI.setRelPos(desc, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.060, -0.040)
     Bridge.UI.setIgnoreTrackEvents(desc, true)
 
     local mark = track(Bridge.UI.createText(
         "hero_pick_mark_" .. idx,
-        bg,
-        Bridge.Util.colorText("66ff66", "已选择"),
-        0.0095,
+        box.root,
+        Bridge.Util.colorText(UiLayout.colors.ok, "已选择"),
+        0.0104,
         Bridge.UI.Align.RIGHT,
         0.048,
-        0.014
+        0.015
     ))
-    Bridge.UI.setRelPos(mark, Bridge.UI.Anchor.TOP_RIGHT, bg, Bridge.UI.Anchor.TOP_RIGHT, -0.006, -0.006)
+    Bridge.UI.setRelPos(mark, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, -0.007, -0.007)
     Bridge.UI.setVisible(mark, false)
     Bridge.UI.setIgnoreTrackEvents(mark, true)
 
-    local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "hero_pick_btn_" .. idx, bg, "", 0)
+    local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "hero_pick_btn_" .. idx, box.root, "", 0)
     if btn ~= nil and btn ~= 0 then
         track(btn)
-        Bridge.japi.DzFrameSetSize(btn, cardW, cardH)
+        Bridge.UI.setSize(btn, cardW, cardH)
         if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
-            Bridge.japi.DzFrameSetAllPoints(btn, bg)
+            Bridge.japi.DzFrameSetAllPoints(btn, box.root)
         else
-            Bridge.UI.setRelPos(btn, Bridge.UI.Anchor.CENTER, bg, Bridge.UI.Anchor.CENTER, 0, 0)
+            Bridge.UI.setRelPos(btn, Bridge.UI.Anchor.CENTER, box.root, Bridge.UI.Anchor.CENTER, 0, 0)
         end
         Bridge.UI.onEvent(btn, Bridge.UI.Event.CLICK, function()
             if _finished or _picked[localPlayerId()] ~= nil then
@@ -171,16 +202,21 @@ local function createCard(parent, idx, option)
         end)
         Bridge.UI.onEvent(btn, Bridge.UI.Event.ENTER, function()
             if not _finished and _picked[localPlayerId()] == nil then
-                Bridge.UI.setAlpha(bg, UIStyle.ROW_HOVER)
+                box.setBorderTex(UiLayout.tex.borderGoldBright)
+                box.setFillTex(UiLayout.tex.fillSlateHover)
             end
         end)
         Bridge.UI.onEvent(btn, Bridge.UI.Event.LEAVE, function()
-            refreshLocalUI()
+            if not _finished then
+                refreshLocalUI()
+            end
         end)
     end
 
     _cards[idx] = {
-        bg = bg,
+        bg = box.root,
+        box = box,
+        iconBox = iconBox,
         mark = mark,
     }
 end
@@ -214,39 +250,54 @@ local function buildUI()
             remaining = remaining - 3
         end
     end
-    local panelW = 0.570
-    local panelH = 0.056 + rows * 0.078 + 0.050
+    local colStep = 0.198
+    local rowStep = 0.088
+    local headerH = 0.056
+    local panelW = 0.612
+    local panelH = headerH + rows * rowStep + 0.036
 
-    _uiRoot = track(Bridge.UI.createBackdrop(
-        "hero_pick_root",
-        gameUI,
-        UIStyle.PANEL_TEX,
-        panelW,
-        panelH
-    ))
+    local rootBox = UiKit.CreateBox({
+        name = "hero_pick_root",
+        parent = gameUI,
+        w = panelW,
+        h = panelH,
+        borderTex = UiLayout.tex.borderGold,
+        fillTex = UiLayout.tex.fillObsidian,
+        inset = 0.0018,
+    })
+    track(rootBox.root)
+    track(rootBox.fill)
+    _uiRoot = rootBox.root
     Bridge.UI.setAbsPos(_uiRoot, Bridge.UI.Anchor.CENTER, 0.40, UIStyle.PANEL_CENTER_Y)
-    Bridge.UI.setAlpha(_uiRoot, UIStyle.PANEL_ALPHA)
+
+    local headerBg = track(Bridge.UI.createBackdrop("hero_pick_header", _uiRoot, UiLayout.tex.fillHeader, panelW - 0.004, 0.048))
+    Bridge.UI.setRelPos(headerBg, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.002)
+    Bridge.UI.setIgnoreTrackEvents(headerBg, true)
+
+    local headerLine = track(Bridge.UI.createBackdrop("hero_pick_hline", _uiRoot, UiLayout.tex.borderGold, panelW - 0.004, 0.0014))
+    Bridge.UI.setRelPos(headerLine, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.050)
+    Bridge.UI.setIgnoreTrackEvents(headerLine, true)
 
     local title = track(Bridge.UI.createText(
         "hero_pick_title",
         _uiRoot,
         Bridge.Util.colorText(UIStyle.COLOR_TITLE, "选择你的英雄"),
-        UIStyle.FONT_TITLE,
+        0.0160,
         Bridge.UI.Align.CENTER,
         0.360,
-        0.022
+        0.024
     ))
-    Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.008)
+    Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.007)
 
-    _uiTimer = track(Bridge.UI.createText("hero_pick_timer", _uiRoot, "", 0.0105, Bridge.UI.Align.CENTER, 0.360, 0.016))
-    Bridge.UI.setRelPos(_uiTimer, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.030)
+    _uiTimer = track(Bridge.UI.createText("hero_pick_timer", _uiRoot, "", 0.0118, Bridge.UI.Align.CENTER, 0.360, 0.018))
+    Bridge.UI.setRelPos(_uiTimer, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.031)
 
     do
         local idx = 1
         for row = 0, rows - 1 do
             local count = ROW_COUNTS[row + 1] or 3
-            -- 本行居中：总宽 = count*0.186 - 0.010（首尾不含多余间隔）
-            local totalW = count * 0.186 - 0.010
+            -- 本行居中：总宽 = count*0.198 - 0.010（首尾不含多余间隔）
+            local totalW = count * colStep - 0.010
             local startX = (panelW - totalW) / 2
             for col = 0, count - 1 do
                 if idx <= #options then
@@ -256,8 +307,8 @@ local function buildUI()
                         Bridge.UI.Anchor.TOP_LEFT,
                         _uiRoot,
                         Bridge.UI.Anchor.TOP_LEFT,
-                        startX + col * 0.186,
-                        -0.052 - row * 0.078
+                        startX + col * colStep,
+                        -(headerH + row * rowStep)
                     )
                     idx = idx + 1
                 end
@@ -265,8 +316,8 @@ local function buildUI()
         end
     end
 
-    _uiStatus = track(Bridge.UI.createText("hero_pick_status", _uiRoot, "", 0.0098, Bridge.UI.Align.CENTER, panelW - 0.020, 0.030))
-    Bridge.UI.setRelPos(_uiStatus, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -(0.052 + rows * 0.078 + 0.006))
+    _uiStatus = track(Bridge.UI.createText("hero_pick_status", _uiRoot, "", 0.0114, Bridge.UI.Align.CENTER, panelW - 0.020, 0.026))
+    Bridge.UI.setRelPos(_uiStatus, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -(headerH + rows * rowStep + 0.004))
 end
 
 ---刷新本地选人界面（仅本机展示，不修改游戏状态）
@@ -281,7 +332,7 @@ refreshLocalUI = function()
     local options = getOptions()
 
     if _uiTimer ~= nil and _uiTimer ~= 0 then
-        Bridge.japi.DzFrameSetText(_uiTimer, Bridge.Util.colorText("66ddff", string.format("剩余 %d 秒", _remain)))
+        Bridge.UI.setText(_uiTimer, Bridge.Util.colorText(UiLayout.colors.cyan, string.format("剩余 %d 秒", _remain)))
     end
 
     if _uiStatus ~= nil and _uiStatus ~= 0 then
@@ -291,15 +342,17 @@ refreshLocalUI = function()
         else
             text = string.format("请点击选择你的英雄 (%d/%d 已选择)", done, total)
         end
-        Bridge.japi.DzFrameSetText(_uiStatus, Bridge.Util.colorText("ffffff", text))
+        local color = (myPick ~= nil) and UiLayout.colors.ok or UiLayout.colors.textMain
+        Bridge.UI.setText(_uiStatus, Bridge.Util.colorText(color, text))
     end
 
     for idx = 1, #_cards do
         local card = _cards[idx]
         if card ~= nil then
             local selected = (myPick == idx)
-            Bridge.UI.setTexture(card.bg, selected and CARD_HILITE_TEX or CARD_TEX)
-            Bridge.UI.setAlpha(card.bg, selected and UIStyle.ROW_HOVER or UIStyle.ROW_ALPHA)
+            card.box.setBorderTex(selected and UiLayout.tex.accentGreen or UiLayout.tex.borderSlate)
+            card.box.setFillTex(selected and UiLayout.tex.fillTabActive or UiLayout.tex.fillSlate)
+            card.iconBox.setBorderTex(selected and UiLayout.tex.accentGreen or UiLayout.tex.borderGold)
             Bridge.UI.setVisible(card.mark, selected)
         end
     end
@@ -387,6 +440,8 @@ finishSelection = function(isTimeout)
     UIPanel.init()
     local TopBar = require "ui.hud_top_bar"
     TopBar.init()
+    local BattleCard = require "ui.hud_battle_card"
+    BattleCard.init()
     local HeroStatus = require "ui.panel_hero_status"
     HeroStatus.init()
     local ChallengeUI = require "ui.panel_challenge"
@@ -473,6 +528,8 @@ function HeroSelect.start()
         UIPanel.init()
     local TopBar = require "ui.hud_top_bar"
     TopBar.init()
+    local BattleCard = require "ui.hud_battle_card"
+    BattleCard.init()
     local HeroStatus = require "ui.panel_hero_status"
     HeroStatus.init()
     local ChallengeUI = require "ui.panel_challenge"

@@ -1,13 +1,12 @@
----升级三选一（肉鸽天赋）模块
----玩家英雄每次升级随机抽 3 项天赋供本机选择（强化自己 / 强化军团 / 削弱敌人），点选后全队同步生效
----天赋加成走统一属性管线：
----  英雄天赋 → Defense.state.heroTalents（equipment.buildStats 聚合，经既有属性通道生效）
----  军团天赋 → Defense.state.talentArmy（ai_team.refreshFighterStats 重放叠加）
----  敌方减益 → Defense.state.enemyDebuff（enemy_scaling.getSpawnMult 出怪乘区 + 当场削弱在场敌军）
+---升级三选一（肉鸽天赋）模块（「曜金黑曜」三竖卡 L3 弹窗）
+---玩家英雄每次升级/清波/击杀首领抽 3 项天赋，点选后全队同步生效。
+---弹出时自动经 UiPool 压制底层抽屉（L3 > L2），配合全屏暗幕杜绝双层叠底。
 
 local Bridge = require "bridge.engine_bridge"
 local UiSync = require "core.ui_sync"
 local UiPool = require "ui.ui_pool"
+local UiKit = require "ui.ui_kit"
+local UiLayoutCfg = require "config.ui_layout_cfg"
 local Config = require "config.init"
 local TalentsCfg = require "config.talents_cfg"
 local Defense = require "modules.defense"
@@ -18,42 +17,21 @@ local AITeam = require "modules.ally_ai"
 local Talent = {}
 
 local VFX_PICK = [[Abilities\Spells\Other\Levelup\Levelupcaster.mdl]]
-local CARD_TEX = [[UI\Widgets\Console\Human\human-inventory-slotfiller.blp]]
-local PANEL_TEX = [[UI\Widgets\EscMenu\Human\human-options-menu-background.blp]]
 
-
----@type table<integer, { ids:string[], quality:string }> pid -> 待选择天赋（ID + 品质）
+---@type table<integer, { ids:string[], quality:string }>
 local _pending = {}
----@type table[] 本地界面句柄
-local _frames = {}
+local _panel = nil
 local _modal = nil
----@type table<integer, { root:any, name:any, desc:any }>
 local _cards = {}
----@type any|nil 刷新词条按钮文本句柄（金币不足时置灰）
-local _rerollLabel = nil
+local _rerollBtn = nil
 local _inited = false
 
----登记本地面板句柄
----@param frame any
----@return any
-local function track(frame)
-    if frame ~= nil and frame ~= 0 then
-        _frames[#_frames + 1] = frame
-    end
-    return frame
-end
-
----获取玩家英雄天赋累计表
----@param pid integer
----@return table
 local function getHeroTalents(pid)
     Defense.state.heroTalents = Defense.state.heroTalents or {}
     Defense.state.heroTalents[pid] = Defense.state.heroTalents[pid] or {}
     return Defense.state.heroTalents[pid]
 end
 
----随机抽取 3 项不重复天赋
----@return string[]
 local function rollThree()
     local ids = {}
     local bag = {}
@@ -68,10 +46,7 @@ local function rollThree()
     return ids
 end
 
----为一英雄追加一次三选一（队列制：同帧多次触发依次排队选择，不再互相吞卡）
----quality 为 nil 时按概率抽紫卡，其余普卡
----@param pid integer
----@param quality string|nil normal/purple/gold
+---为一英雄追加一次三选一（队列制）
 function Talent.roll(pid, quality)
     quality = quality or (math.random(100) <= TalentsCfg.purpleChance and "purple" or "normal")
     if TalentsCfg.quality[quality] == nil then
@@ -85,14 +60,12 @@ function Talent.roll(pid, quality)
     if #queue < TalentsCfg.maxQueue then
         queue[#queue + 1] = { ids = rollThree(), quality = quality }
     end
-    -- 本机是这名玩家时弹出选择面板
     local lp = Bridge.Player.localPlayer()
     if lp ~= nil and Bridge.Player.idOf(lp) == pid then
         Talent.showPanel()
     end
 end
 
----BOSS 击杀奖励：全员获得金卡三选一
 function Talent.grantGoldToAll()
     if Defense.state.isGameOver then
         return
@@ -104,7 +77,6 @@ function Talent.grantGoldToAll()
         Bridge.Util.colorText("ffaa00", "【BOSS天赋】宿主被击杀，全员获得金卡三选一（数值 2.6 倍）！"), 7)
 end
 
----清波奖励：全员获得一次常规三选一（15% 紫卡）
 function Talent.grantWavePicks()
     if Defense.state.isGameOver then
         return
@@ -114,43 +86,125 @@ function Talent.grantWavePicks()
     end)
 end
 
----本机渲染三张天赋卡（仅展示自己的待选项，卡面按品质着色并标注倍率）
+local QUALITY_STYLE = {
+    normal = {
+        band = UiLayoutCfg.tex.accentWhite,
+        border = UiLayoutCfg.tex.borderSlate,
+        fill = UiLayoutCfg.tex.fillSlate,
+        hex = "e2e8f0",
+    },
+    purple = {
+        band = UiLayoutCfg.tex.accentPurple,
+        border = UiLayoutCfg.tex.accentPurple,
+        fill = UiLayoutCfg.tex.fillSlate,
+        hex = "c084fc",
+    },
+    gold = {
+        band = UiLayoutCfg.tex.accentOrange,
+        border = UiLayoutCfg.tex.borderGoldBright,
+        fill = UiLayoutCfg.tex.fillTabActive,
+        hex = "ffd166",
+    },
+}
+
+local KIND_LABEL = {
+    hero  = { name = "强化自己", hex = "4ade80" },
+    army  = { name = "强化军团", hex = "38bdf8" },
+    enemy = { name = "削弱敌人", hex = "f87171" },
+}
+
+---格式化卡面直观效果（体现品质倍率放大后的数值）
+local function formatScaledEffect(opt, mult)
+    if opt == nil then
+        return ""
+    end
+    if mult == 1.0 then
+        return opt.desc or ""
+    end
+    if opt.kind == "hero" and opt.stats ~= nil then
+        local keys = {}
+        for k, v in Bridge.Util.safePairs(opt.stats) do
+            if type(v) == "number" then
+                keys[#keys + 1] = k
+            end
+        end
+        table.sort(keys)
+        local LABELS = {
+            str = "英雄力量 +", agi = "英雄敏捷 +", int = "英雄智力 +",
+            hp = "英雄最大生命 +", dmg = "英雄基础攻击 +",
+            crit = "英雄物理暴击 +", spellCrit = "英雄法术暴击 +",
+            leech = "英雄吸血 +", regen = "英雄回复 +",
+            cdr = "英雄冷却缩减 +", thorn = "英雄反伤 +",
+        }
+        local PCT = { crit = "%", spellCrit = "%", leech = "%", cdr = "%" }
+        local parts = {}
+        for i = 1, #keys do
+            local k = keys[i]
+            local val = math.floor(opt.stats[k] * mult + 0.5)
+            local suffix = PCT[k] or (k == "regen" and "/秒" or "")
+            parts[#parts + 1] = (LABELS[k] or (k .. " +")) .. tostring(val) .. suffix
+        end
+        if #parts > 0 then
+            return table.concat(parts, "|n")
+        end
+    elseif opt.kind == "army" and opt.army ~= nil then
+        local val = math.floor((opt.army.value or 0) * mult + 0.5)
+        local names = { atk = "AI 部队攻击 +", hp = "AI 部队生命 +", armor = "AI 部队护甲 +" }
+        return (names[opt.army.key] or "军团强化 +") .. tostring(val)
+    elseif opt.kind == "enemy" and opt.enemy ~= nil then
+        local factor = math.max(0.6, 1 - (1 - (opt.enemy.factor or 0.92)) * mult)
+        local pct = math.floor((1 - factor) * 100 + 0.5)
+        local label = opt.enemy.key == "hpMult" and "全体敌方生命 -" or "全体敌方攻击 -"
+        return label .. tostring(pct) .. "%"
+    end
+    return (opt.desc or "") .. string.format(" (×%.1f)", mult)
+end
+
+---本机渲染三张竖版天赋卡
 local function renderCards()
     local lp = Bridge.Player.localPlayer()
     local first = lp ~= nil and _pending[Bridge.Player.idOf(lp)] and _pending[Bridge.Player.idOf(lp)][1] or nil
     local ids = first ~= nil and first.ids or nil
     local quality = first ~= nil and first.quality or "normal"
     local qCfg = TalentsCfg.quality[quality] or TalentsCfg.quality.normal
+    local qStyle = QUALITY_STYLE[quality] or QUALITY_STYLE.normal
+    local ct = Bridge.Util.colorText
+
     for slot = 1, 3 do
         local card = _cards[slot]
         if card ~= nil then
             local opt = ids ~= nil and TalentsCfg.poolById[ids[slot]] or nil
             if opt ~= nil then
+                card.normalBorder = qStyle.border
+                card.normalFill = qStyle.fill
+                card.box.setBorderTex(qStyle.border)
+                card.box.setFillTex(qStyle.fill)
+                Bridge.UI.setTexture(card.band, qStyle.band)
                 Bridge.UI.setTexture(card.icon, opt.icon)
-                Bridge.japi.DzFrameSetText(card.name,
-                    Bridge.Util.colorText(qCfg.color, "[" .. qCfg.name .. "] ") .. Bridge.Util.colorText("ffcc88", opt.name))
-                local multNote = qCfg.mult ~= 1.0
-                    and Bridge.Util.colorText(qCfg.color, string.format("｜天赋数值 ×%.1f", qCfg.mult))
-                    or ""
-                Bridge.japi.DzFrameSetText(card.desc, Bridge.Util.colorText("cccccc", opt.desc) .. multNote)
+
+                Bridge.UI.setText(card.qLabel,
+                    ct(qStyle.hex, string.format("%s ×%.1f", qCfg.name, qCfg.mult)))
+                local kDef = KIND_LABEL[opt.kind] or KIND_LABEL.hero
+                Bridge.UI.setText(card.catLabel, ct(kDef.hex, kDef.name))
+                Bridge.UI.setText(card.name, ct("f5f2eb", opt.name))
+                Bridge.UI.setText(card.statText,
+                    ct(qStyle.hex, formatScaledEffect(opt, qCfg.mult)))
             end
         end
     end
-    -- 刷新按钮状态：本机金币不足时置灰红字提示
-    if _rerollLabel ~= nil and _rerollLabel ~= 0 then
-        local lp = Bridge.Player.localPlayer()
+
+    if _rerollBtn ~= nil then
         local gold = lp ~= nil and Bridge.Player.getGold(lp) or 0
         if gold < TalentsCfg.rerollCost then
-            Bridge.japi.DzFrameSetText(_rerollLabel,
-                Bridge.Util.colorText("e5484d", "金币不足 (需 " .. TalentsCfg.rerollCost .. "G)"))
+            _rerollBtn.setText(UiKit.Color("danger", "金币不足 (需 " .. TalentsCfg.rerollCost .. "G)"))
+            _rerollBtn.setEnabledStyle(false)
         else
-            Bridge.japi.DzFrameSetText(_rerollLabel,
-                Bridge.Util.colorText("f5c451", "[刷新] 刷新词条 (" .. TalentsCfg.rerollCost .. "G)"))
+            _rerollBtn.setText(UiKit.Color("gold", "刷新词条 · " .. TalentsCfg.rerollCost .. " G"))
+            _rerollBtn.setEnabledStyle(true)
         end
     end
 end
 
----本机显示选择面板
 function Talent.showPanel()
     if _modal == nil or _modal == 0 then
         return
@@ -161,16 +215,11 @@ function Talent.showPanel()
     end
 end
 
----查询天赋面板是否正在显示（供顶部角标判断）
----@return boolean
 function Talent.isPanelVisible()
     return UiPool.isVisible("talent")
 end
 
----应用天赋（同步回调；以点选 ID 为锚，各端结果一致）
----@param p player
----@param id string
----@return boolean
+---应用天赋（同步回调）
 function Talent.pick(p, id)
     if p == nil or Defense.state.isGameOver then
         return false
@@ -181,7 +230,6 @@ function Talent.pick(p, id)
     end
     local pid = Bridge.Player.idOf(p)
 
-    -- 在待选队列中定位点选的卡（升级/清波/BOSS 可能同帧排队）
     local queue = _pending[pid]
     local pickIdx, pending = nil, nil
     if queue ~= nil then
@@ -201,13 +249,11 @@ function Talent.pick(p, id)
     if pending == nil then
         return false
     end
-    -- 品质倍率（普卡 1.0 / 紫卡 1.8 / 金卡 2.6），数值四舍五入取整
     local mult = (TalentsCfg.quality[pending.quality] and TalentsCfg.quality[pending.quality].mult) or 1.0
     local function scaled(v)
         return math.floor(v * mult + 0.5)
     end
 
-    -- 记录已选天赋列表（装备面板已选天赋图标带数据源）
     Defense.state.heroTalentList = Defense.state.heroTalentList or {}
     Defense.state.heroTalentList[pid] = Defense.state.heroTalentList[pid] or {}
     local talentList = Defense.state.heroTalentList[pid]
@@ -225,9 +271,8 @@ function Talent.pick(p, id)
 
     if opt.kind == "hero" then
         local talents = getHeroTalents(pid)
-        -- 词条键排序后累加（收集-排序-遍历，防异步铁律）
         local statKeys = {}
-        for k, v in pairs(opt.stats or {}) do
+        for k, v in Bridge.Util.safePairs(opt.stats or {}) do
             if type(v) == "number" then
                 statKeys[#statKeys + 1] = k
             end
@@ -247,14 +292,12 @@ function Talent.pick(p, id)
         Defense.state.enemyDebuff = Defense.state.enemyDebuff or { hpMult = 1, dmgMult = 1 }
         local enemy = opt.enemy or {}
         local key = enemy.key or "dmgMult"
-        -- 品质越高的削弱卡系数越强：1-(1-f)×mult，且全局乘区不低于下限
         local factor = math.max(0.6, 1 - (1 - (enemy.factor or 0.92)) * mult)
         local oldMult = Defense.state.enemyDebuff[key]
         local nextMult = math.max(TalentsCfg.minEnemyMult, oldMult * factor)
         Defense.state.enemyDebuff[key] = nextMult
         local ratio = nextMult / oldMult
 
-        -- 即时削弱在场敌方战斗单位（含敌方英雄/BOSS，不含建筑），按实际生效比率
         local ep = Bridge.Player.get(Config.enemyPlayerIndex)
         local list = Bridge.Unit.enumInRange(0, 0, 20000, function(u)
             return Bridge.Unit.isAlive(u)
@@ -281,7 +324,6 @@ function Talent.pick(p, id)
         string.format("【天赋觉醒】%s 以%s领悟了「%s」：%s",
             Bridge.Player.name(p) or "?", qualityName, opt.name, opt.desc)), 5)
 
-    -- 本机是这名玩家：队列还有待选项则刷新卡面，否则收起面板
     local lp = Bridge.Player.localPlayer()
     if lp ~= nil and Bridge.Player.idOf(lp) == pid then
         if _pending[pid] ~= nil then
@@ -293,9 +335,6 @@ function Talent.pick(p, id)
     return true
 end
 
----读取完整待选队列（测试用；getPending 为队首便捷访问）
----@param p player
----@return table|nil
 function Talent.getQueue(p)
     if p == nil then
         return nil
@@ -303,11 +342,6 @@ function Talent.getQueue(p)
     return _pending[Bridge.Player.idOf(p)]
 end
 
----定向投放一张天赋卡到队首（供 BOSS 定向奖励/测试使用）
----@param pid integer
----@param id string 天赋ID
----@param quality string|nil 品质（默认普卡）
----@return boolean 是否投放成功
 function Talent.offer(pid, id, quality)
     local opt = TalentsCfg.poolById[id]
     if opt == nil then
@@ -330,17 +364,12 @@ function Talent.offer(pid, id, quality)
     return true
 end
 
----清空玩家待选队列（测试用）
----@param p player
 function Talent.clearQueue(p)
     if p ~= nil then
         _pending[Bridge.Player.idOf(p)] = nil
     end
 end
 
----读取待选项（装备面板/测试用）
----@param p player
----@return string[]|nil
 function Talent.getPending(p)
     if p == nil then
         return nil
@@ -349,9 +378,6 @@ function Talent.getPending(p)
     return queue ~= nil and queue[1] or nil
 end
 
----读取玩家待选队列张数（顶部待选角标数据源）
----@param p player
----@return integer
 function Talent.getPendingCount(p)
     if p == nil then
         return 0
@@ -360,16 +386,12 @@ function Talent.getPendingCount(p)
     return queue ~= nil and #queue or 0
 end
 
----本机收起三选一弹窗（最小化；待选队列保留，可经 -talent 或顶部角标重新打开）
 function Talent.hidePanel()
     if not UiPool.close("talent") and _modal ~= nil and _modal ~= 0 then
         Bridge.UI.setVisible(_modal, false)
     end
 end
 
----刷新当前队首三选一（同步回调；消耗 200G，金币不足安全提示）
----@param p player
----@return boolean 是否刷新成功
 function Talent.reroll(p)
     if p == nil or Defense.state.isGameOver then
         return false
@@ -386,7 +408,6 @@ function Talent.reroll(p)
         return false
     end
     queue[1].ids = rollThree()
-    -- 本机是这名玩家：重绘卡面
     local lp = Bridge.Player.localPlayer()
     if lp ~= nil and Bridge.Player.idOf(lp) == pid then
         renderCards()
@@ -396,69 +417,114 @@ function Talent.reroll(p)
     return true
 end
 
----构建本机三选一面板（默认隐藏）
+---构建三竖卡肉鸽面板（默认隐藏）
 local function buildModal()
     if not Bridge.UI.isAvailable() then
         Bridge.Log.warn("[Talent] 当前环境不支持 DzFrame，升级三选一不可用")
         return
     end
-    local gameUI = Bridge.UI.getGameUI()
-    if gameUI == nil or gameUI == 0 then
-        Bridge.Log.warn("[Talent] DzGetGameUI 返回空，跳过三选一面板")
-        return
-    end
 
-    _modal = track(Bridge.UI.createBackdrop("talent_modal", gameUI, PANEL_TEX, 0.336, 0.336))
-    Bridge.UI.setAbsPos(_modal, Bridge.UI.Anchor.CENTER, 0.40, 0.330)
-    Bridge.UI.setAlpha(_modal, 236)
-    -- 暗色底叠加（规格书 Tokens：黑曜石底观感）
-    do
-        local dark = track(Bridge.UI.createBackdrop("talent_modal_dark", _modal,
-            [[ReplaceableTextures\CameraMasks\Black_Mask.blp]], 0.336, 0.336))
-        Bridge.UI.setAlpha(dark, 120)
-        if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
-            Bridge.japi.DzFrameSetAllPoints(dark, _modal)
-        end
-        Bridge.UI.setIgnoreTrackEvents(dark, true)
-    end
+    _panel = UiKit.CreatePanel({
+        name = "talent_modal",
+        w = 0.540,
+        h = 0.340,
+        pos = { anchor = Bridge.UI.Anchor.CENTER, x = 0.40, y = 0.358 },
+        title = "升 级 三 选 一",
+        closable = false,
+    })
+    _modal = _panel.root
 
-    local title = track(Bridge.UI.createText("talent_title", _modal,
-        Bridge.Util.colorText("ffcc00", "升级三选一"),
-        0.0135, Bridge.UI.Align.CENTER, 0.320, 0.020))
-    Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, _modal, Bridge.UI.Anchor.TOP, 0, -0.008)
-    Bridge.UI.setIgnoreTrackEvents(title, true)
-
-    local hint = track(Bridge.UI.createText("talent_hint", _modal,
-        Bridge.Util.colorText("aaaaaa", "强化自己 · 强化军团 · 削弱敌人"),
-        0.0088, Bridge.UI.Align.CENTER, 0.320, 0.013))
-    Bridge.UI.setRelPos(hint, Bridge.UI.Anchor.TOP, _modal, Bridge.UI.Anchor.TOP, 0, -0.028)
+    local hint = Bridge.UI.createText("talent_hint", _modal,
+        UiKit.Color("textSub", "强化自己 · 强化军团 · 削弱敌人（弹出时自动收起底层面板）"),
+        0.0108, Bridge.UI.Align.CENTER, 0.500, 0.016)
+    Bridge.UI.setRelPos(hint, Bridge.UI.Anchor.TOP, _modal, Bridge.UI.Anchor.TOP, 0, -0.039)
     Bridge.UI.setIgnoreTrackEvents(hint, true)
 
-    for slot = 1, 3 do
-        local card = track(Bridge.UI.createBackdrop("talent_card_" .. slot, _modal, CARD_TEX, 0.300, 0.056))
-        Bridge.UI.setRelPos(card, Bridge.UI.Anchor.TOP_LEFT, _modal, Bridge.UI.Anchor.TOP_LEFT, 0.018, -0.050 - (slot - 1) * 0.064)
-        Bridge.UI.setAlpha(card, 195)
+    local cardW, cardH, gap = 0.162, 0.215, 0.012
+    local startX = (0.540 - (3 * cardW + 2 * gap)) / 2
 
-        local icon = track(Bridge.UI.createBackdrop("talent_icon_" .. slot, card, CARD_TEX, 0.034, 0.034))
-        Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.LEFT, card, Bridge.UI.Anchor.LEFT, 0.006, 0)
+    for slot = 1, 3 do
+        local box = UiKit.CreateBox({
+            name = "talent_card_" .. slot,
+            parent = _modal,
+            w = cardW,
+            h = cardH,
+            borderTex = UiLayoutCfg.tex.borderSlate,
+            fillTex = UiLayoutCfg.tex.fillSlate,
+            inset = 0.0016,
+        })
+        Bridge.UI.setRelPos(box.root, Bridge.UI.Anchor.TOP_LEFT, _modal, Bridge.UI.Anchor.TOP_LEFT,
+            startX + (slot - 1) * (cardW + gap), -0.059)
+
+        local band = Bridge.UI.createBackdrop("talent_band_" .. slot, box.root,
+            UiLayoutCfg.tex.accentWhite, cardW - 0.004, 0.004)
+        Bridge.UI.setRelPos(band, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -0.002)
+        Bridge.UI.setIgnoreTrackEvents(band, true)
+
+        local qLabel = Bridge.UI.createText("talent_q_" .. slot, box.root, "", 0.0100,
+            Bridge.UI.Align.LEFT, 0.076, 0.014)
+        Bridge.UI.setRelPos(qLabel, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.008, -0.011)
+        Bridge.UI.setIgnoreTrackEvents(qLabel, true)
+
+        local catLabel = Bridge.UI.createText("talent_cat_" .. slot, box.root, "", 0.0100,
+            Bridge.UI.Align.RIGHT, 0.076, 0.014)
+        Bridge.UI.setRelPos(catLabel, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, -0.008, -0.011)
+        Bridge.UI.setIgnoreTrackEvents(catLabel, true)
+
+        local iconBox = UiKit.CreateBox({
+            name = "talent_iconbox_" .. slot,
+            parent = box.root,
+            w = 0.052,
+            h = 0.052,
+            borderTex = UiLayoutCfg.tex.borderGold,
+            fillTex = UiLayoutCfg.tex.fillInset,
+            inset = 0.0016,
+            ignoreTrack = true,
+        })
+        Bridge.UI.setRelPos(iconBox.root, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -0.033)
+
+        local icon = Bridge.UI.createBackdrop("talent_icon_" .. slot, iconBox.root, UiLayoutCfg.tex.fillSlate, 0.046, 0.046)
+        Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.CENTER, iconBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
         Bridge.UI.setIgnoreTrackEvents(icon, true)
 
-        local name = track(Bridge.UI.createText("talent_name_" .. slot, card, "", 0.0100,
-            Bridge.UI.Align.LEFT, 0.256, 0.015))
-        Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP_LEFT, card, Bridge.UI.Anchor.TOP_LEFT, 0.046, -0.004)
+        local name = Bridge.UI.createText("talent_name_" .. slot, box.root, "", 0.0130,
+            Bridge.UI.Align.CENTER, cardW - 0.012, 0.020)
+        Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -0.092)
         Bridge.UI.setIgnoreTrackEvents(name, true)
 
-        local desc = track(Bridge.UI.createText("talent_desc_" .. slot, card, "", 0.0082,
-            Bridge.UI.Align.LEFT, 0.256, 0.013))
-        Bridge.UI.setRelPos(desc, Bridge.UI.Anchor.BOTTOM_LEFT, card, Bridge.UI.Anchor.BOTTOM_LEFT, 0.046, 0.003)
-        Bridge.UI.setIgnoreTrackEvents(desc, true)
+        local statBox = UiKit.CreateBox({
+            name = "talent_statbox_" .. slot,
+            parent = box.root,
+            w = cardW - 0.016,
+            h = 0.054,
+            borderTex = UiLayoutCfg.tex.borderDim,
+            fillTex = UiLayoutCfg.tex.fillInset,
+            inset = 0.0012,
+            ignoreTrack = true,
+        })
+        Bridge.UI.setRelPos(statBox.root, Bridge.UI.Anchor.TOP, box.root, Bridge.UI.Anchor.TOP, 0, -0.118)
 
-        local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "talent_btn_" .. slot, card, "", 0)
+        local statText = Bridge.UI.createText("talent_desc_" .. slot, statBox.root, "", 0.0114,
+            Bridge.UI.Align.CENTER, cardW - 0.024, 0.046)
+        Bridge.UI.setRelPos(statText, Bridge.UI.Anchor.CENTER, statBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
+        Bridge.UI.setIgnoreTrackEvents(statText, true)
+
+        local ctaText = Bridge.UI.createText("talent_cta_" .. slot, box.root,
+            UiKit.Color("textSub", "点击领悟"), 0.0102, Bridge.UI.Align.CENTER, cardW - 0.016, 0.016)
+        Bridge.UI.setRelPos(ctaText, Bridge.UI.Anchor.BOTTOM, box.root, Bridge.UI.Anchor.BOTTOM, 0, 0.010)
+        Bridge.UI.setIgnoreTrackEvents(ctaText, true)
+
+        local cardObj = {
+            box = box, band = band, icon = icon, qLabel = qLabel, catLabel = catLabel,
+            name = name, statText = statText, ctaText = ctaText,
+            normalBorder = UiLayoutCfg.tex.borderSlate, normalFill = UiLayoutCfg.tex.fillSlate,
+        }
+
+        local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "talent_btn_" .. slot, box.root, "", 0)
         if btn ~= nil and btn ~= 0 then
-            track(btn)
-            Bridge.japi.DzFrameSetSize(btn, 0.300, 0.056)
+            Bridge.japi.DzFrameSetSize(btn, cardW, cardH)
             if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
-                Bridge.japi.DzFrameSetAllPoints(btn, card)
+                Bridge.japi.DzFrameSetAllPoints(btn, box.root)
             end
             Bridge.UI.onEvent(btn, Bridge.UI.Event.CLICK, function()
                 local lp = Bridge.Player.localPlayer()
@@ -470,64 +536,55 @@ local function buildModal()
                 end
             end)
             Bridge.UI.onEvent(btn, Bridge.UI.Event.ENTER, function()
-                Bridge.UI.setAlpha(card, 248)
+                box.setBorderTex(UiLayoutCfg.tex.borderGoldBright)
+                box.setFillTex(UiLayoutCfg.tex.fillSlateHover)
+                Bridge.UI.setText(ctaText, UiKit.Color("gold", "点击领悟"))
             end)
             Bridge.UI.onEvent(btn, Bridge.UI.Event.LEAVE, function()
-                Bridge.UI.setAlpha(card, 195)
+                box.setBorderTex(cardObj.normalBorder)
+                box.setFillTex(cardObj.normalFill)
+                Bridge.UI.setText(ctaText, UiKit.Color("textSub", "点击领悟"))
             end)
         end
 
-        _cards[slot] = { root = card, icon = icon, name = name, desc = desc }
+        _cards[slot] = cardObj
     end
 
-    -- 底部操作条：刷新词条（200G，金币不足时同步侧提示并退款）+ 最小化
-    local function createBottomBtn(name, w, ox, labelText, onClick)
-        local bg = track(Bridge.UI.createBackdrop(name .. "_bg", _modal, CARD_TEX, w, 0.026))
-        Bridge.UI.setAlpha(bg, 215)
-        Bridge.UI.setRelPos(bg, Bridge.UI.Anchor.BOTTOM, _modal, Bridge.UI.Anchor.BOTTOM, ox, 0.012)
-        Bridge.UI.setIgnoreTrackEvents(bg, true)
-        local label = track(Bridge.UI.createText(name .. "_txt", bg, labelText, 0.0090,
-            Bridge.UI.Align.CENTER, w, 0.018))
-        Bridge.UI.setRelPos(label, Bridge.UI.Anchor.CENTER, bg, Bridge.UI.Anchor.CENTER, 0, 0)
-        Bridge.UI.setIgnoreTrackEvents(label, true)
-        local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", name, bg, "", 0)
-        if btn ~= nil and btn ~= 0 then
-            track(btn)
-            Bridge.japi.DzFrameSetSize(btn, w, 0.026)
-            if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
-                Bridge.japi.DzFrameSetAllPoints(btn, bg)
-            else
-                Bridge.UI.setRelPos(btn, Bridge.UI.Anchor.CENTER, bg, Bridge.UI.Anchor.CENTER, 0, 0)
+    _rerollBtn = UiKit.CreateButton({
+        name = "talent_reroll",
+        parent = _modal,
+        w = 0.174,
+        h = 0.032,
+        text = UiKit.Color("gold", "刷新词条 · " .. TalentsCfg.rerollCost .. " G"),
+        fontSize = 0.0114,
+        style = "gold",
+        onClick = function()
+            local lp = Bridge.Player.localPlayer()
+            if lp ~= nil then
+                UiSync.request("talentReroll", "")
             end
-            Bridge.UI.onEvent(btn, Bridge.UI.Event.CLICK, onClick)
-            Bridge.UI.onEvent(btn, Bridge.UI.Event.ENTER, function()
-                Bridge.UI.setAlpha(bg, 255)
-            end)
-            Bridge.UI.onEvent(btn, Bridge.UI.Event.LEAVE, function()
-                Bridge.UI.setAlpha(bg, 215)
-            end)
-            return label
-        end
-        return nil
-    end
+        end,
+    })
+    Bridge.UI.setRelPos(_rerollBtn.root, Bridge.UI.Anchor.BOTTOM, _modal, Bridge.UI.Anchor.BOTTOM, -0.092, 0.014)
 
-    _rerollLabel = createBottomBtn("talent_reroll", 0.150, -0.072,
-        Bridge.Util.colorText("f5c451", "[刷新] 刷新词条 (" .. TalentsCfg.rerollCost .. "G)"), function()
-        local lp = Bridge.Player.localPlayer()
-        if lp ~= nil then
-            UiSync.request("talentReroll", "")
-        end
-    end)
-    createBottomBtn("talent_min", 0.090, 0.096,
-        Bridge.Util.colorText("aaaaaa", "[-] 最小化"), function()
-        Talent.hidePanel()
-    end)
+    local minBtn = UiKit.CreateButton({
+        name = "talent_min",
+        parent = _modal,
+        w = 0.130,
+        h = 0.032,
+        text = UiKit.Color("textSub", "稍后选择"),
+        fontSize = 0.0114,
+        style = "slate",
+        onClick = function()
+            Talent.hidePanel()
+        end,
+    })
+    Bridge.UI.setRelPos(minBtn.root, Bridge.UI.Anchor.BOTTOM, _modal, Bridge.UI.Anchor.BOTTOM, 0.092, 0.014)
 
-    Bridge.UI.setVisible(_modal, false)
+    _panel.setVisible(false)
     UiPool.register("talent", _modal, { layer = 3, visible = false })
 end
 
----初始化
 function Talent.init()
     if _inited then
         return
@@ -566,7 +623,7 @@ function Talent.init()
         end
     end)
 
-    Bridge.Log.info("[Talent] 升级三选一天赋初始化完成，天赋池:", #TalentsCfg.pool, "项")
+    Bridge.Log.info("[Talent] 升级三选一（曜金黑曜三竖卡）初始化完成，天赋池:", #TalentsCfg.pool, "项")
 end
 
 return Talent
