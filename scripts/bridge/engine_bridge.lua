@@ -842,6 +842,32 @@ function Bridge.UI.describeFrameTree(root, maxDepth, maxNodes)
 end
 
 ------------------------------------------------------------------
+-- 确定性同步时钟（防止 os.clock() 在联机端差异导致 Handle 分配异步）
+------------------------------------------------------------------
+local _syncClockTimer = nil
+if type(jass.CreateTimer) == "function"
+    and type(jass.TimerStart) == "function"
+    and type(jass.TimerGetElapsed) == "function" then
+    local okClock, clk = pcall(jass.CreateTimer)
+    if okClock and clk ~= nil and clk ~= 0 then
+        local okStart = pcall(jass.TimerStart, clk, 1e9, false, nil)
+        if okStart then
+            _syncClockTimer = clk
+        end
+    end
+end
+
+local function syncNow()
+    if _syncClockTimer ~= nil then
+        local okElapsed, elapsed = pcall(jass.TimerGetElapsed, _syncClockTimer)
+        if okElapsed and type(elapsed) == "number" then
+            return elapsed
+        end
+    end
+    return os.clock()
+end
+
+------------------------------------------------------------------
 -- 音效节流 PlaySoundSafe(path, cooldown)
 ---同一音效在冷却窗口内最多播放 1 次，防止海量怪同时触发占满音轨
 ------------------------------------------------------------------
@@ -854,7 +880,7 @@ function Bridge.PlaySoundSafe(path, cooldown)
         end
         return false
     end
-    local now = os.clock()
+    local now = syncNow()
     local cd = cooldown or 0.1
     local last = _soundLast[path]
     if last ~= nil and now - last < cd then
@@ -883,7 +909,7 @@ function Bridge.PlaySoundAt(path, x, y, z, cooldown)
     if path == nil or path == "" then
         return false
     end
-    local now = os.clock()
+    local now = syncNow()
     local cd = cooldown or 0.1
     local last = _soundLast[path]
     if last ~= nil and now - last < cd then
@@ -939,7 +965,7 @@ local function fxAdmit(modelPath, isCore)
     if isCore then
         return true
     end
-    local now = os.clock()
+    local now = syncNow()
     -- 滑动窗口计数
     local keep = {}
     local count = 1
