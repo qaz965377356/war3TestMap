@@ -646,6 +646,50 @@ function Bridge.UI.getPortrait()
     return nil
 end
 
+---显示/隐藏原生 3D 头像框架（纯本地视觉；自绘状态栏开启时隐藏，关闭时恢复）
+---@param show boolean
+---@return boolean
+function Bridge.UI.setPortraitVisible(show)
+    local portrait = Bridge.UI.getPortrait()
+    local fn = japiFn("DzFrameShow")
+    if fn == nil or not validFrame(portrait) then
+        return false
+    end
+    local ok = pcall(fn, portrait, show == true)
+    return ok
+end
+
+---安全设置文本控件内容
+---@param frame any
+---@param text string|number|nil
+function Bridge.UI.setText(frame, text)
+    local fn = japiFn("DzFrameSetText")
+    if fn ~= nil and validFrame(frame) then
+        pcall(fn, frame, text ~= nil and tostring(text) or "")
+    end
+end
+
+---安全设置界面宽高
+---@param frame any
+---@param w number
+---@param h number
+function Bridge.UI.setSize(frame, w, h)
+    local fn = japiFn("DzFrameSetSize")
+    if fn ~= nil and validFrame(frame) and w ~= nil and h ~= nil then
+        pcall(fn, frame, w, h)
+    end
+end
+
+---为 TEXT 控件添加阴影
+---@param frame any
+---@param ox number|nil
+---@param oy number|nil
+function Bridge.UI.addTextShadow(frame, ox, oy)
+    if XG.UI ~= nil and type(XG.UI.addTextShadow) == "function" then
+        XG.UI.addTextShadow(frame, ox, oy)
+    end
+end
+
 ---获取框架的父框架
 ---@param frame any
 ---@return any|nil

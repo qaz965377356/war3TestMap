@@ -64,9 +64,10 @@ local function makeDispatcher(eventId)
         if frame == nil or frame == 0 then
             return
         end
-        -- 点击后立刻释放按钮焦点，避免吞掉英雄 Q/W/E/R 技能快捷键
-        if eventId == UI.Event.CLICK and type(japi.DzFrameSetFocus) == "function" then
-            pcall(japi.DzFrameSetFocus, frame, false)
+        -- 点击后通过启用开关重置焦点，避免吞掉 Q/W/E/R 快捷键，同时规避 DzFrameSetFocus 对 BUTTON 报 frame type invalid
+        if eventId == UI.Event.CLICK and type(japi.DzFrameSetEnable) == "function" then
+            pcall(japi.DzFrameSetEnable, frame, false)
+            pcall(japi.DzFrameSetEnable, frame, true)
         end
         local bucket = _callbacks[frame]
         local fn = bucket and bucket[eventId] or nil
@@ -227,11 +228,48 @@ function UI.createBackdrop(name, parent, texture, w, h)
     return f
 end
 
+local _shadowColor = nil
+
+---探测 DzGetColor 的通道顺序并返回半透黑描影色
+---@return integer
+local function resolveShadowColor()
+    if _shadowColor ~= nil then
+        return _shadowColor
+    end
+    if type(japi.DzGetColor) == "function" then
+        local ok1, c1 = pcall(japi.DzGetColor, 255, 0, 0, 0)
+        if ok1 and type(c1) == "number" and (c1 < 0 or c1 >= 0xFF000000) then
+            local ok2, c2 = pcall(japi.DzGetColor, 225, 0, 0, 0)
+            if ok2 and type(c2) == "number" then
+                _shadowColor = c2
+                return _shadowColor
+            end
+        end
+        local ok3, c3 = pcall(japi.DzGetColor, 0, 0, 0, 225)
+        if ok3 and type(c3) == "number" then
+            _shadowColor = c3
+            return _shadowColor
+        end
+    end
+    _shadowColor = -520093696
+    return _shadowColor
+end
+
+---为 TEXT 控件添加默认黑影提升半屏可读性
+---@param frame any
+---@param ox number|nil
+---@param oy number|nil
+function UI.addTextShadow(frame, ox, oy)
+    if frame ~= nil and frame ~= 0 and type(japi.DzFrameAddTextShadow) == "function" then
+        pcall(japi.DzFrameAddTextShadow, frame, ox or 0.0008, oy or -0.0008, resolveShadowColor())
+    end
+end
+
 ---创建文本框 (TEXT)
 ---@param name string 唯一名称
 ---@param parent any|nil 父界面（默认 GameUI）
 ---@param text string|nil 文本内容
----@param fontSize number|nil 字号高度（默认 0.011）
+---@param fontSize number|nil 字号高度（默认 0.0115）
 ---@param align integer|nil 对齐方式（默认 UI.Align.LEFT）
 ---@param w number|nil 宽度
 ---@param h number|nil 高度
@@ -244,7 +282,7 @@ function UI.createText(name, parent, text, fontSize, align, w, h)
             japi.DzFrameSetSize(f, w, h)
         end
         if type(japi.DzFrameSetFont) == "function" then
-            pcall(japi.DzFrameSetFont, f, UI.DEFAULT_FONT, fontSize or 0.011, 0)
+            pcall(japi.DzFrameSetFont, f, UI.DEFAULT_FONT, fontSize or 0.0115, 0)
         end
         if type(japi.DzFrameSetTextColor) == "function" and type(japi.DzGetColor) == "function" then
             pcall(japi.DzFrameSetTextColor, f, japi.DzGetColor(255, 255, 255, 255))
@@ -252,6 +290,7 @@ function UI.createText(name, parent, text, fontSize, align, w, h)
         if type(japi.DzFrameSetTextAlignment) == "function" then
             pcall(japi.DzFrameSetTextAlignment, f, align or UI.Align.LEFT)
         end
+        UI.addTextShadow(f)
         if text ~= nil then
             japi.DzFrameSetText(f, tostring(text))
         end
@@ -273,66 +312,68 @@ local function ignoreTrackEvents(frame)
 end
 
 ---@class CoreActionButton
----@field root any 背景框句柄
+---@field root any 外框背景句柄
+---@field fill any 内填背景句柄
 ---@field btn any 交互按钮句柄
 ---@field icon any 图标句柄
 ---@field titleText any 标题文本句柄
 ---@field subText any 副标题文本句柄
----@field highlight any 悬停高亮框句柄
+---@field highlight any 兼容字段
 ---@field setTitle fun(text:string)
 ---@field setSubText fun(text:string)
 ---@field setEnabledStyle fun(enabled:boolean)
 ---@field setVisible fun(show:boolean)
 
----创建组合式指令按钮（底板 + 左侧图标 + 双行文字 + 悬停高亮 + 透明交互按钮）
+---创建组合式指令按钮（双层无变形边框 + 左侧图标 + 双行高对比文字 + 透明交互按钮）
 ---@param opts { name:string, parent:any, w:number|nil, h:number|nil, icon:string, title:string, subTitle:string|nil, onClick:fun()|nil, onEnter:fun()|nil, onLeave:fun()|nil }
 ---@return CoreActionButton
 function UI.createActionButton(opts)
     local w = opts.w or 0.116
-    local h = opts.h or 0.029
-    local bgTex = [[UI\Widgets\Console\Human\human-inventory-slotfiller.blp]]
-    local hiTex = [[UI\Widgets\EscMenu\Human\human-options-button-highlight.blp]]
+    local h = opts.h or 0.032
+    local borderNorm = [[ui\border_slate.blp]]
+    local borderHover = [[ui\border_gold.blp]]
+    local fillNorm = [[ui\fill_slate.blp]]
+    local fillHover = [[ui\fill_slate_hover.blp]]
+    local inset = 0.0012
 
-    local root = UI.createBackdrop(opts.name, opts.parent, bgTex, w, h)
-    UI.setAlpha(root, 220)
+    local root = UI.createBackdrop(opts.name, opts.parent, borderNorm, w, h)
+    UI.setAlpha(root, 255)
 
-    local iconSize = math.min(0.023, h - 0.005)
+    local fill = UI.createBackdrop(opts.name .. "_fill", root, fillNorm,
+        math.max(0.01, w - inset * 2), math.max(0.01, h - inset * 2))
+    UI.setRelPos(fill, UI.Anchor.CENTER, root, UI.Anchor.CENTER, 0, 0)
+    UI.setAlpha(fill, 255)
+    ignoreTrackEvents(fill)
+
+    local iconSize = math.min(0.023, h - 0.007)
     local icon = UI.createBackdrop(opts.name .. "_icon", root, opts.icon, iconSize, iconSize)
-    UI.setRelPos(icon, UI.Anchor.LEFT, root, UI.Anchor.LEFT, 0.003, 0)
+    UI.setRelPos(icon, UI.Anchor.LEFT, root, UI.Anchor.LEFT, 0.004, 0)
     ignoreTrackEvents(icon)
 
-    local textW = math.max(0.04, w - iconSize - 0.009)
+    local textW = math.max(0.04, w - iconSize - 0.011)
     local titleText = UI.createText(
         opts.name .. "_title",
         root,
         opts.title or "",
-        0.0112,
+        0.0116,
         UI.Align.LEFT,
         textW,
-        h * 0.52
+        h * 0.50
     )
-    UI.setRelPos(titleText, UI.Anchor.TOP_LEFT, root, UI.Anchor.TOP_LEFT, iconSize + 0.006, -0.0025)
+    UI.setRelPos(titleText, UI.Anchor.TOP_LEFT, root, UI.Anchor.TOP_LEFT, iconSize + 0.007, -0.0025)
     ignoreTrackEvents(titleText)
 
     local subText = UI.createText(
         opts.name .. "_sub",
         root,
         opts.subTitle or "",
-        0.0092,
+        0.0104,
         UI.Align.LEFT,
         textW,
         h * 0.45
     )
-    UI.setRelPos(subText, UI.Anchor.BOTTOM_LEFT, root, UI.Anchor.BOTTOM_LEFT, iconSize + 0.006, 0.0025)
+    UI.setRelPos(subText, UI.Anchor.BOTTOM_LEFT, root, UI.Anchor.BOTTOM_LEFT, iconSize + 0.007, 0.0025)
     ignoreTrackEvents(subText)
-
-    local highlight = UI.createBackdrop(opts.name .. "_hl", root, hiTex, w, h)
-    if highlight ~= nil and highlight ~= 0 and type(japi.DzFrameSetAllPoints) == "function" then
-        japi.DzFrameSetAllPoints(highlight, root)
-    end
-    UI.setAlpha(highlight, 130)
-    UI.setVisible(highlight, false)
-    ignoreTrackEvents(highlight)
 
     local btn = japi.DzCreateFrameByTagName("BUTTON", opts.name .. "_btn", root, "", 0)
     if btn ~= nil and btn ~= 0 then
@@ -349,13 +390,15 @@ function UI.createActionButton(opts)
             end
         end)
         UI.onEvent(btn, UI.Event.ENTER, function()
-            UI.setVisible(highlight, true)
+            UI.setTexture(root, borderHover)
+            UI.setTexture(fill, fillHover)
             if type(opts.onEnter) == "function" then
                 opts.onEnter()
             end
         end)
         UI.onEvent(btn, UI.Event.LEAVE, function()
-            UI.setVisible(highlight, false)
+            UI.setTexture(root, borderNorm)
+            UI.setTexture(fill, fillNorm)
             if type(opts.onLeave) == "function" then
                 opts.onLeave()
             end
@@ -364,11 +407,12 @@ function UI.createActionButton(opts)
 
     local buttonObj = {
         root = root,
+        fill = fill,
         btn = btn,
         icon = icon,
         titleText = titleText,
         subText = subText,
-        highlight = highlight,
+        highlight = fill,
     }
 
     function buttonObj.setTitle(text)
@@ -384,8 +428,9 @@ function UI.createActionButton(opts)
     end
 
     function buttonObj.setEnabledStyle(enabled)
-        UI.setAlpha(root, enabled and 225 or 145)
-        UI.setAlpha(icon, enabled and 255 or 150)
+        UI.setAlpha(root, enabled and 255 or 165)
+        UI.setAlpha(fill, enabled and 255 or 175)
+        UI.setAlpha(icon, enabled and 255 or 145)
     end
 
     function buttonObj.setVisible(show)
