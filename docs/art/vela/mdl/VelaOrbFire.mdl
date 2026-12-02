@@ -1,4 +1,4 @@
-// Exported on Wed Dec 02 14:07:44 2026 by xiaosuyuan
+// Exported on Wed Dec 02 15:42:37 2026 by xiaosuyuan
 Version {
 	FormatVersion 800,
 }
@@ -34,20 +34,27 @@ Sequences 3 {
 }
 Textures 1 {
 	Bitmap {
-		Image "vela\textures\VelaOrbFire.blp",
+		Image "vela\textures\VelaOrb.blp",
 		WrapHeight,
 		WrapWidth,
 	}
 }
 Materials 1 {
 	Material {
+		ConstantColor,
 		Layer {
 			FilterMode Additive,
 			Unshaded,
 			TwoSided,
 			NoDepthSet,
 			static TextureID 0,
-			static Alpha 1,
+			Alpha 4 {
+				Linear,
+				0: 0,
+				66: 1,
+				2000: 1,
+				2266: 0,
+			}
 		}
 	}
 }
@@ -208,14 +215,19 @@ Geoset {
 	}
 	MaterialID 0,
 }
+GeosetAnim {
+	static Alpha 1,
+	static Color { 0.2902, 0.4196, 1.0000 },
+	GeosetId 0,
+}
 Bone "Bone_Root" {
 	ObjectId 0,
 	GeosetId 0,
-	GeosetAnimId None,
+	GeosetAnimId 0,
 	Rotation 8 {
 		Linear,
 		0: { 0, 0, 0, 1 },
-		33: { 0, 0, 0, 1 },
+		166: { 0, 0, 0.17365, 0.98481 },
 		266: { 0, 0, 0.25882, 0.96593 },
 		333: { 0, 0, 0.25882, 0.96593 },
 		1133: { -0, -0, -0.96593, 0.25882 },
@@ -225,14 +237,14 @@ Bone "Bone_Root" {
 	}
 	Scaling 8 {
 		Bezier,
-		0: { 1, 1, 1 },
-			InTan { 1, 1, 1 },
-			OutTan { 0.2, 0.2, 0.2 },
-		33: { 0.2, 0.2, 0.2 },
-			InTan { 1, 1, 1 },
-			OutTan { 0.24431, 0.24431, 0.24431 },
+		0: { 0.15, 0.15, 0.15 },
+			InTan { 0.15, 0.15, 0.15 },
+			OutTan { 0.25088, 0.25088, 0.25088 },
+		166: { 1.12, 1.12, 1.12 },
+			InTan { 1.01912, 1.01912, 1.01912 },
+			OutTan { 1.08889, 1.08889, 1.08889 },
 		266: { 1, 1, 1 },
-			InTan { 0.95569, 0.95569, 0.95569 },
+			InTan { 1.03111, 1.03111, 1.03111 },
 			OutTan { 1, 1, 1 },
 		333: { 1, 1, 1 },
 			InTan { 1, 1, 1 },
