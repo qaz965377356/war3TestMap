@@ -14,11 +14,18 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import struct
 import sys
-from typing import Dict, List, Sequence, Tuple
+from typing import List, Sequence, Tuple
 
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from war3_art_lib import (
+    build_mipmap_chain,
+    decode_and_verify_blp1,
+    encode_blp1_paletted,
+    is_pow2,
+)
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -99,161 +106,6 @@ TEXTURES: List[Tuple[str, int, int, List[str], int]] = [
     ("accent_orange.blp",     16, 16, ["#F59E0B"],            255),
     ("accent_red.blp",        16, 16, ["#EF4444"],            255),
 ]
-
-
-def is_pow2(n: int) -> bool:
-    return n > 0 and (n & (n - 1)) == 0
-
-
-def build_mipmap_chain(img: Image.Image) -> List[Image.Image]:
-    """生成从 level 0 到 1x1 的完整 mipmap 链。"""
-    chain = [img]
-    w, h = img.size
-    while w > 1 or h > 1:
-        nw = max(1, w // 2)
-        nh = max(1, h // 2)
-        chain.append(img.resize((nw, nh), Image.Resampling.BILINEAR))
-        w, h = nw, nh
-    return chain
-
-
-def encode_blp1_paletted(img: Image.Image) -> bytes:
-    """将 RGBA Image 编码为 War3 1.27a BLP1 (compression=1, flags=8, pictureType=4)。"""
-    w, h = img.size
-    if not (is_pow2(w) and is_pow2(h)):
-        raise ValueError(f"BLP 尺寸必须为 2 的幂: {w}x{h}")
-    if w > 512 or h > 512:
-        raise ValueError(f"BLP 尺寸过大: {w}x{h}")
-
-    mips = build_mipmap_chain(img.convert("RGBA"))
-    if len(mips) > 16:
-        raise ValueError(f"Mipmap 层数超过 16: {len(mips)}")
-
-    # 收集全部 mipmap 的唯一 RGB 颜色；<=256 色时走无损 1:1 映射
-    unique_rgb: List[ColorRGB] = []
-    rgb_to_idx: Dict[ColorRGB, int] = {}
-    for m in mips:
-        for r, g, b, _ in m.getdata():
-            rgb = (r, g, b)
-            if rgb not in rgb_to_idx:
-                if len(unique_rgb) < 256:
-                    rgb_to_idx[rgb] = len(unique_rgb)
-                    unique_rgb.append(rgb)
-                else:
-                    # 超过 256 色时回退至最近欧氏距离颜色（当前 UI 渐变 <= 128 色，不会触发）
-                    best_i = 0
-                    best_d = 1 << 30
-                    for idx, pr in enumerate(unique_rgb):
-                        d = (r - pr[0]) ** 2 + (g - pr[1]) ** 2 + (b - pr[2]) ** 2
-                        if d < best_d:
-                            best_d = d
-                            best_i = idx
-                    rgb_to_idx[rgb] = best_i
-
-    # 256 x 4 BGRA 调色板（每项 4 字节；alpha 设为 255，实际每像素透明度由 alphaList 提供）
-    palette_bytes = bytearray(256 * 4)
-    for i, (r, g, b) in enumerate(unique_rgb):
-        palette_bytes[i * 4 : i * 4 + 4] = struct.pack("<4B", b, g, r, 255)
-
-    # 构建各 mipmap 数据块 (indexList + alphaList)
-    header_size = 28 + 64 + 64  # 156
-    data_start = header_size + len(palette_bytes)  # 1180
-    offsets = [0] * 16
-    sizes = [0] * 16
-    chunks: List[bytes] = []
-    cursor = data_start
-
-    for level, m in enumerate(mips):
-        mw, mh = m.size
-        indices = bytearray(mw * mh)
-        alphas = bytearray(mw * mh)
-        for pos, (r, g, b, a) in enumerate(m.getdata()):
-            indices[pos] = rgb_to_idx[(r, g, b)]
-            alphas[pos] = a
-        chunk = bytes(indices) + bytes(alphas)
-        offsets[level] = cursor
-        sizes[level] = len(chunk)
-        chunks.append(chunk)
-        cursor += len(chunk)
-
-    header = struct.pack(
-        "<4s6I",
-        b"BLP1",
-        1,   # compression: 1 = paletted / uncompressed
-        8,   # flags: 8-bit alpha channel
-        w,
-        h,
-        4,   # pictureType: 4 = paletted indexList + alphaList
-        1,   # pictureSubType: 1 = mipmap enabled
-    )
-    offset_table = struct.pack("<16I", *offsets)
-    size_table = struct.pack("<16I", *sizes)
-    return header + offset_table + size_table + bytes(palette_bytes) + b"".join(chunks)
-
-
-def decode_and_verify_blp1(
-    path: Path, expected_img: Image.Image
-) -> Tuple[int, int, int]:
-    """严格按 War3 1.27a BLP1 规格反解并比对像素与 Alpha。"""
-    raw = path.read_bytes()
-    if len(raw) < 1180:
-        raise AssertionError(f"{path.name}: 文件过小 ({len(raw)} bytes)")
-
-    magic, comp, flags, w, h, ptype, psub = struct.unpack("<4s6I", raw[:28])
-    if magic != b"BLP1":
-        raise AssertionError(f"{path.name}: 魔数异常 {magic!r}")
-    if (comp, flags, ptype, psub) != (1, 8, 4, 1):
-        raise AssertionError(
-            f"{path.name}: 头字段异常 comp={comp} flags={flags} ptype={ptype} psub={psub}"
-        )
-    if (w, h) != expected_img.size:
-        raise AssertionError(f"{path.name}: 尺寸不匹配 {w}x{h} != {expected_img.size}")
-
-    offsets = struct.unpack("<16I", raw[28:92])
-    sizes = struct.unpack("<16I", raw[92:156])
-    palette = [
-        struct.unpack("<4B", raw[156 + i * 4 : 156 + (i + 1) * 4]) for i in range(256)
-    ]
-
-    # 验证完整 mipmap 链直至 1x1
-    mw, mh = w, h
-    mip_count = 0
-    for level in range(16):
-        if offsets[level] == 0:
-            break
-        expected_size = mw * mh * 2
-        if sizes[level] != expected_size:
-            raise AssertionError(
-                f"{path.name}: mip {level} 长度异常 {sizes[level]} != {expected_size}"
-            )
-        end = offsets[level] + sizes[level]
-        if end > len(raw):
-            raise AssertionError(f"{path.name}: mip {level} 越界 {end} > {len(raw)}")
-        mip_count += 1
-        if mw == 1 and mh == 1:
-            break
-        mw = max(1, mw // 2)
-        mh = max(1, mh // 2)
-
-    if mw != 1 or mh != 1:
-        raise AssertionError(f"{path.name}: mipmap 链未收敛至 1x1 (停在 {mw}x{mh})")
-
-    # 校验 level 0 全像素 RGBA 精确还原
-    off0 = offsets[0]
-    npx = w * h
-    idx_bytes = raw[off0 : off0 + npx]
-    alp_bytes = raw[off0 + npx : off0 + npx * 2]
-    exp_pixels = list(expected_img.convert("RGBA").getdata())
-    for i in range(npx):
-        b, g, r, _ = palette[idx_bytes[i]]
-        a = alp_bytes[i]
-        er, eg, eb, ea = exp_pixels[i]
-        if abs(r - er) > 1 or abs(g - eg) > 1 or abs(b - eb) > 1 or a != ea:
-            raise AssertionError(
-                f"{path.name}: 像素 {i} 失配 got={(r, g, b, a)} expected={(er, eg, eb, ea)}"
-            )
-
-    return len(raw), mip_count, len(set(idx_bytes))
 
 
 def main() -> int:
