@@ -1,27 +1,89 @@
----[L3] 弹窗复用池与互斥管理器（规格书 §4：L2 抽屉互斥 / 弹窗栈 / Frame 复用铁律）
----所有弹窗在注册时预创建一次（由各面板模块持有），本模块只维护：
----  * 打开/关闭/切换（setVisible 切换，零建帧）
----  * L2 抽屉互斥（装备面板 ↔ 挑战面板，打开其一自动收起另一）
----  * 顶层弹窗栈（L3 弹窗覆盖 L2 抽屉；关闭顺序 L3 优先）
----  * KKWE 无 ESC 键盘事件 API：顶层关闭统一走各面板关闭按钮（UiKit.CreatePanel closable），
----    关闭按钮回调统一走 UiPool.close 还原互斥状态。
+---[L3] 弹窗复用池、暗幕遮罩与互斥管理器
+---所有弹窗在注册时预创建一次，本模块维护：
+---  * 全屏暗幕遮罩（ensureScrim：弹窗开启时压暗背景，杜绝底层透底）
+---  * L2 抽屉互斥（equip / challenge / shop / eqshop / army / help）
+---  * L3 强压制 L2（打开 layer >= 3 弹窗如 talent 时自动收起当前 L2 抽屉，杜绝双层叠底）
+---  * HUD 状态回调（onModalStateChanged：有弹窗打开时自动隐退左右/底部 HUD）
 
 local Bridge = require "bridge.engine_bridge"
+local UiLayoutCfg = require "config.ui_layout_cfg"
 
 ---@class UiPool
 local UiPool = {}
 
----@type table<string, { root:any, layer:integer, group:string|nil, visible:boolean }> 注册表
+---@type table<string, { root:any, layer:integer, group:string|nil, visible:boolean }>
 local _registry = {}
 ---@type string[] 弹窗栈（打开顺序，栈顶最后打开）
 local _stack = {}
+---@type any|nil 全屏暗幕遮罩
+local _scrim = nil
+---@type string|nil 被 L3 暂隐的 L2 抽屉名
+local _suspendedDrawer = nil
+---@type fun(isOpen:boolean, topName:string|nil)[] 状态变化监听
+local _stateListeners = {}
+local _lastAnyOpen = false
+
+---互斥组：同组弹窗打开其一自动关闭其它
+local MUTEX_GROUPS = {
+    drawer = { "equip", "challenge", "shop", "eqshop", "army", "help" },
+}
+
+---确保全屏暗幕遮罩在首个弹窗创建前生成（保证渲染层级位于所有弹窗之下）
+function UiPool.ensureScrim()
+    if _scrim ~= nil and _scrim ~= 0 then
+        return _scrim
+    end
+    if not Bridge.UI.isAvailable() then
+        return nil
+    end
+    local gameUI = Bridge.UI.getGameUI()
+    if gameUI == nil or gameUI == 0 then
+        return nil
+    end
+    local scrim = Bridge.UI.createBackdrop("ui_pool_scrim", gameUI, UiLayoutCfg.tex.fillScrim, 0.80, 0.60)
+    if scrim ~= nil and scrim ~= 0 then
+        Bridge.UI.setAbsPos(scrim, Bridge.UI.Anchor.CENTER, 0.40, 0.30)
+        Bridge.UI.setAlpha(scrim, 255)
+        Bridge.UI.setIgnoreTrackEvents(scrim, true)
+        Bridge.UI.setVisible(scrim, false)
+        _scrim = scrim
+    end
+    return _scrim
+end
+
+---同步暗幕遮罩与 HUD 显隐监听
+local function syncOverlayAndNotify()
+    local top = UiPool.topModal()
+    local isOpen = top ~= nil
+    if _scrim ~= nil and _scrim ~= 0 then
+        Bridge.UI.setVisible(_scrim, isOpen)
+    end
+    if isOpen ~= _lastAnyOpen then
+        _lastAnyOpen = isOpen
+        for i = 1, #_stateListeners do
+            pcall(_stateListeners[i], isOpen, top)
+        end
+    end
+end
+
+---注册弹窗状态变化回调（供 HUD 面板监听，有弹窗打开时隐退）
+---@param fn fun(isOpen:boolean, topName:string|nil)
+function UiPool.onModalStateChanged(fn)
+    if type(fn) == "function" then
+        _stateListeners[#_stateListeners + 1] = fn
+        if _lastAnyOpen then
+            pcall(fn, true, UiPool.topModal())
+        end
+    end
+end
 
 ---注册弹窗（面板 init 时调用一次；root 为已预创建的帧句柄）
 ---@param name string
 ---@param root any
----@param opts { layer:integer|nil, group:string|nil, visible:boolean|nil } layer: 2=抽屉 3=弹窗
+---@param opts { layer:integer|nil, group:string|nil, visible:boolean|nil } layer: 2=抽屉 3=顶层弹窗
 function UiPool.register(name, root, opts)
     opts = opts or {}
+    UiPool.ensureScrim()
     _registry[name] = {
         root = root,
         layer = opts.layer or 3,
@@ -29,11 +91,6 @@ function UiPool.register(name, root, opts)
         visible = opts.visible == true,
     }
 end
-
----互斥组：同组弹窗打开其一自动关闭其它（底部功能抽屉面板互斥）
-local MUTEX_GROUPS = {
-    drawer = { "equip", "challenge", "shop", "eqshop", "army" },
-}
 
 ---关闭同组其它弹窗
 local function closeGroupMembers(group, except)
@@ -52,7 +109,35 @@ local function closeGroupMembers(group, except)
     end
 end
 
----打开弹窗（处理互斥 + 入栈）
+---移除栈中指定名称
+local function removeFromStack(name)
+    for i = #_stack, 1, -1 do
+        if _stack[i] == name then
+            table.remove(_stack, i)
+            break
+        end
+    end
+end
+
+---打开 L3 弹窗时自动收起低层可见 L2 抽屉，杜绝双层叠底
+local function suppressLowerLayers(newLayer, except)
+    if newLayer < 3 then
+        return
+    end
+    local members = MUTEX_GROUPS.drawer
+    for i = 1, #members do
+        local name = members[i]
+        local rec = _registry[name]
+        if name ~= except and rec ~= nil and rec.visible and rec.layer < newLayer then
+            Bridge.UI.setVisible(rec.root, false)
+            rec.visible = false
+            removeFromStack(name)
+            _suspendedDrawer = name
+        end
+    end
+end
+
+---打开弹窗（处理互斥 + L3 压制 + 入栈 + 暗幕）
 ---@param name string
 ---@return boolean
 function UiPool.open(name)
@@ -60,17 +145,18 @@ function UiPool.open(name)
     if rec == nil or rec.root == nil or rec.root == 0 then
         return false
     end
+    UiPool.ensureScrim()
     closeGroupMembers(rec.group, name)
+    suppressLowerLayers(rec.layer, name)
+    if rec.layer < 3 then
+        _suspendedDrawer = nil
+    end
+
     Bridge.UI.setVisible(rec.root, true)
     rec.visible = true
-    -- 入栈（防重复）
-    for i = 1, #_stack do
-        if _stack[i] == name then
-            table.remove(_stack, i)
-            break
-        end
-    end
+    removeFromStack(name)
     _stack[#_stack + 1] = name
+    syncOverlayAndNotify()
     return true
 end
 
@@ -84,16 +170,15 @@ function UiPool.close(name)
     end
     Bridge.UI.setVisible(rec.root, false)
     rec.visible = false
-    for i = #_stack, 1, -1 do
-        if _stack[i] == name then
-            table.remove(_stack, i)
-            break
-        end
+    removeFromStack(name)
+    if rec.layer >= 3 then
+        _suspendedDrawer = nil
     end
+    syncOverlayAndNotify()
     return true
 end
 
----切换弹窗开合（面板切换按钮/聊天指令入口）
+---切换弹窗开合
 ---@param name string
 ---@return boolean 当前可见性
 function UiPool.toggle(name)
@@ -117,7 +202,7 @@ function UiPool.isVisible(name)
     return rec ~= nil and rec.visible or false
 end
 
----关闭栈顶弹窗（L3 优先于 L2；ESC 的降级入口——本环境由各面板关闭按钮触发）
+---关闭栈顶弹窗（L3 优先于 L2）
 ---@return string|nil 关闭的弹窗名
 function UiPool.closeTop()
     for i = #_stack, 1, -1 do
@@ -131,7 +216,7 @@ function UiPool.closeTop()
     return nil
 end
 
----读取当前栈顶弹窗名（测试/审计用）
+---读取当前栈顶弹窗名
 ---@return string|nil
 function UiPool.topModal()
     for i = #_stack, 1, -1 do
@@ -143,6 +228,12 @@ function UiPool.topModal()
     return nil
 end
 
-Bridge.Log.info("[UiPool] 弹窗复用池与互斥管理器就绪")
+---读取曾被 L3 暂隐的抽屉名（审计/测试用）
+---@return string|nil
+function UiPool.getSuspendedDrawer()
+    return _suspendedDrawer
+end
+
+Bridge.Log.info("[UiPool] 弹窗复用池、暗幕遮罩与互斥管理器就绪")
 
 return UiPool

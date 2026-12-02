@@ -1,91 +1,148 @@
----UI 布局与视觉规格（对应《防守图自定义 UI 设计与布局规格书 V1.0》§1/§2）
----纯数据表：Design Tokens（暗黑奇幻黑金）、品质/元素色、HUD 安全区坐标。
+---UI 布局与视觉规格（对应「曜金黑曜 Sunlit Obsidian」半屏高可读设计）
+---纯数据表：Design Tokens、品质/元素色、自定义无损 BLP 贴图、HUD 安全区坐标。
 ---坐标系：魔兽原生 UI（宽 0.80 × 高 0.60，左下角为原点）。
 
 local UiLayoutCfg = {}
 
--- ===== Design Tokens（黑曜石底 + 暗金描边）=====
+-- ===== Design Tokens（黑曜石底 + 曜金描边 + 高对比度字色）=====
 UiLayoutCfg.colors = {
-    panelBg   = "14161D", -- 主面板底色
-    cardBg    = "1E222D", -- 次级卡片底色
-    hoverBg   = "2A3040", -- 悬浮高亮
-    borderGold = "9C7A3C", -- 主边框（暗金）
-    divider   = "363D4D", -- 次级分隔线
-    textMain  = "F2EDE4", -- 主文本（象牙白）
-    textSub   = "A7B0C0", -- 次级文本（灰银）
-    danger    = "E5484D", -- 警示红
-    gold      = "F5C451", -- 增益金
+    panelBg    = "0C1018", -- 主面板黑曜底
+    cardBg     = "171E2D", -- 次级卡片底
+    hoverBg    = "243047", -- 悬浮高亮
+    borderGold = "B5924D", -- 主边框（曜金）
+    divider    = "2E3950", -- 次级分隔线
+    textMain   = "F5F2EB", -- 主文本（象牙白）
+    textSub    = "C5D0E0", -- 次级文本（高对比银蓝）
+    danger     = "F87171", -- 警示红
+    gold       = "FFD166", -- 增益金
+    ok         = "4ADE80", -- 正向绿
+    cyan       = "38BDF8", -- 冰青亮色
+    purple     = "C084FC", -- 史诗紫
+    orange     = "FB923C", -- 橙色数值
 }
 
--- 品质色（全局强一致：白/蓝/紫/橙/猩红金）
+-- 品质色（1普通/2优秀/3精良/4史诗/5传说/6暗金）
 UiLayoutCfg.rarityColors = {
-    [1] = "FFFFFF",
-    [2] = "4DA6FF",
-    [3] = "B86BFF",
-    [4] = "FFA93A",
-    [5] = "FFA93A",
-    [6] = "FF4D4D", -- 暗金（猩红金）
+    [1] = "E2E8F0",
+    [2] = "4ADE80",
+    [3] = "38BDF8",
+    [4] = "C084FC",
+    [5] = "F59E0B",
+    [6] = "EF4444",
 }
 
 -- 元素色（火/冰/雷/水/光）
 UiLayoutCfg.elementColors = {
-    fire = "FF5A36",
-    frost = "5CE1E6",
-    thunder = "B86BFF",
-    water = "3B82F6",
-    light = "FFF3B0",
+    fire    = "FF6B4A",
+    frost   = "5CE1E6",
+    thunder = "C084FC",
+    water   = "38BDF8",
+    light   = "FFF3B0",
 }
 
--- ===== 贴图资源（KKWE 可用的原生 BLP；暗色底用 Black_Mask 叠加方案）=====
+-- ===== 贴图资源（26 张自定义 BLP1 无损贴图，登记于 map/table/imp.ini）=====
 UiLayoutCfg.tex = {
-    darkBg   = "ReplaceableTextures\\CameraMasks\\Black_Mask.blp",          -- 半透明黑（主底色叠加层）
-    cardTex  = "UI\\Widgets\\Console\\Human\\human-inventory-slotfiller.blp",
-    panelTex = "UI\\Widgets\\EscMenu\\Human\\human-options-menu-background.blp",
-    tipTex   = "UI\\Widgets\\ToolTips\\Human\\human-tooltip-background.blp",
-    goldBar  = "UI\\Widgets\\EscMenu\\Human\\human-options-button-highlight.blp", -- 金色高亮条（进度/光带）
+    -- 填充渐变
+    fillObsidian     = [[ui\fill_obsidian.blp]],
+    fillObsidianHud  = [[ui\fill_obsidian_hud.blp]],
+    fillHeader       = [[ui\fill_header.blp]],
+    fillSlate        = [[ui\fill_slate.blp]],
+    fillSlateHover   = [[ui\fill_slate_hover.blp]],
+    fillInset        = [[ui\fill_inset.blp]],
+    fillBtnGold      = [[ui\fill_btn_gold.blp]],
+    fillBtnGreen     = [[ui\fill_btn_green.blp]],
+    fillBtnRed       = [[ui\fill_btn_red.blp]],
+    fillTabActive    = [[ui\fill_tab_active.blp]],
+    fillScrim        = [[ui\fill_scrim.blp]],
+    -- 语义进度条
+    barTrack         = [[ui\bar_track.blp]],
+    barHp            = [[ui\bar_hp.blp]],
+    barMp            = [[ui\bar_mp.blp]],
+    barGold          = [[ui\bar_gold.blp]],
+    barFlame         = [[ui\bar_flame.blp]],
+    -- 边框与品质光带
+    borderGold       = [[ui\border_gold.blp]],
+    borderGoldBright = [[ui\border_gold_bright.blp]],
+    borderSlate      = [[ui\border_slate.blp]],
+    borderDim        = [[ui\border_dim.blp]],
+    accentWhite      = [[ui\accent_white.blp]],
+    accentGreen      = [[ui\accent_green.blp]],
+    accentBlue       = [[ui\accent_blue.blp]],
+    accentPurple     = [[ui\accent_purple.blp]],
+    accentOrange     = [[ui\accent_orange.blp]],
+    accentRed        = [[ui\accent_red.blp]],
+    -- 兼容别名（避免旧代码引用空值）
+    darkBg           = [[ui\fill_inset.blp]],
+    cardTex          = [[ui\fill_slate.blp]],
+    panelTex         = [[ui\fill_obsidian.blp]],
+    tipTex           = [[ui\fill_obsidian.blp]],
+    goldBar          = [[ui\bar_gold.blp]],
 }
 
--- ===== HUD 安全区坐标（规格书 §2.2；避开原生小地图/技能栏/资源条/装备面板）=====
+-- 品质光带贴图映射（1~6 阶）
+UiLayoutCfg.rarityTex = {
+    [1] = [[ui\accent_white.blp]],
+    [2] = [[ui\accent_green.blp]],
+    [3] = [[ui\accent_blue.blp]],
+    [4] = [[ui\accent_purple.blp]],
+    [5] = [[ui\accent_orange.blp]],
+    [6] = [[ui\accent_red.blp]],
+}
+
+-- ===== 半屏清晰度字号阶梯（0.80×0.60 坐标）=====
+UiLayoutCfg.fonts = {
+    title   = 0.0158,
+    heading = 0.0132,
+    body    = 0.0118,
+    sub     = 0.0108,
+    badge   = 0.0094,
+}
+
+-- ===== HUD 安全区坐标（严格避让原版顶条/小地图/背包与技能栏）=====
 UiLayoutCfg.hud = {
-    -- 顶部波次词缀条（倒计时下方）
-    affixBar = { anchor = "TOP", x = 0.40, y = 0.548, w = 0.32, h = 0.034 },
+    -- 顶部波次词缀条（资源条下方）
+    affixBar = { anchor = "TOP", x = 0.40, y = 0.568, w = 0.34, h = 0.032 },
     -- 随机事件横幅（词缀条下方，仅事件期间显示）
-    eventBanner = { anchor = "TOP", x = 0.40, y = 0.506, w = 0.36, h = 0.040 },
+    eventBanner = { anchor = "TOP", x = 0.40, y = 0.526, w = 0.36, h = 0.042 },
     -- 待选天赋角标（最小化入口）
-    talentBadge = { anchor = "TOP", x = 0.40, y = 0.462, w = 0.145, h = 0.030 },
-    -- 自绘英雄状态栏（原位替换原生单位信息面板：选中任意英雄时显示，见 ui/panel_hero_status.lua）
-    -- 运行期以原生头像（DzFrameGetPortrait）为锚点定位；读不到头像时退回 fallback 固定矩形
+    talentBadge = { anchor = "TOP", x = 0.40, y = 0.480, w = 0.148, h = 0.030 },
+    -- 左侧精简战术指令栏
+    tacticsDock = { left = 0.006, top = 0.515, w = 0.162, fullH = 0.305, miniH = 0.026 },
+    -- 右上角自绘战局情报卡（替代原生多面板）
+    battleCard = { right = 0.794, top = 0.568, w = 0.186, fullH = 0.174, miniH = 0.026 },
+    -- 底部英雄状态栏上方 6 键系统功能横条
+    sysRibbon = { left = 0.196, bottom = 0.148, w = 0.314, h = 0.026 },
+    -- 自绘英雄状态栏（100% 铺满原版底部信息槽 x: 0.196~0.510, y: 0.000~0.145）
     heroStatus = {
-        fallback = { left = 0.178, bottom = 0.003, w = 0.080, h = 0.080 }, -- 头像兜底矩形（4:3 默认皮肤估算）
-        statW = 0.140,        -- 头像右侧属性区宽度（默认覆盖原生攻防/三维文字区；检测到背包格时会自动收窄）
-        statMinW = 0.060,     -- 属性区最小宽度
-        statGap = 0.003,      -- 属性区与背包格的间距
-        extW = 0.300,         -- 头像正上方扩展条宽度（专属状态 + 扩展信息 + 增益图标带）
-        extH = 0.054,         -- 扩展条高度
-        extGap = 0.003,       -- 扩展条与头像顶部的间距
-        buffCols = 4,         -- 增益图标带列数（2 行 × buffCols）
-        buffRows = 2,
-        buffSize = 0.020,     -- 单个增益图标尺寸
-        buffGap = 0.004,
-        coverPortrait = true, -- 用不透明面板盖住原生头像（原生 3D 头像/血蓝条在自绘面板之下）
-        -- 显示自绘栏时按名称隐藏的原生框架（Game.dll 内写死的 SimpleFrame 名；仅隐藏纯信息控件，
-        -- 面板隐藏时全部恢复）。其余原生文字/头像由不透明面板盖住，无需逐一隐藏。
+        dock = { left = 0.196, bottom = 0.000, w = 0.314, h = 0.145 },
+        dockGap = 0.003,
+        dockMinW = 0.220,
+        hidePortrait = true,
+        -- 独立浮动活跃 Buff/Debuff 带（位于系统快捷横条正上方，最多 16 槽：10 列 × 2 行）
+        buffMax = 16,
+        buffCols = 10,
+        buffSize = 0.025,
+        buffGap = 0.005,
+        buffBottom = 0.178,
+        -- 显示自绘栏时按名称隐藏的原生 SimpleFrame（退出/隐藏时全部恢复）
         hideNames = {
             "SimpleNameValue", "SimpleClassValue",
+            "SimpleHeroLevelBar", "SimpleHpBarConsole", "SimpleManaBarConsole",
             "SimpleInfoPanelIconDamage", "SimpleInfoPanelIconArmor",
             "SimpleInfoPanelIconHero", "SimpleInfoPanelIconRank", "SimpleInfoPanelIconAlly",
+            "SimpleInfoPanelIconFood", "SimpleInfoPanelIconGold",
+            "SimpleInfoPanelUnitDetail",
         },
-        -- 头像右侧子框架里视为「背包格」的名称模式（这些永远不隐藏，并据此收窄属性区）
         keepPatterns = { "Inventory", "ItemSlot", "ItemBar", "ItemButton" },
     },
-    -- 居中挑战弹窗
-    challengePanel = { anchor = "CENTER", x = 0.40, y = 0.34, w = 0.48, h = 0.32 },
+    -- 居中挑战弹窗（与装备/军团/商店同组互斥）
+    challengePanel = { anchor = "CENTER", x = 0.40, y = 0.355, w = 0.540, h = 0.355 },
 }
 
--- ===== 刷新纪律（规格书 §4）=====
+-- ===== 刷新纪律 =====
 UiLayoutCfg.refresh = {
-    throttle = 0.15,  -- 冷却/状态节流刷新（秒）
-    board = 0.5,      -- 多面板刷新
+    throttle = 0.15,
+    board    = 0.25,
 }
 
 return UiLayoutCfg
