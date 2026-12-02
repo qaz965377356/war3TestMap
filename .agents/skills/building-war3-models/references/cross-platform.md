@@ -1,20 +1,20 @@
-# macOS 与 Windows 的 War3 模型制作命令
+# macOS 与 Windows 的 War3 模型制作、规范与命令
 
-## 1. 工具版本
+## 1. 工具版本与发现
 
 | 工具 | 版本 | 作用 |
 | --- | --- | --- |
 | Blender | 3.4.1 | 几何、UV、材质、动画、预览 |
 | tw1lac/mdl-exporter | `3.4` 分支 | 导出 MDL FormatVersion 800 |
 | war3mdlx | 1.1.0 | MDL ↔ MDX |
-| Python | 3.9+，Pillow、openpyxl | BLP、物编、校验 |
-| Lua | 项目兼容版本；语法检查可用较新版本 | Lua 检查 |
+| Python | 3.9+，Pillow、openpyxl | BLP1、后处理、校验、物编 |
+| Lua | 5.3/5.5（语法检查） | `luac -p` 检查与逻辑桩测试 |
 
-不要在未重跑探针的情况下升级 Blender 或更换导出器。
+通用基础库 `docs/py/war3_art_lib.py` 会自动查找环境变量 `BLENDER` / `WAR3MDLX` 或默认安装路径；不要在未重跑探针前升级 Blender 或导出器。
 
 ## 2. macOS 安装
 
-Apple Silicon 使用 `macos-arm64.dmg`；Intel Mac 改用同目录的 `blender-3.4.1-macos-x64.dmg`，其他版本保持一致。
+Apple Silicon 使用 `macos-arm64.dmg`；Intel Mac 改用同目录 `blender-3.4.1-macos-x64.dmg`。
 
 ```bash
 mkdir -p "$HOME/Applications" /tmp/war3-art-tools
@@ -33,32 +33,15 @@ ditto /tmp/war3-art-tools/mdl-exporter/export_mdl \
 brew install rust lua
 cargo install War3Mdlx --version 1.1.0 --locked
 python3 -m pip install Pillow openpyxl
-```
 
-注册插件：
-
-```bash
-"$HOME/Applications/Blender-3.4.1.app/Contents/MacOS/Blender" --background \
+"$HOME/Applications/Blender-3.4.1.app/Contents/MacOS/Blender" --background --python-exit-code 1 \
   --python-expr "import addon_utils,bpy; addon_utils.enable('export_mdl',default_set=True,persistent=True); bpy.ops.wm.save_userpref(); print(bpy.ops.export.mdl_exporter.get_rna_type().identifier)"
-```
-
-设置本次终端变量：
-
-```bash
-BLENDER="$HOME/Applications/Blender-3.4.1.app/Contents/MacOS/Blender"
-WAR3MDLX="$HOME/.cargo/bin/war3mdlx"
-PYTHON=python3
 ```
 
 ## 3. Windows 安装
 
-下载并安装到固定位置：
-
 - Blender 3.4.1 Windows x64：https://download.blender.org/release/Blender3.4/blender-3.4.1-windows-x64.msi
-- 默认示例路径：`C:\Program Files\Blender Foundation\Blender 3.4\blender.exe`
-- Rust 可使用 `winget install Rustlang.Rustup`，随后 `rustup toolchain install stable`。
-
-在 PowerShell 安装插件和转换器：
+- Rust：`winget install Rustlang.Rustup` 并安装 stable toolchain。
 
 ```powershell
 git clone --depth 1 --branch 3.4 --single-branch `
@@ -68,249 +51,129 @@ New-Item -ItemType Directory -Force $addons | Out-Null
 Copy-Item -Recurse -Force "$env:TEMP\mdl-exporter\export_mdl" "$addons\export_mdl"
 cargo install War3Mdlx --version 1.1.0 --locked
 py -3 -m pip install Pillow openpyxl
-```
 
-注册插件：
-
-```powershell
 $env:BLENDER = "C:\Program Files\Blender Foundation\Blender 3.4\blender.exe"
-& $env:BLENDER --background --python-expr "import addon_utils,bpy; addon_utils.enable('export_mdl',default_set=True,persistent=True); bpy.ops.wm.save_userpref(); print(bpy.ops.export.mdl_exporter.get_rna_type().identifier)"
-$env:WAR3MDLX = "$HOME\.cargo\bin\war3mdlx.exe"
+& $env:BLENDER --background --python-exit-code 1 --python-expr "import addon_utils,bpy; addon_utils.enable('export_mdl',default_set=True,persistent=True); bpy.ops.wm.save_userpref(); print(bpy.ops.export.mdl_exporter.get_rna_type().identifier)"
 ```
-
-如果 Blender 安装位置不同，只调整 `$env:BLENDER`，不要改变插件版本。
 
 ## 4. 单面片探针
 
-创建 `/tmp/war3-probe.py`（macOS）或 `$env:TEMP\war3-probe.py`（Windows）：
+运行脚本前始终传 `--python-exit-code 1`（否则 Blender 脚本抛异常仍返回 0）。
 
 ```python
 import tempfile
 from pathlib import Path
-import bpy
+import addon_utils, bpy
 
-probe_output = str(Path(tempfile.gettempdir()) / 'war3-probe.mdl')
-bpy.ops.object.select_all(action='SELECT')
-bpy.ops.object.delete(use_global=False)
-mat = bpy.data.materials.new('ProbeMaterial')
+bpy.ops.wm.read_factory_settings(use_empty=True)
+addon_utils.enable("export_mdl", default_set=False, persistent=False)
+
+probe_output = str(Path(tempfile.gettempdir()) / "war3-probe.mdl")
+mat = bpy.data.materials.new("ProbeMaterial")
 layer = mat.mdl_layers.add()
-layer.path = r'vela\textures\VelaRunes.blp'
-layer.filter_mode = 'Additive'
+layer.path = r"vela\textures\VelaRunes.blp"
+layer.filter_mode = "Additive"
 layer.unshaded = True
 layer.two_sided = True
-bone = bpy.data.objects.new('Bone_Root', None)
+
+bone = bpy.data.objects.new("Bone_Root", None)
 bpy.context.collection.objects.link(bone)
-mesh = bpy.data.meshes.new('ProbeMesh')
-mesh.from_pydata([(-10,-10,0),(10,-10,0),(10,10,0),(-10,10,0)], [], [(0,1,2,3)])
+mesh = bpy.data.meshes.new("ProbeMesh")
+mesh.from_pydata([(-10, -10, 12), (10, -10, 12), (10, 10, 12), (-10, 10, 12)], [], [(0, 1, 2, 3)])
 mesh.update()
-obj = bpy.data.objects.new('Probe', mesh)
+obj = bpy.data.objects.new("Probe", mesh)
 bpy.context.collection.objects.link(obj)
 obj.parent = bone
 obj.data.materials.append(mat)
-bpy.context.scene.timeline_markers.new('Birth', frame=0)
-bpy.context.scene.timeline_markers.new('Birth', frame=1)
+
+bpy.context.scene.timeline_markers.new("Birth", frame=0)
+bpy.context.scene.timeline_markers.new("Birth", frame=1)
 bpy.ops.export.mdl_exporter(filepath=probe_output, global_scale=1.0, use_skinweights=False)
-print(probe_output)
 ```
 
-脚本会把探针 MDL 写到系统临时目录的 `war3-probe.mdl`。运行 Blender 脚本后转换：
+执行后用 `war3mdlx --mdl2x` 和 `--mdx2l` 完成往返验证。
 
-macOS：
+## 5. 一键构建与自动校验命令
+
+维拉实例已封装跨平台一键脚本：
 
 ```bash
-PROBE_DIR="${TMPDIR:-/tmp}"
-"$BLENDER" --background --python /tmp/war3-probe.py
-"$WAR3MDLX" --mdl2x -f "$PROBE_DIR/war3-probe.mdl" /tmp/war3-probe.mdx
-"$WAR3MDLX" --mdx2l -f /tmp/war3-probe.mdx /tmp/war3-probe-roundtrip.mdl
-```
+# macOS / Windows 通用一键全量重建与校验
+python3 docs/py/build_vela_assets.py          # Windows 可用 py -3
+python3 docs/py/build_vela_assets.py --verify-only
 
-Windows PowerShell：
-
-```powershell
-& $env:BLENDER --background --python "$env:TEMP\war3-probe.py"
-& $env:WAR3MDLX --mdl2x -f "$env:TEMP\war3-probe.mdl" "$env:TEMP\war3-probe.mdx"
-& $env:WAR3MDLX --mdx2l -f "$env:TEMP\war3-probe.mdx" "$env:TEMP\war3-probe-roundtrip.mdl"
-```
-
-探针成功后再制作正式模型。探针只证明单面片和转换通路，不证明多序列正确；正式模型必须另外检查每个预期序列的唯一性。
-
-## 5. 正式模型构建与转换
-
-项目维拉实例：
-
-macOS：
-
-```bash
-"$BLENDER" --background --python docs/blender/build_vela_effects.py
-mkdir -p map/resource/vela/models
-for mdl in docs/art/vela/mdl/*.mdl; do
-  name="$(basename "${mdl%.mdl}")"
-  "$WAR3MDLX" --mdl2x -f "$mdl" "map/resource/vela/models/$name.mdx"
-done
-"$PYTHON" docs/py/validate_vela_models.py
-"$PYTHON" docs/py/compose_vela_previews.py
-```
-
-Windows PowerShell：
-
-```powershell
-& $env:BLENDER --background --python docs/blender/build_vela_effects.py
-New-Item -ItemType Directory -Force map\resource\vela\models | Out-Null
-Get-ChildItem docs\art\vela\mdl\*.mdl | ForEach-Object {
-  $out = Join-Path "map\resource\vela\models" ($_.BaseName + ".mdx")
-  & $env:WAR3MDLX --mdl2x -f $_.FullName $out
-}
-py -3 docs/py/validate_vela_models.py
-py -3 docs/py/compose_vela_previews.py
-```
-
-Blender 导出调用：
-
-```python
-bpy.ops.export.mdl_exporter(
-    filepath=output_mdl,
-    global_scale=1.0,
-    use_skinweights=False,
-)
-```
-
-## 6. 最终 MDX 校验
-
-版本字段不能读错位置：
-
-```python
-from pathlib import Path
-
-raw = Path('map/resource/vela/models/VelaPrismArray.mdx').read_bytes()
-assert raw[:4] == b'MDLX'
-assert raw[4:8] == b'VERS'
-assert int.from_bytes(raw[8:12], 'little') == 4
-assert int.from_bytes(raw[12:16], 'little') == 800
-for sequence in (b'Birth\0', b'Stand\0', b'Death\0'):
-    assert raw.count(sequence) == 1, sequence
-assert b'vela\\textures\\VelaPrism.blp' in raw
-assert b'/Users/' not in raw and b'C:\\' not in raw
-```
-
-往返转换：
-
-macOS：
-
-```bash
-"$WAR3MDLX" --mdx2l -f \
-  map/resource/vela/models/VelaPrismArray.mdx /tmp/VelaPrismArray-roundtrip.mdl
-```
-
-Windows PowerShell：
-
-```powershell
-& $env:WAR3MDLX --mdx2l -f `
-  map\resource\vela\models\VelaPrismArray.mdx "$env:TEMP\VelaPrismArray-roundtrip.mdl"
-```
-
-检查往返 MDL：`FormatVersion 800`、预期 `Sequences N {`、每个序列名数量和相对贴图路径。
-
-## 7. 项目接入
-
-```text
-源文件：docs/art/<hero>/
-最终文件：map/resource/<hero>/
-清单：docs/py/<hero>_asset_manifest.py
-导入表：map/table/imp.ini
-物编：物编.xlsx
-```
-
-路径规则：
-
-- 纯 Lua 创建的特效模型只需要资源导入和 Lua 路径，不强制新增或修改物编；只有绑定物编 Art 字段、图标或新增对象时才修改 `物编.xlsx`。
-- MDL/MDX 纹理、Lua、物编：`vela\textures\VelaPrism.blp`，单反斜杠。
-- `imp.ini`：`"vela\\textures\\VelaPrism.blp",`，双反斜杠。
-- 不写 `/Users/...`、盘符或本机绝对路径。
-- 不在 `map/resource/<hero>/` 留 PNG、MDL、BLEND、BLEND1。
-
-维拉同步与检查：
-
-macOS：
-
-```bash
-"$PYTHON" docs/py/sync_vela_imports.py
-"$PYTHON" docs/py/generate_vela_icons.py --verify-only
-"$PYTHON" docs/py/generate_vela_textures.py --verify
+# 仅执行全量门禁检查（含 9/9 mdx2l 往返、动画独立性、Alpha 淡出、半径、黑底、imp.ini）
+python3 docs/py/validate_vela_models.py
+python3 docs/py/generate_ui_textures.py --verify
+luac -p scripts/bridge/engine_bridge.lua
 luac -p scripts/modules/skills/hero_vela.lua
 luac -p scripts/ui/panel_hero_status.lua
 ```
 
-Windows PowerShell：
+## 6. 建模、贴图、UV 与 Blender 导出深层要点
 
-```powershell
-py -3 docs/py/sync_vela_imports.py
-py -3 docs/py/generate_vela_icons.py --verify-only
-py -3 docs/py/generate_vela_textures.py --verify
-luac -p scripts/modules/skills/hero_vela.lua
-luac -p scripts/ui/panel_hero_status.lua
-```
+### 6.1 多模型隔离与归零导出（防止动画串台与缩放烘焙）
+1. 在批量脚本的每个模型循环开头调用：
+   ```python
+   bpy.ops.wm.read_factory_settings(use_empty=True)
+   addon_utils.enable("export_mdl", default_set=False, persistent=False)
+   bpy.context.preferences.filepaths.save_version = 0  # 不产出 .blend1
+   ```
+   原因：`tw1lac/mdl-exporter 3.4` 在 `use_actions=False` 时写死取 `bpy.data.actions[0]`。不清整库会导致后继模型全部导出首个模型的动画，且 `Bone_Root` 会变成 `Bone_Root_001`..`_008`。
+2. 调用 `bpy.ops.export.mdl_exporter` 之前暂存并解绑 `bone.animation_data.action = None`，将骨骼 `location/rotation_euler/scale` 置为单位变换并 `bpy.context.view_layer.update()`，导出后立即恢复再去保存 `.blend` 和渲染预览。原因：`export_mdl` 在 `BpySceneObjects.py` 会把父骨骼当前帧的 `matrix_world` 直接烘焙到网格顶点坐标并反向乘进旋转轨道，若第 0 帧为 `0.15` 倍缩小时直接导出，静态网格与范围就会被缩成 `0.15` 倍。
+3. 成长/爆发型模型在 `frame 0` 直接从小比例（如 `0.12~0.18`）起步，不在 `frame 0` 设 `1.0` 再在 `frame 1` 跳回 `0.12`（否则游戏内 0ms 会闪一下满尺寸）。
 
-Windows 再按 `docs/新框架说明.md` 使用项目 `tools/xlsx2slk.exe` 和 `tools/w3x2lni/w2l.exe` 完成物编导出、打包和 KKWE 开图。`tools/` 被 Git 忽略，新克隆或新机器必须先向项目维护者获取与该地图匹配的 KKWE 工具目录；它不包含在 skill 或仓库中。缺少该目录时，只能完成资源与源码验证，不能声称打包或游戏验收通过。macOS 没有这些工具时，同样必须保留游戏内验收项。
+### 6.2 `FilterMode` 选型、黑底预乘与 BLP1 量化
+| `FilterMode` | 适用场景 | 贴图底色要求 |
+| --- | --- | --- |
+| `Additive` | 法阵、光环、火焰、闪电、冰晶绽放 | **透明区 RGB 必须预乘到纯黑 `(0,0,0)`** |
+| `AddAlpha` | 需要叠加高亮同时靠 Alpha 裁切边缘 | 同样建议黑底预乘，兼容各种查看器 |
+| `Blend` | 烟雾、实体半透薄膜 | 常规直通 RGBA + 8-bit Alpha |
+| `Transparent` | 锐利镂空、草叶、符文片 | 1-bit Alpha 阈值边缘 |
 
-Windows 的 `luac` 命令要求已有 Lua 可执行文件并加入 PATH，可先运行 `where.exe luac` 检查；不要假定 Rust 会安装 Lua。
+- BLP1 编码调用 `war3_art_lib.premultiply_additive` + `war3_art_lib.quantize_rgb_keep_alpha(zero_transparent_rgb=True)`：Alpha 保存在独立 `alphaList` 字节流中，绝不能和 RGB 一起进 `FASTOCTREE`（否则会导致 `alpha_min > 0` 产生全图底雾）。
+- Blender 预览材质使用 `ShaderNodeEmission` + `ShaderNodeAddShader(TransparentBSDF, Emission)`，并把渲染 World 设为纯黑 `(0,0,0)`、`film_transparent = False`、`view_transform = 'Standard'`；如果贴图透明区忘记置黑，预览图会整块发亮，不再被 Alpha 遮掩。
 
-## 8. 范围与音效
+### 6.3 贴图复用（`GeosetAnim`）、淡入淡出（`Layer Alpha`）与包体预算
+- 同构异色特效（如火/冰/雷法球）**禁止复制 3 张几乎相同的 256×256 贴图**：共用 1 张 128×128 白底贴图 + 通过 `war3_art_lib.patch_mdl(..., geoset_color_rgb=...)` 注入 `ConstantColor` 和 `GeosetAnim { static Color { b, g, r }, GeosetId 0 }`（MDL 未传 `--mdl-rgb` 时顺序为 **BGR**）。
+- 所有特效通过 `patch_mdl(..., alpha_keys=[(0, 0.0), (66, 1.0), ...])` 注入 `Layer Alpha` 关键帧，使出生和消亡顺滑淡入淡出。
+- 单张简单法阵/条带贴图优先用 `128×128`（约 44KB），复杂大法阵才用 `256×256`（约 176KB）。
 
-范围必须使用可计算约束：
+### 6.4 3D 局部 UV、地面防穿模与方向性模型规范
+- **UV 分工**：地面圆环使用顶视平面 UV（`UV 半径 = 几何外半径 × 贴图半边像素 ÷ 纹理圆环半径像素`）；竖向火焰瓣、立体冰晶柱、锯齿雷带与弹道必须采用局部 `(u, v)` 条带 UV，且注意 `export_mdl` 会执行 `uv[1] = 1 - uv[1]` 翻转（PNG 顶部 `y=0` 对应 Blender UV `v=1` 即尖端，PNG 底部对应 `v=0` 即底座）。
+- **地面 Z-fighting**：地面法阵/预警圈网格默认抬高 `z = 12..20` 脱离地表平面。
+- **方向性模型与坐标系**：
+  - Blender/War3 中面向角 `0°` 对齐 +X（正东）还是 +Y（正北）需与游戏侧统一。当前项目 [scripts/xg/effect.lua](../../../scripts/xg/effect.lua) 设定 `Effect.YAW_OFFSET_DEG = -270`（即默认 War3 特效朝向 270° 南向）。制作方向性弹道/斩击/扇形冲击波模型时，保持模型前向朝 `-Y`（南向）或在接入代码显式校准 `yawDeg` 并在 KKWE 实测朝向。
+  - **挂点与视锥裁切**：常用单位挂点为 `origin`（脚底）、`chest`（胸口）、`overhead`（头顶）、`weapon`（武器）、`head`；MDL 需确保 `BoundsRadius` 覆盖真实活动半径（否则模型移到屏幕边缘会整块闪烁消失）。
 
+### 6.5 `tw1lac/mdl-exporter 3.4` 进阶能力与已知坑
+- 支持导出：`ParticleEmitter2`、`Billboard`（公告板朝向镜头）、`EventObject`（如 `SND*` / `UBR*`）、骨骼层级。
+- 上游已知缺陷（修改脚本或排错时留意）：
+  1. `BpySceneObjects.py:113` 存在 `particle_settings.emtitter_type == 'RibbonEmitter'` 拼写错误，导致原生 `RibbonEmitter` 无法导出，条带拖尾建议用带局部 UV 的动态网格条带或 `ParticleEmitter2` 替代；
+  2. `from_scene.py:82` 将 `use_skinweights` 与 `use_const_color` 实参顺序传反，因此 `ConstantColor` / `GeosetAnim` 建议统一在 MDL 导出后由 `war3_art_lib.patch_mdl` 注入并经 `war3mdlx` 往返校验。
+
+## 7. 游戏内使用、范围、音效与同步规则
+
+### 7.1 `Bridge.Effect` 生命周期与高度陷阱
+- 限时/一次性技能特效走 `Bridge.Effect.timed(path, x, y, duration, optsOrScale, { core = true })` 或 `Bridge.Effect.onUnit(...)`；
+- 常驻或持续移动特效走 `Bridge.Effect.attach(...)` / `Bridge.Effect.create(...)`，并统一登记表在切换、死亡、复活、游戏结束时调用 `Bridge.Effect.destroy(fx)`；
+- **严禁把微小的地面抬高值（如 `{ z = 8 }`）传给 `Bridge.Effect.timed/create` 的 `opts.z`**：`EXSetEffectZ` 接收的是**世界绝对 Z 坐标**而非相对地形高度，在有高程起伏或高地斜坡上会把特效直接埋进地下。需要脱离地表时在建模阶段抬升顶点 `z=12..20`，或结合地形高度采样 `GetLocationZ` 后再相加。
+
+### 7.2 范围约束
 ```text
-模型缩放 = 技能实际作用半径 ÷ 模型最大 XY 半径
+模型缩放 = 技能实际作用半径 ÷ MDL 顶点实测最大 XY 半径
 ```
+- 维拉 Q/E/R 作用半径 260/380/420；符文环/收缩环/棱镜星阵为 140/180/190；火/冰/雷绽放为 110/115.5/126。
+- `validate_vela_models.py` 会直接解析 `hero_vela.lua` 常量并与导出 MDL 实测顶点半径比对（容差 `<= 0.5`）。
 
-- 从最终 MDL 的顶点计算模型最大 XY 半径；伤害筛选与视觉缩放共用技能半径常量。
-- 维拉 Q/E/R 为 260/380/420；符文环/收缩环/棱镜星阵为 140/180/190；火/冰/雷绽放为 110/115.5/126。
-- 原版中心爆裂只负责命中质感，自定义最外层法阵负责范围边界。
-- 无范围技能不强制放大，例如 W 保持小型切换反馈。
+### 7.3 音效与联机确定性时钟
+- 播放 3D 位置音效走 `Bridge.PlaySoundAt(path, x, y, z, cooldown)`（按施法/波次触发，不按命中目标数触发）。
+- **原版 WAV 路径必须可核验**：War3 1.27a MPQ 技能音效位于 `Abilities\Spells\<种族>\<技能>\*.wav`（如 `Abilities\Spells\Human\FlameStrike\FlameStrikeBirth1.wav`、`Abilities\Spells\Undead\FrostNova\FrostNovaTarget1.wav`、`Abilities\Spells\Orc\ChainLightning\ChainLightning1.wav`、`Abilities\Spells\NightElf\Starfall\StarfallCaster1.wav`），不得凭空猜测 `Sound\Spells\...`。
+- **自制音效格式**：3D 空间音效必须使用 **单声道（Mono）PCM WAV**（立体声 WAV 在 War3 中无法正常做 3D 空间衰减）；2D 界面音效可用立体声 WAV 或 MP3。
+- **联机防异步**：`scripts/bridge/engine_bridge.lua` 中音效节流与非核心特效并发熔断使用基于全局常驻计时器 `TimerGetElapsed` 的 `syncNow()`，禁止用本地 `os.clock()` 决定是否创建 `Sound`/`Effect` Handle。
 
-音效使用项目的 3D 位置接口：
+## 8. 导入、物编与打包边界
 
-```lua
-Bridge.PlaySoundAt(path, x, y, z, cooldown)
-```
-
-该接口带同路径节流、3D 位置、距离衰减、105/127 音量和播放结束回收。Q/W/E 每次施法一次当前元素音效；R 开场一次星落，每波一次当前元素音效。不要按命中目标数量播放。原版音效路径、音量与传播距离必须进入 KKWE 试听，文件存在性不能由 Lua 桩证明。
-
-## 9. 风格、力量感与组合验收
-
-技术格式正确不等于美术效果成立。建模前为每个技能写一张分工表：
-
-| 字段 | 必须明确的内容 |
-| --- | --- |
-| 机制与元素 | 伤害/控制机制、元素材质、技能实际半径 |
-| 原创模型 | 专属剪影、符文/棱镜、范围边界、绽放或收缩方式 |
-| 原版效果 | 具体模型路径、负责的元素材质和中心重击，不重复制造第二道范围圈 |
-| 动画节奏 | 预警/展开/过冲/命中/收束或残留，以及原创与原版的共同爆发帧 |
-| 音效 | 具体原版音效路径、3D 位置、触发事件、音量与传播距离 |
-| 验证 | 范围计算、调用次数、KKWE 遮挡/亮度/性能/多人检查 |
-
-美术约束：
-
-- 保留魔兽式符文、硬边几何、元素材质和清晰剪影；底色克制，元素色集中，避免现代霓虹和全屏泛白。
-- 火/冰/雷等不同元素不能只共用几何后换色。火强调上升焰瓣，冰强调立体晶簇，雷强调折线电弧；其他元素也先确定独特轮廓。
-- 力量感来自快速展开、适当过冲、原版重击、声音峰值与收束，不来自无限放大、堆透明度或逐目标重复播放。
-- 原创与原版可以组合，也可以在某一层单独使用，但必须记录分工；不得让双方在同一时点重复做两个互相遮挡的中心命中。
-- 原创合成预览不包含原版效果时，只能证明原创模型的轮廓和构图，不能证明最终组合效果。
-
-KKWE 组合验收：
-
-1. 原创与原版在设计的爆发帧共同到达峰值，或按设计明确错开。
-2. 最外层边界与实际作用半径一致，中心重击不遮挡单位血条和轮廓。
-3. 同一命中没有重复爆裂、重复音效或无意义的双倍透明度。
-4. 声音元素与视觉元素一致，音量/距离合理，音效次数不随目标数增长。
-5. 连续施法、多目标、迷雾和镜头移动下仍清晰，无明显掉帧或句柄残留。
-
-## 10. 建模检查点
-
-- 每模型独立 Scene，避免共享时间线状态。
-- 网格父节点使用 `Bone_Root`，材质写 `material.mdl_layers`。
-- 轻量模型 ≤500 三角面、≤2 geoset，纹理 ≤256×256。
-- UV 按几何半径和纹理真实圆环半径对齐；透明区会导致外圈消失。
-- 动画同时设置 `seq.name` 与 `seq.seq_name`。
-- 构建期间 `bpy.context.window_manager.mdl_sequence_refreshing = True`，完成后恢复 `False`，避免重复序列。
-- 新特效默认采用维拉的三段式：Birth 非循环、Stand 循环、Death 非循环；一次性爆裂也用这套安全默认，再在 KKWE 调整。Birth/Stand/Death 是否在创建/销毁时播放，以 KKWE 实测为准，不用通用经验替代验证。
-- 清理自动生成的 `*.blend1`，不要把中间文件打进地图。
+- `map/table/imp.ini` 写入双反斜杠，运行 `sync_vela_imports.py` 两次验证幂等性与自动清理废弃路径。
+- 修改 `物编.xlsx` 后，在 Windows 使用 `tools/xlsx2slk.exe -x .\物编.xlsx -o .\map\map` 导出并 `tools/w3x2lni/w2l.exe obj .\map` 打包；`validate_vela_models.py` 检测到 `map/map/war3map.w3a` 未含最新 `BTNVela*` 时会输出 `[WARN]` 提醒。
+- macOS 缺少 `tools/` 与 KKWE 时，仅可声称完成资源与源码静态验证，必须明确保留 Windows 打包与 KKWE 实测验收项。

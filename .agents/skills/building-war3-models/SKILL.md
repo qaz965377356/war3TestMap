@@ -1,9 +1,11 @@
 ---
 name: building-war3-models
-description: Use when creating, exporting, converting, or importing custom Warcraft III 1.27a/KKWE models with Blender on macOS or Windows, especially for MDL/MDX 800, BLP textures, effect animations, imp.ini paths, invisible effects, duplicate sequences, impact/range/audio review, or repeatable cross-platform builds.
+description: Use when creating, exporting, converting, or integrating custom Warcraft III 1.27a/KKWE 3D effect models with Blender on macOS or Windows, especially for MDL/MDX 800, Additive/AddAlpha textures, GeosetAnim tinting, Layer Alpha fades, imp.ini paths, Bridge.Effect usage, deterministic sync timers, or repeatable cross-platform builds.
 ---
 
-# 使用 Blender 制作 War3 模型
+# War3 特效建模与游戏内使用
+
+> 图标绘制、外部 PNG 转制与游戏内图标接入请使用配套技能 `.agents/skills/building-war3-icons/SKILL.md`。
 
 ## 核心原则
 
@@ -11,78 +13,73 @@ description: Use when creating, exporting, converting, or importing custom Warcr
 
 ```text
 Blender 3.4.1 + tw1lac/mdl-exporter 3.4
-  → MDL FormatVersion 800
-  → war3mdlx
-  → MDX 800 + BLP1
-  → 项目资源目录与 imp.ini
+  → MDL FormatVersion 800 (+ Layer Alpha / GeosetAnim 后处理)
+  → war3mdlx 1.1.0 (MDL → MDX 800 + --mdx2l 往返校验)
+  → map/resource/<hero>/ + map/table/imp.ini
+  → Bridge.Effect / Bridge.PlaySoundAt (syncNow 同步时钟)
   → KKWE 游戏内验收
 ```
 
-开始制作前，阅读 [references/cross-platform.md](references/cross-platform.md) 获取 macOS/Windows 安装与命令。项目内完整实例和美术流程见 `docs/自定义英雄视觉资源制作流程.md`、`docs/blender/build_vela_effects.py`。
+开始制作前，阅读 [references/cross-platform.md](references/cross-platform.md) 获取 macOS/Windows 安装、坐标朝向、贴图/材质规格与自动校验命令。项目完整脚本与规范见 `docs/自定义英雄视觉资源制作流程.md`、`docs/py/war3_art_lib.py`、`docs/py/build_vela_assets.py`。
 
 ## 何时使用
 
-- 用 Blender 新建技能特效、法阵、投射物、Buff 或装饰模型。
+- 用 Blender 新建技能特效、法阵、弹道、斩击、召唤或 Buff 特效模型。
 - 把 BLEND/MDL/OBJ 等来源转成 War3 1.27a 可用的 MDX 800。
-- 需要在 macOS 与 Windows 之间复用同一套源文件和生成脚本。
-- 遇到绿色方块、模型不可见、贴图丢失、动画重复、序列速度异常或路径错误。
+- 在 Lua 中通过 `Bridge.Effect` 与 `Bridge.PlaySoundAt` 挂载、缩放、朝向旋转或回收特效与音效。
+- 遇到动画串台、第 0 帧缩放烘焙/闪现、模型不可见、贴图发灰亮块、地形穿模、绿色方块或多人不同步。
 
-不适用于只修改现成物编字段；那应使用 `modifySlk`。纯图标制作可复用本流程的 BLP 部分，但不必创建 Blender 场景。
+不适用于纯图标制作（使用 `building-war3-icons`）或只修改现成物编字段（使用 `modifySlk`）。
 
 ## 必须遵守
 
-1. **先探针后正式模型**：先导出单个面片并完成 MDL→MDX→往返转换，再批量建模。
-2. **固定经典格式**：War3 1.27a 使用 MDX 800 和 BLP1，不导入 Reforged MDX 1000/1100 或 BLP2。
-3. **源文件与游戏资源分离**：PNG/BLEND/MDL 放 `docs/art/<hero>/`；最终 BLP/MDX 放 `map/resource/<hero>/`。
-4. **路径唯一来源**：文件名集中在 `docs/py/<hero>_asset_manifest.py`；Lua/物编使用单反斜杠，`imp.ini` 写双反斜杠。
-5. **物编只改 `物编.xlsx`**：禁止直接改生成的 SLK 或地图物编文件。
-6. **不以预览代替游戏验收**：Blender 预览、文件头和 Lua 桩通过，不等于 KKWE 中可用。
-7. **先定义风格与力量感**：保留魔兽式符文、元素材质和清晰剪影；用展开、过冲、命中与收束形成节奏，不能只换色、加亮度或堆透明层。
-8. **明确原创与原版的分工**：原创模型负责轮廓、识别和范围，原版效果负责元素材质与重击，音效负责节奏；记录路径、职责和爆发时点，避免双方重复表达同一层。
+1. **先探针后正式模型**：先导出单个面片并完成 MDL→MDX→往返转换，再批量建模；调用 Blender 必须加 `--python-exit-code 1` 防止脚本异常返回退出码 0。
+2. **多模型构建强制整库重置**：每构建一个模型前必须执行 `bpy.ops.wm.read_factory_settings(use_empty=True)` 并重新 `addon_utils.enable("export_mdl", default_set=False, persistent=False)`。仅切换 `Scene` 会残留 `bpy.data.actions`，而 `export_mdl` 在 `use_actions=False` 时固定取 `bpy.data.actions[0]`，导致后继模型全部动画串台与 `Bone_Root_001` 污染。
+3. **导出瞬间保持骨骼零变换**：`export_mdl` 导出网格时会直接烘焙父级在当前帧的 `matrix_world`。若第 0 帧包含缩小关键帧，导出前必须暂存并解绑 `bone.animation_data.action = None`、将骨骼归零为单位变换后再导出 MDL，随后恢复再保存 `.blend` 与渲染预览；成长型动画第 0 帧直接从小比例起步，不写第 0 帧满尺寸跳变。
+4. **固定经典格式与路径唯一来源**：War3 1.27a 仅用 MDX 800 与 BLP1；源文件（PNG/BLEND/MDL）放 `docs/art/<hero>/`，游戏资源（BLP/MDX）放 `map/resource/<hero>/`；清单集中于 `docs/py/<hero>_asset_manifest.py`，Lua/MDL/物编写单反斜杠，`imp.ini` 写双反斜杠。
+5. **Additive 黑底预乘与 RGB 独立量化**：`FilterMode Additive` 贴图必须把透明/半透区 RGB 按 Alpha 预乘到纯黑 `(0,0,0)`；BLP1 编码必须走 `war3_art_lib.quantize_rgb_keep_alpha`（仅量化 RGB、保留完整 8-bit Alpha），禁止把 RGBA 一起喂给 `FASTOCTREE`。Blender 预览材质用 `ShaderNodeEmission + ShaderNodeAddShader` 配纯黑世界暴露底色隐患。
+6. **区分平面 UV 与 3D 局部 UV，复用贴图控包体**：地面法阵使用顶视平面 UV 并抬升 `z=12..20` 防 Z-fighting；竖向火焰瓣、冰晶柱、折线闪电等 3D 网格必须使用局部 `(u, v)` 条带贴图；同构异色特效共用一张白底贴图 + `GeosetAnim` `ConstantColor` 染色，并用 `Layer Alpha` 做平滑淡入淡出。
+7. **先定义风格、分工、范围与音效**：建模前写明元素剪影、原创（轮廓/范围）与原版（材质/重击）分工、共同爆发帧、范围常数和音效；伤害筛选与模型缩放共用技能半径常量（`缩放 = 作用半径 ÷ MDL 最大 XY 半径`）。
+8. **同步安全与游戏内使用约束**：
+   - 特效生命周期由 `Bridge.Effect.timed/attach/create/destroy` 统一管理（切换/死亡/复活全回收）；
+   - 禁止把相对地面高度偏移传给 `EXSetEffectZ`（它是世界绝对高度，斜坡/高地会埋入地下）；
+   - 原版音效路径必须来自已验证的 MPQ listfile（如 `Abilities\Spells\...`，禁靠猜测）；自制 3D 音效用单声道 WAV、2D 用立体声 WAV；
+   - 禁止用 `os.clock()` 门控会分配同步 Handle（`CreateSound`/`AddSpecialEffect`）的逻辑，必须走 `engine_bridge.lua` 的确定性游戏时钟 `syncNow()`。
 
 ## 快速执行
 
 | 阶段 | 必做动作 | 通过证据 |
 | --- | --- | --- |
-| 环境 | 安装 Blender 3.4.1、3.4 分支导出器、war3mdlx | 单面片成功转换 |
-| 表现设计 | 记录元素剪影、原创/原版分工、爆发帧、范围常量和音效 | 有组合分工表，不靠换色或堆亮度 |
-| 图标/纹理 | 复用项目 BLP 编码器，RGBA 用 FASTOCTREE | 反解像素和 mipmap 通过 |
-| 几何 | 独立 Scene、Bone_Root、相对贴图路径、轻量网格 | 单模型 ≤500 三角面、≤2 geoset |
-| UV | 按纹理圆环真实像素半径计算 UV 半径 | 外圈和符文都可见 |
-| 动画 | 成对时间线标记；`name` 与 `seq_name` 同设；构建时暂停自动同步 | 每个预期序列恰好一份 |
-| 转换 | MDL→MDX，并做一次 MDX→MDL 往返 | MDX 800、序列和路径不变 |
-| 导入 | 同步 `imp.ini`，按需改物编与 Lua | 文件存在、路径唯一、无重复项 |
-| 范围/音效 | 伤害半径与模型缩放共用常量；3D 音效按施法/波次触发 | 外圈半径一致，无逐目标叠音 |
-| 验收 | Lua 语法/逻辑检查，随后 KKWE 实测 | 无绿色方块、动画和性能正确 |
+| 环境 | 安装 Blender 3.4.1、3.4 导出器、war3mdlx | 单面片成功往返 |
+| 表现设计 | 写元素剪影、原创/原版分工、爆发帧、范围常量、音效 | 有组合分工表，不靠换色堆亮度 |
+| 纹理 | `premultiply_additive` + `quantize_rgb_keep_alpha`，≤128/256px | `alpha_min==0`，`alpha==0` 全纯黑，BLP1 反解通过 |
+| 建模与导出 | 每模型重置整库、归零导出、地面 `z>=12`、3D 局部 UV、淡入淡出 | ≤500 面、≤2 geoset、骨骼唯一为 `Bone_Root` |
+| 转换与门禁 | `build_vela_assets.py` / `validate_vela_models.py` | 9/9 `mdx2l` 往返、独立关键帧、半径常量对齐 |
+| 同步与 Lua | `sync_imp_ini` 两遍无重、检查 `物编.xlsx`/`.w3a`、`Bridge.Effect` | `luac -p` 与逻辑桩通过，无 `os.clock()` 门控 |
+| 游戏验收 | Windows `xlsx2slk` + `w2l` 打包并进 KKWE 实测 | 视觉、节奏、音量、禁用态与多人无异常 |
 
-## 项目实例
+## 项目实例（维拉）
 
-维拉已经提供可复制的实现：
-
-- `docs/py/vela_asset_manifest.py`：38 项资源清单，含 9 模型与 9 纹理。
-- `docs/py/generate_vela_icons.py`：20 张 BTN/DISBTN 与状态栏 BLP。
-- `docs/py/generate_vela_textures.py`：模型纹理及二进制校验。
-- `docs/blender/build_vela_effects.py`：独立场景、UV、材质、动画、预览和 MDL。
-- `docs/py/validate_vela_models.py`：MDX 800、序列唯一性与相对路径检查。
-- `docs/py/sync_vela_imports.py`：幂等同步及 INI 转义。
-- `docs/py/compose_vela_previews.py`：九模型总览和元素绽放合成预览。
-
-复制时保留目录边界、校验和动画同步保护，只替换英雄键名、图案、几何、颜色与文件名。
+- 一键构建与门禁：`docs/py/build_vela_assets.py`
+- 通用基础库：`docs/py/war3_art_lib.py`
+- 资源清单（36 项：20 图标 + 7 纹理 + 9 模型）：`docs/py/vela_asset_manifest.py`
+- 纹理生成（128×128 黑底预乘，共 306.7KB）：`docs/py/generate_vela_textures.py`
+- Blender 建模导出：`docs/blender/build_vela_effects.py`
+- 全量门禁校验：`docs/py/validate_vela_models.py`
+- 幂等导入同步（含旧路径清理）：`docs/py/sync_vela_imports.py`
+- 预览合成：`docs/py/compose_vela_previews.py`
+- 游戏内接入：`scripts/modules/skills/hero_vela.lua`、`scripts/bridge/engine_bridge.lua`
 
 ## 常见错误
 
 | 错误 | 正确处理 |
 | --- | --- |
-| 使用最新 Blender 再寻找兼容插件 | 使用已验证的 3.4.1 与 3.4 分支；升级必须先重跑探针 |
-| 用 `raw[4:8]` 当 MDX 版本 | `raw[4:8]` 是 `VERS`；版本在 `raw[12:16]`，小端值必须为 800 |
-| 只检查 MDL 文本，不检查最终 MDX | 对最终 MDX 验头、路径，并做往返转换 |
-| 只做 Stand，忽略创建/销毁表现 | 按 KKWE 实际播放验证 Birth/Stand/Death；不要套用未经实测的通用假设 |
-| 手工加序列却不设 `name` | 同时设置 `name` 和 `seq_name`，并在构建期间暂停自动同步 |
-| 模型只剩中心或符文点 | 检查 UV 是否采样到透明区，不要先增大亮度 |
-| `imp.ini` 与 Lua 使用相同文本转义 | Lua/物编单反斜杠，INI 双反斜杠 |
-| 同构换色或只增加亮度/透明度 | 为元素设计不同剪影，用展开→过冲→命中→收束建立力量感，并控制遮挡 |
-| 原创与原版同时重复表达命中 | 记录各自职责和爆发帧；原创管轮廓/范围，原版管材质/重击，音效管节奏 |
-| 凭预览感觉设置技能范围 | 从 MDL 顶点计算最大 XY 半径，按作用半径÷模型半径缩放，并与伤害筛选共用常量 |
-| 每个命中目标都播放音效 | 只按施法/阶段/波次播放 3D 音效，使用节流与结束回收 |
-| 模型预览里看不到原版元素爆裂 | 预览只含原创 MDX；原版效果由 Lua 叠加，完整表现必须进 KKWE 检查 |
-| 在 macOS 上声称完成游戏验收 | Windows/KKWE 实测缺失时明确标记未验证 |
+| 只新建 Scene 不清空 `bpy.data` | 每模型前 `read_factory_settings(use_empty=True)`，防止所有模型全套第 1 个 Action |
+| `frame 0` 缩放到 0.1 并直接导出 MDL | 导出前解绑 action 并归零骨骼变换，防止小缩放烘焙进静态几何 |
+| 把 `RGBA` 直接交给 `FASTOCTREE` | 使用 `quantize_rgb_keep_alpha` 与 `premultiply_additive`，透明角严格 `(0,0,0)` |
+| 3D 竖向条带/晶柱使用顶视平面 UV | 3D 部件用局部 `(u, v)` 条带贴图，地面圆环才用顶视 UV |
+| 地面环顶点放在 `z=0` 或传小 `z` 给 `EXSetEffectZ` | 模型内地面环抬高 `z=12..20`；不给 `EXSetEffectZ` 传相对偏移当绝对世界高度 |
+| `Additive` 只设缩放消失无 `Alpha` 渐变 | 通过 `patch_mdl` 注入 `Layer Alpha` 关键帧平滑淡入淡出 |
+| 使用 `RibbonEmitter` 或 `ConstantColor` 导出失效 | 注意 `export_mdl 3.4` 上游拼写 bug（`emtitter_type`）与参数错位；颜色通过 `patch_mdl` 注入 |
+| 用 `os.clock()` 节流 `CreateSound`/`AddSpecialEffect` | 改用 `engine_bridge.lua` 确定性 `TimerGetElapsed` 时钟 `syncNow()` |
+| 凭猜测写 `Sound\Spells\*.wav` | 必须使用 MPQ listfile 验证过的路径（如 `Abilities\Spells\...`）并在 KKWE 试听 |
