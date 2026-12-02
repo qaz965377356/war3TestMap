@@ -3,14 +3,17 @@
 
 提供：
 1. 跨平台工具发现（Blender 3.4.1 / war3mdlx 1.1.0）；
-2. BLP1 无损调色板编码、反解校验、RGB 独立量化（保留完整 8-bit Alpha）与 Additive 黑底预乘；
-3. 4× 超采样图标绘制辅助（256×256 -> 64×64）、四类边框合成、War3 经典 DISBTN/DISPASBTN 生成与外部 PNG 转制；
+2. BLP1 无损调色板编码（compression=1）与紧凑 JPEG 编码（compression=0, 4 通道 raw BGRA）、
+   反解校验、RGB 独立量化（保留完整 8-bit Alpha）与 Additive 黑底预乘；
+3. 4× 超采样图标绘制辅助（256×256 -> 64×64 / 32×32）、四类边框合成、War3 经典 DISBTN/DISPASBTN 生成与外部 PNG 转制；
 4. MDL 后处理（Layer Alpha 淡入淡出、GeosetAnim ConstantColor 染色）、MDL 解析与 MDX 往返校验；
 5. 幂等且自动清理失效项的 map/table/imp.ini 同步。
 """
 
 from __future__ import annotations
 
+import io
+import math
 import os
 from pathlib import Path
 import re
@@ -30,6 +33,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 ICON_MASTER_SIZE = 256
 ICON_GAME_SIZE = 64
+ICON_HUD_SIZE = 32
+ICON_JPEG_QUALITY_ACTIVE = 65
+ICON_JPEG_QUALITY_DISABLED = 50
+BLP1_MAX_JPEG_HEADER = 624
 DISABLED_DIR_REL = r"ReplaceableTextures\CommandButtonsDisabled"
 
 ColorRGB = Tuple[int, int, int]
@@ -148,8 +155,12 @@ def build_mipmap_chain(img: Image.Image) -> List[Image.Image]:
     return chain
 
 
-def encode_blp1_paletted(img: Image.Image) -> bytes:
-    """将 RGBA Image 编码为 War3 1.27a BLP1 (compression=1, flags=8, pictureType=4)。"""
+def encode_blp1_paletted(img: Image.Image, *, include_alpha: bool = True) -> bytes:
+    """将 RGBA Image 编码为 War3 1.27a BLP1 (compression=1)。
+
+    include_alpha=True -> flags=8, pictureType=4（含独立 alphaList）
+    include_alpha=False -> flags=0, pictureType=5（纯 256 色索引，无 alphaList）
+    """
     w, h = img.size
     if not (is_pow2(w) and is_pow2(h)):
         raise ValueError(f"BLP 尺寸必须为 2 的幂: {w}x{h}")
@@ -193,93 +204,347 @@ def encode_blp1_paletted(img: Image.Image) -> bytes:
     for level, m in enumerate(mips):
         mw, mh = m.size
         indices = bytearray(mw * mh)
-        alphas = bytearray(mw * mh)
-        for pos, (r, g, b, a) in enumerate(m.getdata()):
-            indices[pos] = rgb_to_idx[(r, g, b)]
-            alphas[pos] = a
-        chunk = bytes(indices) + bytes(alphas)
+        if include_alpha:
+            alphas = bytearray(mw * mh)
+            for pos, (r, g, b, a) in enumerate(m.getdata()):
+                indices[pos] = rgb_to_idx[(r, g, b)]
+                alphas[pos] = a
+            chunk = bytes(indices) + bytes(alphas)
+        else:
+            for pos, (r, g, b, _) in enumerate(m.getdata()):
+                indices[pos] = rgb_to_idx[(r, g, b)]
+            chunk = bytes(indices)
         offsets[level] = cursor
         sizes[level] = len(chunk)
         chunks.append(chunk)
         cursor += len(chunk)
 
+    flags = 8 if include_alpha else 0
+    ptype = 4 if include_alpha else 5
     header = struct.pack(
         "<4s6I",
         b"BLP1",
-        1,   # compression: 1 = paletted / uncompressed
-        8,   # flags: 8-bit alpha channel
+        1,      # compression: 1 = paletted / uncompressed
+        flags,  # flags: 8 = 8-bit alpha channel, 0 = no alpha
         w,
         h,
-        4,   # pictureType: 4 = paletted indexList + alphaList
-        1,   # pictureSubType: 1 = mipmap enabled
+        ptype,  # pictureType: 4 = indexList + alphaList, 5 = indexList only
+        1,      # pictureSubType: 1 = mipmap enabled
     )
     offset_table = struct.pack("<16I", *offsets)
     size_table = struct.pack("<16I", *sizes)
     return header + offset_table + size_table + bytes(palette_bytes) + b"".join(chunks)
 
 
+def _split_jpeg_header_and_scan(jpg_bytes: bytes) -> Tuple[bytes, bytes]:
+    """拆分 Pillow 4 通道 CMYK JPEG，去 APP14、将组件 ID 改为 1..4 并返回 (shared_hdr, sof0..eoi)。"""
+    i = 0
+    hdr = bytearray(b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
+    sof0_patched: Optional[bytes] = None
+    while i < len(jpg_bytes) - 1:
+        if jpg_bytes[i] != 0xFF:
+            raise ValueError(f"非法 JPEG 标记偏移 {i}: 0x{jpg_bytes[i]:02x}")
+        marker = jpg_bytes[i + 1]
+        if marker == 0xD8:  # SOI
+            i += 2
+        elif marker == 0xDA:  # SOS
+            if sof0_patched is None:
+                raise ValueError("JPEG 数据流中 SOS 前缺少 SOF0 标记")
+            seg_len = struct.unpack_from(">H", jpg_bytes, i + 2)[0]
+            sos = bytearray(jpg_bytes[i : i + 2 + seg_len])
+            if sos[4] != 4:
+                raise ValueError(f"BLP1 JPEG SOS 通道数必须为 4，实际为 {sos[4]}")
+            for k in range(4):
+                sos[5 + k * 2] = k + 1
+            return bytes(hdr), sof0_patched + bytes(sos) + jpg_bytes[i + 2 + seg_len :]
+        else:
+            seg_len = struct.unpack_from(">H", jpg_bytes, i + 2)[0]
+            seg = jpg_bytes[i : i + 2 + seg_len]
+            if marker in (0xE0, 0xEE):  # 忽略 Pillow 自带 APP0 / APP14 (Adobe)
+                pass
+            elif marker in (0xDB, 0xC4):  # DQT / DHT 放进共享头
+                hdr.extend(seg)
+            elif marker == 0xC0:  # SOF0 保留在每层 mipmap 并改成组件 ID 1..4
+                sof = bytearray(seg)
+                if sof[9] != 4:
+                    raise ValueError(f"BLP1 JPEG SOF0 通道数必须为 4，实际为 {sof[9]}")
+                for k in range(4):
+                    sof[10 + k * 3] = k + 1
+                sof0_patched = bytes(sof)
+            else:
+                hdr.extend(seg)
+            i += 2 + seg_len
+    raise ValueError("JPEG 数据流中缺少 SOS 标记")
+
+
+def encode_blp1_jpeg(
+    img: Image.Image,
+    *,
+    quality: int = ICON_JPEG_QUALITY_ACTIVE,
+    has_alpha: bool = False,
+) -> bytes:
+    """将 RGBA Image 编码为 War3 1.27a 原生 BLP1 JPEG (compression=0, raw BGRA DCT)。"""
+    w, h = img.size
+    if not (is_pow2(w) and is_pow2(h)):
+        raise ValueError(f"BLP 尺寸必须为 2 的幂: {w}x{h}")
+    if w > 512 or h > 512:
+        raise ValueError(f"BLP 尺寸过大: {w}x{h}")
+    if not (1 <= quality <= 95):
+        raise ValueError(f"JPEG quality 必须在 1..95 之间: {quality}")
+
+    mips = build_mipmap_chain(img.convert("RGBA"))
+    if len(mips) > 16:
+        raise ValueError(f"Mipmap 层数超过 16: {len(mips)}")
+
+    shared_hdr: Optional[bytes] = None
+    mip_chunks: List[bytes] = []
+    inv = lambda ch: ch.point(lambda v: 255 - v)
+    for m in mips:
+        r, g, b, a = m.split()
+        # Pillow 写 CMYK JPEG 时会对每个通道做 255-v 反相，提前反相才能让 DCT 存原始 BGRA
+        alpha_ch = inv(a) if has_alpha else Image.new("L", m.size, 0)
+        cmyk = Image.merge("CMYK", (inv(b), inv(g), inv(r), alpha_ch))
+        buf = io.BytesIO()
+        cmyk.save(buf, format="JPEG", quality=quality, subsampling=0, optimize=False)
+        hdr, scan = _split_jpeg_header_and_scan(buf.getvalue())
+        if shared_hdr is None:
+            shared_hdr = hdr
+        elif hdr != shared_hdr:
+            raise AssertionError("BLP1 JPEG 各级 mipmap 共享 JPEG 头不一致")
+        mip_chunks.append(scan)
+
+    assert shared_hdr is not None
+    if len(shared_hdr) > BLP1_MAX_JPEG_HEADER:
+        raise ValueError(f"BLP1 共享 JPEG 头超限 ({len(shared_hdr)} > {BLP1_MAX_JPEG_HEADER})")
+
+    header_size = 28 + 64 + 64  # 156
+    cursor = header_size + 4 + len(shared_hdr)
+    offsets = [0] * 16
+    sizes = [0] * 16
+    for level, chunk in enumerate(mip_chunks):
+        offsets[level] = cursor
+        sizes[level] = len(chunk)
+        cursor += len(chunk)
+
+    flags = 8 if has_alpha else 0
+    ptype = 4 if has_alpha else 5
+    blp_header = struct.pack(
+        "<4s6I",
+        b"BLP1",
+        0,      # compression: 0 = JPEG
+        flags,  # flags: 8 = has alpha, 0 = opaque
+        w,
+        h,
+        ptype,  # pictureType: 4 = BGRA with alpha, 5 = opaque
+        1,      # pictureSubType: 1 = mipmap enabled
+    )
+    return (
+        blp_header
+        + struct.pack("<16I", *offsets)
+        + struct.pack("<16I", *sizes)
+        + struct.pack("<I", len(shared_hdr))
+        + shared_hdr
+        + b"".join(mip_chunks)
+    )
+
+
+def decode_blp1_to_rgba(source: Path | str | bytes) -> Image.Image:
+    """将 BLP1 (compression=0 JPEG 或 compression=1 调色板) mip0 反解为 RGBA Image。"""
+    raw = source if isinstance(source, (bytes, bytearray)) else Path(source).read_bytes()
+    if len(raw) < 160:
+        raise ValueError(f"BLP1 文件过小 ({len(raw)} bytes)")
+
+    magic, comp, flags, w, h, ptype, _ = struct.unpack_from("<4s6I", raw, 0)
+    if magic != b"BLP1":
+        raise ValueError(f"非 BLP1 文件: {magic!r}")
+    offsets = struct.unpack_from("<16I", raw, 28)
+    sizes = struct.unpack_from("<16I", raw, 92)
+
+    if comp == 1:
+        if len(raw) < 1180:
+            raise ValueError(f"调色板 BLP1 文件过小 ({len(raw)} bytes)")
+        palette = [
+            struct.unpack_from("<4B", raw, 156 + i * 4) for i in range(256)
+        ]
+        off0 = offsets[0]
+        npx = w * h
+        idx_bytes = raw[off0 : off0 + npx]
+        if flags == 8 and ptype in (3, 4):
+            alp_bytes = raw[off0 + npx : off0 + npx * 2]
+            pixels = [
+                (palette[idx_bytes[i]][2], palette[idx_bytes[i]][1], palette[idx_bytes[i]][0], alp_bytes[i])
+                for i in range(npx)
+            ]
+        elif flags == 0 and ptype == 5:
+            pixels = [
+                (palette[idx_bytes[i]][2], palette[idx_bytes[i]][1], palette[idx_bytes[i]][0], 255)
+                for i in range(npx)
+            ]
+        else:
+            raise ValueError(f"不支持的调色板 BLP1 参数: flags={flags} ptype={ptype}")
+        out = Image.new("RGBA", (w, h))
+        out.putdata(pixels)
+        return out
+
+    if comp == 0:
+        (hdr_size,) = struct.unpack_from("<I", raw, 156)
+        hdr = raw[160 : 160 + hdr_size]
+        mip0 = raw[offsets[0] : offsets[0] + sizes[0]]
+        with Image.open(io.BytesIO(hdr + mip0)) as jpeg_img:
+            jpeg_img.load()
+            if jpeg_img.mode != "CMYK":
+                raise ValueError(f"BLP1 JPEG 模式异常: {jpeg_img.mode}")
+            # Pillow 将无 APP14 的 4 通道 JPEG 视为 CMYK;I 解码，255-v 还原原始 DCT (B,G,R,A)
+            b, g, r, a = [ch.point(lambda v: 255 - v) for ch in jpeg_img.split()]
+        if flags == 0:
+            a = Image.new("L", (w, h), 255)
+        return Image.merge("RGBA", (r, g, b, a))
+
+    raise ValueError(f"不支持的 BLP1 compression={comp}")
+
+
 def decode_and_verify_blp1(
-    path: Path | str, expected_img: Image.Image
+    path: Path | str,
+    expected_img: Image.Image,
+    *,
+    max_mae: float = 12.0,
+    min_psnr: float = 26.0,
 ) -> Tuple[int, int, int]:
-    """严格按 War3 1.27a BLP1 规格反解并比对像素与 Alpha。"""
+    """严格按 War3 1.27a BLP1 规格反解并比对像素、Alpha、Mipmap 链与 JPEG 头规范。"""
     p = Path(path)
     raw = p.read_bytes()
-    if len(raw) < 1180:
+    if len(raw) < 160:
         raise AssertionError(f"{p.name}: 文件过小 ({len(raw)} bytes)")
 
     magic, comp, flags, w, h, ptype, psub = struct.unpack("<4s6I", raw[:28])
     if magic != b"BLP1":
         raise AssertionError(f"{p.name}: 魔数异常 {magic!r}")
-    if (comp, flags, ptype, psub) != (1, 8, 4, 1):
-        raise AssertionError(
-            f"{p.name}: 头字段异常 comp={comp} flags={flags} ptype={ptype} psub={psub}"
-        )
     if (w, h) != expected_img.size:
         raise AssertionError(f"{p.name}: 尺寸不匹配 {w}x{h} != {expected_img.size}")
 
     offsets = struct.unpack("<16I", raw[28:92])
     sizes = struct.unpack("<16I", raw[92:156])
-    palette = [
-        struct.unpack("<4B", raw[156 + i * 4 : 156 + (i + 1) * 4]) for i in range(256)
-    ]
 
-    mw, mh = w, h
-    mip_count = 0
-    for level in range(16):
-        if offsets[level] == 0:
-            break
-        expected_size = mw * mh * 2
-        if sizes[level] != expected_size:
+    if comp == 1:
+        if len(raw) < 1180:
+            raise AssertionError(f"{p.name}: 调色板 BLP1 文件过小 ({len(raw)} bytes)")
+        if (flags, ptype, psub) not in ((8, 4, 1), (0, 5, 1)):
             raise AssertionError(
-                f"{p.name}: mip {level} 长度异常 {sizes[level]} != {expected_size}"
+                f"{p.name}: 调色板头字段异常 flags={flags} ptype={ptype} psub={psub}"
             )
-        end = offsets[level] + sizes[level]
-        if end > len(raw):
-            raise AssertionError(f"{p.name}: mip {level} 越界 {end} > {len(raw)}")
-        mip_count += 1
-        if mw == 1 and mh == 1:
-            break
-        mw = max(1, mw // 2)
-        mh = max(1, mh // 2)
+        has_alpha = flags == 8
+        palette = [
+            struct.unpack("<4B", raw[156 + i * 4 : 156 + (i + 1) * 4]) for i in range(256)
+        ]
 
-    if mw != 1 or mh != 1:
-        raise AssertionError(f"{p.name}: mipmap 链未收敛至 1x1 (停在 {mw}x{mh})")
+        mw, mh = w, h
+        mip_count = 0
+        for level in range(16):
+            if offsets[level] == 0:
+                break
+            expected_size = mw * mh * (2 if has_alpha else 1)
+            if sizes[level] != expected_size:
+                raise AssertionError(
+                    f"{p.name}: mip {level} 长度异常 {sizes[level]} != {expected_size}"
+                )
+            end = offsets[level] + sizes[level]
+            if end > len(raw):
+                raise AssertionError(f"{p.name}: mip {level} 越界 {end} > {len(raw)}")
+            mip_count += 1
+            if mw == 1 and mh == 1:
+                break
+            mw = max(1, mw // 2)
+            mh = max(1, mh // 2)
 
-    off0 = offsets[0]
-    npx = w * h
-    idx_bytes = raw[off0 : off0 + npx]
-    alp_bytes = raw[off0 + npx : off0 + npx * 2]
-    exp_pixels = list(expected_img.convert("RGBA").getdata())
-    for i in range(npx):
-        b, g, r, _ = palette[idx_bytes[i]]
-        a = alp_bytes[i]
-        er, eg, eb, ea = exp_pixels[i]
-        if abs(r - er) > 1 or abs(g - eg) > 1 or abs(b - eb) > 1 or a != ea:
+        if mw != 1 or mh != 1:
+            raise AssertionError(f"{p.name}: mipmap 链未收敛至 1x1 (停在 {mw}x{mh})")
+
+        off0 = offsets[0]
+        npx = w * h
+        idx_bytes = raw[off0 : off0 + npx]
+        alp_bytes = raw[off0 + npx : off0 + npx * 2] if has_alpha else None
+        exp_pixels = list(expected_img.convert("RGBA").getdata())
+        for i in range(npx):
+            b, g, r, _ = palette[idx_bytes[i]]
+            a = alp_bytes[i] if alp_bytes is not None else 255
+            er, eg, eb, ea = exp_pixels[i]
+            if abs(r - er) > 1 or abs(g - eg) > 1 or abs(b - eb) > 1 or a != ea:
+                raise AssertionError(
+                    f"{p.name}: 像素 {i} 失配 got={(r, g, b, a)} expected={(er, eg, eb, ea)}"
+                )
+
+        return len(raw), mip_count, len(set(idx_bytes))
+
+    if comp == 0:
+        if (flags, ptype) not in ((0, 5), (8, 4)) or psub != 1:
             raise AssertionError(
-                f"{p.name}: 像素 {i} 失配 got={(r, g, b, a)} expected={(er, eg, eb, ea)}"
+                f"{p.name}: JPEG 头字段异常 flags={flags} ptype={ptype} psub={psub}"
+            )
+        (hdr_size,) = struct.unpack_from("<I", raw, 156)
+        if not (0 < hdr_size <= BLP1_MAX_JPEG_HEADER):
+            raise AssertionError(
+                f"{p.name}: jpegHeaderSize 超限或为 0 ({hdr_size} > {BLP1_MAX_JPEG_HEADER})"
+            )
+        if 160 + hdr_size > len(raw):
+            raise AssertionError(f"{p.name}: jpegHeader 越界")
+        jpeg_header = raw[160 : 160 + hdr_size]
+        if not jpeg_header.startswith(b"\xff\xd8"):
+            raise AssertionError(f"{p.name}: jpegHeader 缺少 SOI")
+        for req_marker, mname in ((b"\xff\xe0", "JFIF"), (b"\xff\xdb", "DQT"), (b"\xff\xc4", "DHT")):
+            if req_marker not in jpeg_header:
+                raise AssertionError(f"{p.name}: jpegHeader 缺少 {mname}")
+        if b"\xff\xee" in jpeg_header:
+            raise AssertionError(f"{p.name}: jpegHeader 不得包含 Adobe APP14 标记")
+
+        mw, mh = w, h
+        mip_count = 0
+        for level in range(16):
+            if offsets[level] == 0:
+                break
+            if sizes[level] <= 0:
+                raise AssertionError(f"{p.name}: mip {level} 长度无效 {sizes[level]}")
+            end = offsets[level] + sizes[level]
+            if end > len(raw):
+                raise AssertionError(f"{p.name}: mip {level} 越界 {end} > {len(raw)}")
+            mip_chunk = raw[offsets[level] : end]
+            with Image.open(io.BytesIO(jpeg_header + mip_chunk)) as j_img:
+                j_img.load()
+                if j_img.mode != "CMYK" or j_img.size != (mw, mh):
+                    raise AssertionError(
+                        f"{p.name}: mip {level} 解码异常 mode={j_img.mode} size={j_img.size} expected={(mw, mh)}"
+                    )
+            mip_count += 1
+            if mw == 1 and mh == 1:
+                break
+            mw = max(1, mw // 2)
+            mh = max(1, mh // 2)
+
+        if mw != 1 or mh != 1:
+            raise AssertionError(f"{p.name}: mipmap 链未收敛至 1x1 (停在 {mw}x{mh})")
+
+        exp_rgba = expected_img.convert("RGBA")
+        if flags == 0:
+            min_alpha = min(a for _, _, _, a in exp_rgba.getdata())
+            if min_alpha != 255:
+                raise AssertionError(f"{p.name}: flags=0 不透明图标期望图存在透明像素 min_alpha={min_alpha}")
+            with Image.open(io.BytesIO(raw)) as pil_blp:
+                pil_blp.load()
+
+        dec_rgba = decode_blp1_to_rgba(raw)
+        channels = 4 if flags == 8 else 3
+        p1 = list(exp_rgba.getdata())
+        p2 = list(dec_rgba.getdata())
+        mae = sum(abs(x[c] - y[c]) for x, y in zip(p1, p2) for c in range(channels)) / (len(p1) * channels)
+        mse = sum((x[c] - y[c]) ** 2 for x, y in zip(p1, p2) for c in range(channels)) / (len(p1) * channels)
+        psnr_val = 99.0 if mse == 0 else 10.0 * math.log10((255.0 * 255.0) / mse)
+        if mae > max_mae or psnr_val < min_psnr:
+            raise AssertionError(
+                f"{p.name}: BLP1 JPEG 失真超限 (MAE={mae:.2f} > {max_mae} 或 PSNR={psnr_val:.2f}dB < {min_psnr}dB)"
             )
 
-    return len(raw), mip_count, len(set(idx_bytes))
+        return len(raw), mip_count, 0
+
+    raise AssertionError(f"{p.name}: 不支持的 BLP1 compression={comp}")
 
 
 def disabled_icon_game_path(btn_filename: str) -> str:
@@ -423,19 +688,40 @@ def apply_icon_frame(img: Image.Image, style: str = "obsidian") -> Image.Image:
     return _force_opaque(out)
 
 
-def finalize_icon(master_img: Image.Image, *, opaque: bool) -> Image.Image:
-    """将高分源图（如 256×256）降采样至 64×64 并按 RGB 独立量化输出最终 RGBA。"""
+def finalize_icon(
+    master_img: Image.Image,
+    *,
+    opaque: bool,
+    size: int = ICON_GAME_SIZE,
+    quantize: bool = True,
+) -> Image.Image:
+    """将高分源图（如 256×256）降采样至目标 2 的幂尺寸（默认 64×64），按需量化或保持平滑。"""
+    if not is_pow2(size):
+        raise ValueError(f"图标尺寸必须为 2 的幂: {size}")
     sq = _crop_square(master_img.convert("RGBA"))
-    resized = sq.resize((ICON_GAME_SIZE, ICON_GAME_SIZE), Image.Resampling.LANCZOS)
+    resized = sq.resize((size, size), Image.Resampling.LANCZOS)
     if opaque:
         resized = _force_opaque(resized)
-        return quantize_rgb_keep_alpha(resized, zero_transparent_rgb=False)
-    return quantize_rgb_keep_alpha(resized, zero_transparent_rgb=True)
+        return quantize_rgb_keep_alpha(resized, zero_transparent_rgb=False) if quantize else resized
+    if quantize:
+        return quantize_rgb_keep_alpha(resized, zero_transparent_rgb=True)
+    r, g, b, a = resized.split()
+    vis_mask = a.point(lambda v: 255 if v > 0 else 0)
+    black = Image.new("L", resized.size, 0)
+    return Image.merge(
+        "RGBA",
+        (
+            Image.composite(r, black, vis_mask),
+            Image.composite(g, black, vis_mask),
+            Image.composite(b, black, vis_mask),
+            a,
+        ),
+    )
 
 
-def make_disabled_icon(btn_64: Image.Image) -> Image.Image:
-    """由 64×64 亮态图标生成 War3 经典暗角灰化 DISBTN/DISPASBTN（全不透明 alpha=255）。"""
-    gray = ImageEnhance.Color(btn_64.convert("RGBA")).enhance(0.16)
+def make_disabled_icon(btn_img: Image.Image, *, quantize: bool = True) -> Image.Image:
+    """由亮态图标生成 War3 经典暗角灰化 DISBTN/DISPASBTN（全不透明 alpha=255）。"""
+    gray = ImageEnhance.Color(btn_img.convert("RGBA")).enhance(0.16)
     dark = ImageEnhance.Brightness(gray).enhance(0.48)
     s = dark.size[0]
     vignette = Image.new("RGBA", (s, s), (0, 0, 0, 0))
@@ -451,12 +737,26 @@ def make_disabled_icon(btn_64: Image.Image) -> Image.Image:
                 vpx[x, y] = (6, 8, 12, alpha)
     dark.alpha_composite(vignette)
     opaque = _force_opaque(dark, bg=(6, 8, 12))
-    return quantize_rgb_keep_alpha(opaque, zero_transparent_rgb=False)
+    return quantize_rgb_keep_alpha(opaque, zero_transparent_rgb=False) if quantize else opaque
 
 
-def write_and_verify_blp(blp_path: Path, final_rgba: Image.Image) -> Tuple[int, int, int]:
+def write_and_verify_blp(
+    blp_path: Path,
+    final_rgba: Image.Image,
+    *,
+    fmt: str = "paletted",
+    quality: int = ICON_JPEG_QUALITY_ACTIVE,
+    has_alpha: bool = True,
+) -> Tuple[int, int, int]:
+    """将最终 RGBA 编码为 BLP1（paletted 或 jpeg）写盘并立即执行严格校验。"""
     blp_path.parent.mkdir(parents=True, exist_ok=True)
-    blp_path.write_bytes(encode_blp1_paletted(final_rgba))
+    if fmt == "paletted":
+        blob = encode_blp1_paletted(final_rgba, include_alpha=has_alpha)
+    elif fmt == "jpeg":
+        blob = encode_blp1_jpeg(final_rgba, quality=quality, has_alpha=has_alpha)
+    else:
+        raise ValueError(f"不支持的 BLP1 编码格式 fmt={fmt}")
+    blp_path.write_bytes(blob)
     return decode_and_verify_blp1(blp_path, final_rgba)
 
 
@@ -469,8 +769,12 @@ def convert_external_icon(
     group: str,
     art_dir: Path,
     resource_root: Path,
+    fmt: str = "auto",
+    quality: int = ICON_JPEG_QUALITY_ACTIVE,
+    disabled_quality: int = ICON_JPEG_QUALITY_DISABLED,
+    size: Optional[int] = None,
 ) -> List[str]:
-    """将外部/AI 生成的高清 PNG 转为 War3 64×64 BLP1（命令栏图标自动生成 DIS* 到标准禁用目录）。"""
+    """将外部/AI 生成的高清 PNG 转为 War3 BLP1（命令栏图标自动生成 DIS* 到标准禁用目录）。"""
     clean_name = name[:-4] if name.lower().endswith((".png", ".blp")) else name
     master_raw = _crop_square(Image.open(src_png).convert("RGBA")).resize(
         (ICON_MASTER_SIZE, ICON_MASTER_SIZE),
@@ -482,34 +786,53 @@ def convert_external_icon(
     if kind == "hud":
         active_file = f"{clean_name}.blp"
         opaque = False
+        target_size = size or ICON_HUD_SIZE
+        eff_fmt = "paletted" if fmt == "auto" else fmt
     elif kind in ("btn", "atcbtn"):
         stem = clean_name if clean_name.startswith("BTN") else f"BTN{clean_name}"
         active_file = f"{stem}.blp"
         opaque = True
+        target_size = size or ICON_GAME_SIZE
+        eff_fmt = "jpeg" if fmt == "auto" else fmt
     elif kind == "pasbtn":
         stem = clean_name if clean_name.startswith("PASBTN") else f"PASBTN{clean_name}"
         active_file = f"{stem}.blp"
         opaque = True
+        target_size = size or ICON_GAME_SIZE
+        eff_fmt = "jpeg" if fmt == "auto" else fmt
     else:
         raise ValueError(f"不支持的图标类型 kind={kind}")
 
+    use_quant = eff_fmt == "paletted"
     active_stem = active_file[:-4]
     framed.save(art_dir / "icons" / f"{active_stem}.png")
-    final_64 = finalize_icon(framed, opaque=opaque)
-    final_64.save(art_dir / "icons" / "final" / f"{active_stem}.png")
+    final_img = finalize_icon(framed, opaque=opaque, size=target_size, quantize=use_quant)
+    final_img.save(art_dir / "icons" / "final" / f"{active_stem}.png")
 
     active_rel = f"{group}\\icons\\{active_file}"
     active_out = resource_root / group / "icons" / active_file
-    write_and_verify_blp(active_out, final_64)
+    write_and_verify_blp(
+        active_out,
+        final_img,
+        fmt=eff_fmt,
+        quality=quality,
+        has_alpha=not opaque,
+    )
     created = [active_rel]
 
     if kind != "hud":
         dis_rel = disabled_icon_game_path(active_file)
         dis_stem = Path(dis_rel.replace("\\", "/")).stem
-        dis_64 = make_disabled_icon(final_64)
-        dis_64.save(art_dir / "icons" / "final" / f"{dis_stem}.png")
+        dis_img = make_disabled_icon(final_img, quantize=use_quant)
+        dis_img.save(art_dir / "icons" / "final" / f"{dis_stem}.png")
         dis_out = resource_root / dis_rel.replace("\\", "/")
-        write_and_verify_blp(dis_out, dis_64)
+        write_and_verify_blp(
+            dis_out,
+            dis_img,
+            fmt=eff_fmt,
+            quality=disabled_quality,
+            has_alpha=False,
+        )
         created.append(dis_rel)
 
     return created
