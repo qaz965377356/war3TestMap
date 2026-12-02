@@ -1,6 +1,6 @@
 ---
 name: building-war3-models
-description: Use when creating, exporting, converting, or importing custom Warcraft III 1.27a/KKWE models with Blender on macOS or Windows, especially for MDL/MDX 800, BLP textures, effect animations, imp.ini paths, invisible effects, duplicate sequences, or repeatable cross-platform builds.
+description: Use when creating, exporting, converting, or importing custom Warcraft III 1.27a/KKWE models with Blender on macOS or Windows, especially for MDL/MDX 800, BLP textures, effect animations, imp.ini paths, invisible effects, duplicate sequences, impact/range/audio review, or repeatable cross-platform builds.
 ---
 
 # 使用 Blender 制作 War3 模型
@@ -37,12 +37,15 @@ Blender 3.4.1 + tw1lac/mdl-exporter 3.4
 4. **路径唯一来源**：文件名集中在 `docs/py/<hero>_asset_manifest.py`；Lua/物编使用单反斜杠，`imp.ini` 写双反斜杠。
 5. **物编只改 `物编.xlsx`**：禁止直接改生成的 SLK 或地图物编文件。
 6. **不以预览代替游戏验收**：Blender 预览、文件头和 Lua 桩通过，不等于 KKWE 中可用。
+7. **先定义风格与力量感**：保留魔兽式符文、元素材质和清晰剪影；用展开、过冲、命中与收束形成节奏，不能只换色、加亮度或堆透明层。
+8. **明确原创与原版的分工**：原创模型负责轮廓、识别和范围，原版效果负责元素材质与重击，音效负责节奏；记录路径、职责和爆发时点，避免双方重复表达同一层。
 
 ## 快速执行
 
 | 阶段 | 必做动作 | 通过证据 |
 | --- | --- | --- |
 | 环境 | 安装 Blender 3.4.1、3.4 分支导出器、war3mdlx | 单面片成功转换 |
+| 表现设计 | 记录元素剪影、原创/原版分工、爆发帧、范围常量和音效 | 有组合分工表，不靠换色或堆亮度 |
 | 图标/纹理 | 复用项目 BLP 编码器，RGBA 用 FASTOCTREE | 反解像素和 mipmap 通过 |
 | 几何 | 独立 Scene、Bone_Root、相对贴图路径、轻量网格 | 单模型 ≤500 三角面、≤2 geoset |
 | UV | 按纹理圆环真实像素半径计算 UV 半径 | 外圈和符文都可见 |
@@ -77,6 +80,8 @@ Blender 3.4.1 + tw1lac/mdl-exporter 3.4
 | 手工加序列却不设 `name` | 同时设置 `name` 和 `seq_name`，并在构建期间暂停自动同步 |
 | 模型只剩中心或符文点 | 检查 UV 是否采样到透明区，不要先增大亮度 |
 | `imp.ini` 与 Lua 使用相同文本转义 | Lua/物编单反斜杠，INI 双反斜杠 |
+| 同构换色或只增加亮度/透明度 | 为元素设计不同剪影，用展开→过冲→命中→收束建立力量感，并控制遮挡 |
+| 原创与原版同时重复表达命中 | 记录各自职责和爆发帧；原创管轮廓/范围，原版管材质/重击，音效管节奏 |
 | 凭预览感觉设置技能范围 | 从 MDL 顶点计算最大 XY 半径，按作用半径÷模型半径缩放，并与伤害筛选共用常量 |
 | 每个命中目标都播放音效 | 只按施法/阶段/波次播放 3D 音效，使用节流与结束回收 |
 | 模型预览里看不到原版元素爆裂 | 预览只含原创 MDX；原版效果由 Lua 叠加，完整表现必须进 KKWE 检查 |
