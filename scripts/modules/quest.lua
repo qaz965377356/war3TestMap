@@ -52,6 +52,21 @@ function Quest.progressText()
     return string.format("%s %d/%d（+%dG）", _quest.name, _quest.got, _quest.need, _quest.reward)
 end
 
+---只读获取当前悬赏状态（供右上角自绘战局情报卡读取）
+---@return table|nil { kind, name, got, need, reward }
+function Quest.getState()
+    if _quest == nil then
+        return nil
+    end
+    return {
+        kind   = _quest.kind,
+        name   = _quest.name,
+        got    = _quest.got,
+        need   = _quest.need,
+        reward = _quest.reward,
+    }
+end
+
 ---击杀事件处理（订阅 EventBus ON_UNIT_KILL）
 ---@param ctx table|string
 local function onUnitKill(ctx)

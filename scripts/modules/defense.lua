@@ -18,6 +18,8 @@ Defense.state = {
     aliveMonsters = 0,
     totalKills = 0,
     board = nil,
+    bestPowerScore = 0,
+    bestPowerName = "-",
     playerBuiltTowers = {},
     playerUpgradeCount = {},
 }
@@ -32,6 +34,12 @@ local function countTotalBuiltTowers()
         total = total + cnt
     end
     return total
+end
+
+---只读获取当前全员已额外建造的防御塔总数（供战局情报卡读取）
+---@return integer
+function Defense.getTotalBuiltTowers()
+    return countTotalBuiltTowers()
 end
 
 ---刷新右上角原生多面板数据
@@ -61,8 +69,11 @@ function Defense.refreshBoard()
     end
 end
 
----初始化原生多面板
+---初始化原生多面板（DzFrame 可用时改由 ui/hud_battle_card.lua 接管）
 local function createScoreBoard()
+    if Bridge.UI.isAvailable() then
+        return
+    end
     local board = Bridge.Board.create("烈阳守望", 8, 2, { 0.085, 0.14 })
     board:setCell(1, 1, Bridge.Util.colorText("ffcc00", "当前波次"))
     board:setCell(2, 1, Bridge.Util.colorText("66ff66", "基地生命"))

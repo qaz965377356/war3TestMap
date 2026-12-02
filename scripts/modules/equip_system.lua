@@ -423,7 +423,7 @@ local function refreshEquipSource(pid)
                 local mult = 1 + (EquipConfig.starBonusPerStar or 12) * star / 100
                 -- 词条键排序后累加（收集-排序-遍历，联机确定性）
                 local statKeys = {}
-                for k, v in pairs(cfg.stats) do
+                for k, v in Bridge.Util.safePairs(cfg.stats) do
                     if type(v) == "number" then
                         statKeys[#statKeys + 1] = k
                     end
@@ -1286,21 +1286,21 @@ function Equipment.getShopItems()
     return list
 end
 
----刷新多面板最高战力显示（由 defense 创建的第 6 行）
+---刷新最高战力缓存与多面板第 6 行（即使禁用原生多面板也更新 Defense.state 供自绘战局卡读取）
 local function refreshBoardScore()
-    local board = Defense.state.board
-    if board == nil then
-        return
-    end
-    local bestScore, bestName = 0, "-"
+    local bestScore, bestName, bestPid = 0, "-", nil
     for pid, data in Bridge.Util.safePairs(_players) do
         local score = Equipment.getScore(data.player)
-        if score > bestScore then
+        if score > bestScore or (score == bestScore and bestPid ~= nil and pid < bestPid) then
             bestScore = score
             bestName = playerName(data.player)
+            bestPid = pid
         end
     end
-    if bestScore > 0 then
+    Defense.state.bestPowerScore = bestScore
+    Defense.state.bestPowerName = bestName
+    local board = Defense.state.board
+    if board ~= nil and bestScore > 0 then
         board:setCell(6, 2, string.format("%d (%s)", bestScore, bestName))
     end
 end
