@@ -4,7 +4,7 @@
 ---必须通过本模块访问。本层职责：
 ---  1) 门面转发 xg 框架稳定能力（Timer / Board / Sync / UI / Util / Log）
 ---  2) 收编业务裸调：单位/英雄属性、指令、商店货架、受伤落地事件（onUnitDamaged）
----  3) 新增护栏：音效节流 PlaySoundSafe、特效并发熔断、DEBUG_RESOURCE_AUDIT 资源审计
+---  3) 新增护栏：音效节流 PlaySoundSafe/PlaySoundAt、特效并发熔断、DEBUG_RESOURCE_AUDIT 资源审计
 ---  4) 技能实例数据写入（CD / 图标 / 标题 / 描述，KKWE japi 扩展，不可用时安全降级）
 ---  5) jass / japi 白名单代理：仅放行白名单内的底层访问，其余直接报错（防 API 幻觉）
 
@@ -869,6 +869,49 @@ function Bridge.PlaySoundSafe(path, cooldown)
                 pcall(jass.KillSoundWhenDone, snd)
             end
         end
+    end
+    return true
+end
+
+---带节流的 3D 位置音效，播放结束后自动回收
+---@param path string
+---@param x number
+---@param y number
+---@param z number
+---@param cooldown number|nil
+function Bridge.PlaySoundAt(path, x, y, z, cooldown)
+    if path == nil or path == "" then
+        return false
+    end
+    local now = os.clock()
+    local cd = cooldown or 0.1
+    local last = _soundLast[path]
+    if last ~= nil and now - last < cd then
+        return false
+    end
+    _soundLast[path] = now
+    if type(jass.CreateSound) ~= "function" or type(jass.StartSound) ~= "function" then
+        return false
+    end
+    local ok, sound = pcall(jass.CreateSound, path, false, true, false, 10, 10, "DefaultEAXON")
+    if not ok or sound == nil or sound == 0 then
+        return false
+    end
+    if type(jass.SetSoundPosition) == "function" then
+        pcall(jass.SetSoundPosition, sound, x, y, z or 0)
+    end
+    if type(jass.SetSoundDistances) == "function" then
+        pcall(jass.SetSoundDistances, sound, 400, 6000)
+    end
+    if type(jass.SetSoundDistanceCutoff) == "function" then
+        pcall(jass.SetSoundDistanceCutoff, sound, 3500)
+    end
+    if type(jass.SetSoundVolume) == "function" then
+        pcall(jass.SetSoundVolume, sound, 105)
+    end
+    pcall(jass.StartSound, sound)
+    if type(jass.KillSoundWhenDone) == "function" then
+        pcall(jass.KillSoundWhenDone, sound)
     end
     return true
 end

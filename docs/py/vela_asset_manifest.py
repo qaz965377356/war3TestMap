@@ -27,6 +27,9 @@ TEXTURE_BLPS = (
     "VelaRunes.blp",
     "VelaNova.blp",
     "VelaPrism.blp",
+    "VelaBloomFire.blp",
+    "VelaBloomFrost.blp",
+    "VelaBloomThunder.blp",
 )
 MODEL_MDXS = (
     "VelaOrbFire.mdx",
@@ -35,6 +38,9 @@ MODEL_MDXS = (
     "VelaRuneRing.mdx",
     "VelaNovaRing.mdx",
     "VelaPrismArray.mdx",
+    "VelaBloomFire.mdx",
+    "VelaBloomFrost.mdx",
+    "VelaBloomThunder.mdx",
 )
 GAME_PATHS = (
     tuple(f"vela\\icons\\{name}" for name in ICON_BLPS)
@@ -43,6 +49,6 @@ GAME_PATHS = (
 )
 
 assert len(ICON_BLPS) == 20
-assert len(TEXTURE_BLPS) == 6
-assert len(MODEL_MDXS) == 6
-assert len(GAME_PATHS) == 32
+assert len(TEXTURE_BLPS) == 9
+assert len(MODEL_MDXS) == 9
+assert len(GAME_PATHS) == 38

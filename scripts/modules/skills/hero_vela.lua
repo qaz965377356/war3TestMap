@@ -40,6 +40,11 @@ local ELEMENT_ORB_FX = {
     frost = [[vela\models\VelaOrbFrost.mdx]],
     thunder = [[vela\models\VelaOrbThunder.mdx]],
 }
+local ELEMENT_BLOOM_FX = {
+    fire = [[vela\models\VelaBloomFire.mdx]],
+    frost = [[vela\models\VelaBloomFrost.mdx]],
+    thunder = [[vela\models\VelaBloomThunder.mdx]],
+}
 local ELEMENT_ICONS = {
     fire = {
         q = [[vela\icons\BTNVelaBurstFire.blp]],
@@ -60,8 +65,29 @@ local VFX_PRISM_ARRAY = [[vela\models\VelaPrismArray.mdx]]
 local VFX_ARCANE_CAST = [[Abilities\Spells\NightElf\Starfall\StarfallCaster.mdx]]
 local VFX_BRILLIANCE  = [[Abilities\Spells\Human\Brilliance\Brilliance.mdl]]
 local VFX_DOOM        = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]]
+local ELEMENT_SOUNDS = {
+    fire = [[Sound\Spells\FlameStrike.wav]],
+    frost = [[Sound\Spells\FrostNova.wav]],
+    thunder = [[Sound\Spells\ChainLightning.wav]],
+}
+local SOUND_PRISM = [[Sound\Spells\Starfall.wav]]
 local ENABLE_DYNAMIC_ICONS = true
 local MAX_HIT_FX = 6
+local AREA_Q = 260
+local AREA_E = 380
+local AREA_R = 420
+local RUNE_RING_RADIUS = 140
+local NOVA_RING_RADIUS = 180
+local PRISM_ARRAY_RADIUS = 190
+local BLOOM_RADIUS = { fire = 110, frost = 115.5, thunder = 126 }
+
+local function bloomAreaScale(element, area)
+    return area / (BLOOM_RADIUS[element] or BLOOM_RADIUS.fire)
+end
+
+local function playElementSound(element, x, y)
+    Bridge.PlaySoundAt(ELEMENT_SOUNDS[element] or ELEMENT_SOUNDS.fire, x, y, 60, 0.12)
+end
 
 local MAX_RESONANCE = 10
 local RESONANCE_CDR_PER = 1.2
@@ -155,7 +181,7 @@ local function playHitEffect(element, targets, attachPoint)
     end
 end
 
----Q：元素裂弹（六符文环 + 中心元素爆裂 + 限量命中火花）
+---Q：元素裂弹（六符文环 + 元素绽放 + 原版中心爆裂 + 限量命中火花）
 local function castElementBurst(caster, tx, ty)
     local owner = Bridge.Player.owner(caster)
     local pid = Equipment.getHeroPid(caster)
@@ -167,10 +193,12 @@ local function castElementBurst(caster, tx, ty)
     local dmg = 135 + lv * 24 + intVal * 2.6
 
     pcall(Bridge.Unit.setAnimation, caster, "spell")
-    Bridge.Effect.timed(VFX_RUNE_RING, tx, ty, 0.9, { scale = 1.0 }, { core = true })
+    Bridge.Effect.timed(VFX_RUNE_RING, tx, ty, 0.9, { scale = AREA_Q / RUNE_RING_RADIUS }, { core = true })
+    Bridge.Effect.timed(ELEMENT_BLOOM_FX[element] or ELEMENT_BLOOM_FX.fire, tx, ty, 1.1, { scale = bloomAreaScale(element, AREA_Q) }, { core = true })
     Bridge.Effect.timed(ELEMENT_FX[element] or ELEMENT_FX.fire, tx, ty, 1.0, 1.55, { core = true })
+    playElementSound(element, tx, ty)
 
-    local targets = Bridge.Unit.enumInRange(tx, ty, 260, function(u)
+    local targets = Bridge.Unit.enumInRange(tx, ty, AREA_Q, function(u)
         return Bridge.Unit.isAlive(u)
             and not Bridge.Unit.isStructure(u)
             and Bridge.Unit.isEnemy(u, owner)
@@ -188,7 +216,7 @@ local function castElementBurst(caster, tx, ty)
         { r = col[1], g = col[2], b = col[3], size = 0.025, z = 60 })
 end
 
----W：灵枢切换（火 → 冰 → 雷循环 + 符文环 + 同步技能图标与头顶常驻法球）
+---W：灵枢切换（火 → 冰 → 雷循环 + 符文环 + 小型元素绽放 + 同步图标与法球）
 local function castElementShift(caster)
     local pid = Equipment.getHeroPid(caster)
     if pid == nil then
@@ -208,13 +236,14 @@ local function castElementShift(caster)
     pcall(Bridge.Unit.setAnimation, caster, "spell")
     local hx, hy = Bridge.Unit.getXY(caster)
     Bridge.Effect.timed(VFX_RUNE_RING, hx, hy, 0.65, { scale = 0.55, z = 8 }, { core = true })
-    Bridge.Effect.timed(ELEMENT_FX[st.element] or ELEMENT_FX.fire, hx, hy, 0.5, 0.55, { core = true })
+    Bridge.Effect.timed(ELEMENT_BLOOM_FX[st.element] or ELEMENT_BLOOM_FX.fire, hx, hy, 0.55, { scale = 0.45, z = 12 }, { core = true })
+    playElementSound(st.element, hx, hy)
     local col = ELEMENT_COLORS[st.element] or ELEMENT_COLORS.fire
     Bridge.Effect.floatText("切换元素：【" .. (ELEMENT_LABELS[st.element] or st.element) .. "】", hx, hy,
         { r = col[1], g = col[2], b = col[3], size = 0.026, z = 65, lifespan = 2.0 })
 end
 
----E：共鸣新星（外圈收缩特效环 + 中心重爆 + 聚怪牵引）
+---E：共鸣新星（外圈收缩 + 元素绽放 + 中心重爆 + 聚怪牵引）
 local function castResonanceNova(caster)
     local owner = Bridge.Player.owner(caster)
     local pid = Equipment.getHeroPid(caster)
@@ -228,10 +257,12 @@ local function castResonanceNova(caster)
 
     pcall(Bridge.Unit.setAnimation, caster, "spell")
     Bridge.Effect.onUnit(VFX_ARCANE_CAST, caster, "origin", 0.7)
-    Bridge.Effect.timed(VFX_NOVA_RING, cx, cy, 0.3, { scale = 1.4 }, { core = true })
+    Bridge.Effect.timed(VFX_NOVA_RING, cx, cy, 0.3, { scale = AREA_E / NOVA_RING_RADIUS }, { core = true })
+    Bridge.Effect.timed(ELEMENT_BLOOM_FX[element] or ELEMENT_BLOOM_FX.fire, cx, cy, 1.0, { scale = bloomAreaScale(element, AREA_E) }, { core = true })
     Bridge.Effect.timed(ELEMENT_FX[element] or ELEMENT_FX.fire, cx, cy, 0.9, 1.65, { core = true })
+    playElementSound(element, cx, cy)
 
-    local targets = Bridge.Unit.enumInRange(cx, cy, 380, function(u)
+    local targets = Bridge.Unit.enumInRange(cx, cy, AREA_E, function(u)
         return Bridge.Unit.isAlive(u)
             and not Bridge.Unit.isStructure(u)
             and Bridge.Unit.isEnemy(u, owner)
@@ -257,7 +288,7 @@ local function castResonanceNova(caster)
         { r = col[1], g = col[2], b = col[3], size = 0.026, z = 64 })
 end
 
----R：棱镜天象（八点棱镜星阵预告 + 中心天柱 + 元素轰击 + 地爆）
+---R：棱镜天象（八点星阵 + 天柱 + 元素绽放/爆裂 + 地爆）
 local function castPrismStorm(caster, tx, ty)
     local owner = Bridge.Player.owner(caster)
     local pid = Equipment.getHeroPid(caster)
@@ -274,7 +305,8 @@ local function castPrismStorm(caster, tx, ty)
 
     pcall(Bridge.Unit.setAnimation, caster, "spell")
     Bridge.Effect.onUnit(VFX_ARCANE_CAST, caster, "origin", 0.9)
-    Bridge.Effect.timed(VFX_PRISM_ARRAY, tx, ty, 1.5, { scale = 1.25 }, { core = true })
+    Bridge.Effect.timed(VFX_PRISM_ARRAY, tx, ty, 1.5, { scale = AREA_R / PRISM_ARRAY_RADIUS }, { core = true })
+    Bridge.PlaySoundAt(SOUND_PRISM, tx, ty, 80, 0.5)
     Bridge.Effect.floatText(empowered and "棱镜天象 · 三元连爆!" or "棱镜天象 · 轰落!", tx, ty,
         { r = 200, g = 140, b = 255, size = 0.029, z = 70 })
     Bridge.Player.broadcast(Bridge.Util.colorText("b86bff",
@@ -287,11 +319,13 @@ local function castPrismStorm(caster, tx, ty)
                 return
             end
             Bridge.Effect.timed(ELEMENT_PILLAR_FX[element] or ELEMENT_PILLAR_FX.fire, tx, ty, 1.1, 2.0, { core = true })
-            Bridge.Effect.timed(ELEMENT_FX[element] or ELEMENT_FX.fire, tx, ty, 1.2, 2.2, { core = true })
+            Bridge.Effect.timed(ELEMENT_BLOOM_FX[element] or ELEMENT_BLOOM_FX.fire, tx, ty, 1.1, { scale = bloomAreaScale(element, AREA_R) }, { core = true })
+            Bridge.Effect.timed(ELEMENT_FX[element] or ELEMENT_FX.fire, tx, ty, 1.2, 1.6, { core = true })
+            playElementSound(element, tx, ty)
             if w == #waves then
                 Bridge.Effect.timed(VFX_DOOM, tx, ty, 1.2, 1.6, { core = true })
             end
-            local targets = Bridge.Unit.enumInRange(tx, ty, 420, function(u)
+            local targets = Bridge.Unit.enumInRange(tx, ty, AREA_R, function(u)
                 return Bridge.Unit.isAlive(u)
                     and not Bridge.Unit.isStructure(u)
                     and Bridge.Unit.isEnemy(u, owner)

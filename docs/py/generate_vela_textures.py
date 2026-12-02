@@ -18,6 +18,9 @@ TEXTURES = {
     "VelaRunes.blp": ("#E7BD63", "Runes"),
     "VelaNova.blp": ("#C084FC", "Nova"),
     "VelaPrism.blp": ("#B86BFF", "Prism"),
+    "VelaBloomFire.blp": ("#FF6B4A", "FireBloom"),
+    "VelaBloomFrost.blp": ("#5CE1E6", "FrostBloom"),
+    "VelaBloomThunder.blp": ("#C084FC", "ThunderBloom"),
 }
 
 
@@ -53,6 +56,29 @@ def texture(accent, style):
             x1, y1 = 128 + 48 * math.cos(angle), 128 + 48 * math.sin(angle)
             x2, y2 = 128 + 25 * math.cos(angle), 128 + 25 * math.sin(angle)
             draw.line((x1, y1, x2, y2), fill=color, width=8)
+    elif style == "FireBloom":
+        for i in range(6):
+            angle = i * math.tau / 6
+            x, y = 128 + 72 * math.cos(angle), 128 + 72 * math.sin(angle)
+            draw.polygon([(x, y - 30), (x + 16, y + 4), (x, y + 22), (x - 12, y + 4)], outline=color, width=6)
+        draw.polygon([(128, 70), (145, 128), (128, 186), (111, 128)], outline=color, width=8)
+    elif style == "FrostBloom":
+        for i in range(6):
+            angle = i * math.tau / 6
+            x1, y1 = 128 + 30 * math.cos(angle), 128 + 30 * math.sin(angle)
+            x2, y2 = 128 + 106 * math.cos(angle), 128 + 106 * math.sin(angle)
+            draw.line((x1, y1, x2, y2), fill=color, width=8)
+            draw.polygon([(x2, y2 - 15), (x2 + 12, y2), (x2, y2 + 15), (x2 - 12, y2)], outline=color, width=4)
+        draw.polygon([(128, 70), (151, 128), (128, 186), (105, 128)], outline=color, width=7)
+    elif style == "ThunderBloom":
+        for i in range(6):
+            angle = i * math.tau / 6
+            points = []
+            for j, radius in enumerate((20, 48, 42, 82, 72, 112)):
+                spoke_angle = angle + (0.09 if j % 2 else -0.09)
+                points.append((128 + radius * math.cos(spoke_angle), 128 + radius * math.sin(spoke_angle)))
+            draw.line(points, fill=color, width=6)
+        draw.polygon([(128, 65), (151, 128), (128, 191), (105, 128)], outline=color, width=7)
     else:
         draw.polygon([(128, 50), (164, 128), (128, 206), (92, 128)], outline=color, width=7)
         draw.line((128, 62, 128, 194), fill=color, width=4)
@@ -70,7 +96,7 @@ def write_texture(name, accent, style):
 
 
 def contact_sheet():
-    sheet = Image.new("RGBA", (3 * 272, 2 * 272), "#0A0E16")
+    sheet = Image.new("RGBA", (3 * 272, 3 * 272), "#0A0E16")
     for index, name in enumerate(TEXTURE_BLPS):
         img = Image.open(ART / "textures" / "final" / f"{name[:-4]}.png").convert("RGBA")
         sheet.alpha_composite(img, ((index % 3) * 272 + 8, (index // 3) * 272 + 8))

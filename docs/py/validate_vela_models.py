@@ -25,7 +25,7 @@ def validate():
         assert f"vela\\textures\\{texture}".encode() in combined, texture
     assert b"/Users/" not in combined
     assert b"C:\\" not in combined
-    print("6 MDX 800 models, 3 unique sequences each, and 6 relative texture references OK")
+    print(f"{len(MODEL_MDXS)} MDX 800 models, 3 unique sequences each, and {len(TEXTURE_BLPS)} relative texture references OK")
 
 
 if __name__ == "__main__":
