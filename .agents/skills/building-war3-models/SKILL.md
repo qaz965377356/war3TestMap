@@ -20,7 +20,7 @@ Blender 3.4.1 + tw1lac/mdl-exporter 3.4
   → KKWE 游戏内验收
 ```
 
-开始制作前，阅读 [references/cross-platform.md](references/cross-platform.md) 获取 macOS/Windows 安装、坐标朝向、贴图/材质规格与自动校验命令。项目完整脚本与规范见 `docs/自定义英雄视觉资源制作流程.md`、`docs/py/war3_art_lib.py`、`docs/py/build_vela_assets.py`。
+开始制作前，阅读 [references/cross-platform.md](references/cross-platform.md) 获取 macOS/Windows 安装、坐标朝向、贴图/材质规格与自动校验命令。项目完整脚本与规范见 `docs/自定义英雄视觉资源制作流程.md`、`docs/py/war3_art_lib.py`、`docs/py/build_war3_assets.py`、`docs/py/build_vela_assets.py`。
 
 ## 何时使用
 
@@ -54,13 +54,14 @@ Blender 3.4.1 + tw1lac/mdl-exporter 3.4
 | 表现设计 | 写元素剪影、原创/原版分工、爆发帧、范围常量、音效 | 有组合分工表，不靠换色堆亮度 |
 | 纹理 | `premultiply_additive` + `quantize_rgb_keep_alpha`，≤128/256px | `alpha_min==0`，`alpha==0` 全纯黑，BLP1 反解通过 |
 | 建模与导出 | 每模型重置整库、归零导出、地面 `z>=12`、3D 局部 UV、淡入淡出 | ≤500 面、≤2 geoset、骨骼唯一为 `Bone_Root` |
-| 转换与门禁 | `build_vela_assets.py` / `validate_vela_models.py` | 9/9 `mdx2l` 往返、独立关键帧、半径常量对齐 |
+| 转换与门禁 | `build_war3_assets.py --all` / `--hero <h>` | UI + MDX 800 往返 + 动画 + 半径 + `luac` 全过 |
 | 同步与 Lua | `sync_imp_ini` 两遍无重、检查 `物编.xlsx`/`.w3a`、`Bridge.Effect` | `luac -p` 与逻辑桩通过，无 `os.clock()` 门控 |
 | 游戏验收 | Windows `xlsx2slk` + `w2l` 打包并进 KKWE 实测 | 视觉、节奏、音量、禁用态与多人无异常 |
 
-## 项目实例（维拉）
+## 项目实例（维拉与总流水线）
 
-- 一键构建与门禁：`docs/py/build_vela_assets.py`
+- 多英雄及 UI 通用总流水线：`docs/py/build_war3_assets.py`（支持 `--all`、`--hero <h>`、`--verify-only`）
+- 维拉一键入口：`docs/py/build_vela_assets.py`（委托至总流水线）
 - 通用基础库：`docs/py/war3_art_lib.py`
 - 资源清单（36 项：20 图标 + 7 纹理 + 9 模型）：`docs/py/vela_asset_manifest.py`
 - 纹理生成（128×128 黑底预乘，共 306.7KB）：`docs/py/generate_vela_textures.py`

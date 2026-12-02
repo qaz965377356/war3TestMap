@@ -95,14 +95,19 @@ bpy.ops.export.mdl_exporter(filepath=probe_output, global_scale=1.0, use_skinwei
 
 ## 5. 一键构建与自动校验命令
 
-维拉实例已封装跨平台一键脚本：
+项目已提供多英雄通用总流水线 `docs/py/build_war3_assets.py`（自动发现 `docs/py/*_asset_manifest.py` 并串联 UI、各英雄美术及全量 `luac` 检查）和维拉快捷入口 `docs/py/build_vela_assets.py`：
 
 ```bash
-# macOS / Windows 通用一键全量重建与校验
-python3 docs/py/build_vela_assets.py          # Windows 可用 py -3
+# macOS / Windows 全项目通用构建与全量校验（UI + 全部英雄 + scripts/**/*.lua）
+python3 docs/py/build_war3_assets.py --all          # Windows 可用 py -3
+python3 docs/py/build_war3_assets.py --all --verify-only
+
+# 指定单个英雄构建或校验（例如维拉）
+python3 docs/py/build_war3_assets.py --hero vela
+python3 docs/py/build_war3_assets.py --hero vela --verify-only
 python3 docs/py/build_vela_assets.py --verify-only
 
-# 仅执行全量门禁检查（含 9/9 mdx2l 往返、动画独立性、Alpha 淡出、半径、黑底、imp.ini）
+# 单独校验模块
 python3 docs/py/validate_vela_models.py
 python3 docs/py/generate_ui_textures.py --verify
 luac -p scripts/bridge/engine_bridge.lua
