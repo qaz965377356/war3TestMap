@@ -7,22 +7,34 @@ local Defense = require "modules.defense"
 local Hero = require "modules.hero_system"
 local Waves = require "modules.wave_director"
 local PetUI = require "ui.panel_pet"
+local Frontline = require "modules.frontline"
 
 ---@class GameCommands
 local Commands = {}
 
----@type table<unit, integer> 记录玩家自建箭塔归属 playerId，阵亡时释放名额
-local _towerOwnerByUnit = {}
+-- 本图的 hgtw 来自开局建筑与 buildTower。按真实句柄登记，false 表示不占个人名额。
+local _builderByTower = {}
+local _inited = false
 
----获取玩家当前存活的自建箭塔数量
+local function countLiveTowers(pid)
+    local n = 0
+    for tower, builder in pairs(_builderByTower) do
+        if (pid == nil or pid == builder) and Frontline.isLiveTower(tower) then n = n + 1 end
+    end
+    return n
+end
+
+---当前全队存活的防守箭塔（含赠塔），只读；不会在本地 HUD 分支枚举单位组。
+---@return integer
+function Commands.getLiveTowerCount()
+    return countLiveTowers(nil)
+end
+
+---该玩家建造且仍在我方防线的存活箭塔；赠塔从不占名额。
 ---@param p player|nil
 ---@return integer
 function Commands.getTowerCount(p)
-    if p == nil then
-        return 0
-    end
-    local pid = Bridge.Player.idOf(p)
-    return Defense.state.playerBuiltTowers[pid] or 0
+    return p ~= nil and countLiveTowers(Bridge.Player.idOf(p)) or 0
 end
 
 ---获取玩家下一座自建箭塔所需金币
@@ -56,8 +68,9 @@ function Commands.sendHelp(p)
     )
     Bridge.Player.msg(
         p,
-        string.format("-tower   : 在英雄旁建箭塔（当前 %d 金币，上限 %d 座）",
-            Commands.getTowerCost(p), Config.costs.maxTowersPerPlayer),
+        string.format("-tower   : 在英雄旁建塔（%d 金；个人自建 %d/%d，全队存活 %d）",
+            Commands.getTowerCost(p), Commands.getTowerCount(p), Config.costs.maxTowersPerPlayer,
+            Commands.getLiveTowerCount()),
         10
     )
     Bridge.Player.msg(
@@ -105,7 +118,7 @@ function Commands.buildTower(p)
     end
 
     local pid = Bridge.Player.idOf(p)
-    local curCount = Defense.state.playerBuiltTowers[pid] or 0
+    local curCount = Commands.getTowerCount(p)
     local maxCount = Config.costs.maxTowersPerPlayer
     if curCount >= maxCount then
         Bridge.Player.msg(
@@ -125,14 +138,14 @@ function Commands.buildTower(p)
     local hx, hy = Bridge.Unit.getXY(hero)
     local tx, ty = hx + 90, hy
     local tower = Bridge.Unit.create(p, "hgtw", tx, ty, 90)
-    if tower == nil then
+    if tower == nil or tower == 0 then
         Bridge.Player.addGold(p, cost)
         Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "当前位置无法建造箭塔，已退还金币！"), 4)
         return
     end
 
     Bridge.Unit.setStats(tower, Config.builtTowerStats)
-    _towerOwnerByUnit[tower] = pid
+    _builderByTower[tower] = pid
     Defense.state.playerBuiltTowers[pid] = curCount + 1
     Defense.refreshBoard()
 
@@ -198,6 +211,14 @@ end
 
 ---注册全部同步通道处理器与聊天快捷指令
 function Commands.init()
+    if _inited then return end
+    _inited = true
+    -- 在 Defense.init 创建赠塔、AITeam 建好同盟之后同步扫描一次（20000 覆盖本图）。
+    -- 读取的一定是成功出生、仍然存活的实塔；本地刷新只读这份登记，不创建引擎句柄。
+    local initial = Bridge.Unit.enumInRange(0, 0, 20000, Frontline.isLiveTower)
+    for i = 1, #initial do _builderByTower[initial[i]] = false end
+    Defense.refreshBoard()
+
     -- 1. 监听来自 UI 按钮的异步->同步动作
     UiSync.register("recall", function(p)
         Commands.recall(p)
@@ -215,15 +236,12 @@ function Commands.init()
         Commands.nextWave(p)
     end)
 
-    -- 2. 监听自建箭塔阵亡以回收建造名额
+    -- 2. 赠塔只影响全队总数；自建塔另给原建造者返还一个名额。
     Bridge.Event.onUnitDeath(function(dyingUnit)
-        local pid = _towerOwnerByUnit[dyingUnit]
-        if pid == nil then
-            return
-        end
-        _towerOwnerByUnit[dyingUnit] = nil
-        local cur = Defense.state.playerBuiltTowers[pid] or 0
-        Defense.state.playerBuiltTowers[pid] = math.max(0, cur - 1)
+        local builder = _builderByTower[dyingUnit]
+        if builder == nil then return end
+        _builderByTower[dyingUnit] = nil
+        if builder ~= false then Defense.state.playerBuiltTowers[builder] = countLiveTowers(builder) end
         Defense.refreshBoard()
     end)
 

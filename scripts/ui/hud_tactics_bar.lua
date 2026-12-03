@@ -8,6 +8,8 @@ local UiKit = require "ui.ui_kit"
 local UiPool = require "ui.ui_pool"
 local UiLayoutCfg = require "config.ui_layout_cfg"
 local Config = require "config.init"
+local FrontlineCfg = require "config.frontline_cfg"
+local Commands = require "modules.commands"
 local Defense = require "modules.defense"
 local Hero = require "modules.hero_system"
 local Waves = require "modules.wave_director"
@@ -50,18 +52,6 @@ local function buildHelpContent()
         "|n|n|cffffd166【军团与亡灵进化】|r  「军团强化」提升全体 AI 部队与英雄；亡灵大军每 90 秒自动进化一档，请抓紧节奏推进！",
         "|n|n|cffc5d0e0【常用聊天指令】|r  -hg 回城 | -up 强属性 | -tower 建塔 | -repair 修基地 | -next 提前出怪 | -eq/-pet 装备宠物 | -army 军团 | -talent 天赋",
     })
-end
-
-local function getBuiltTowerCount(p)
-    if p == nil then
-        return 0
-    end
-    local pid = Bridge.Player.idOf(p)
-    return Defense.state.playerBuiltTowers[pid] or 0
-end
-
-local function getNextTowerCost(p)
-    return Config.costs.towerBase + getBuiltTowerCount(p) * Config.costs.towerStep
 end
 
 ---更新右侧悬浮提示内容
@@ -116,18 +106,13 @@ local function refreshPanel()
     -- 3. 建箭塔
     local btnTower = _buttonsById["tower"]
     if btnTower ~= nil then
-        local tCnt = getBuiltTowerCount(lp)
-        local tMax = Config.costs.maxTowersPerPlayer
-        local tCost = getNextTowerCost(lp)
-        if tCnt >= tMax then
-            btnTower.setSubText(Bridge.Util.colorText("fb923c", string.format("已满 %d/%d", tCnt, tMax)))
-            btnTower.setEnabledStyle(false)
-        else
-            local ok = (not gameOver) and heroAlive and gold >= tCost
-            local color = (not gameOver and heroAlive) and (gold >= tCost and "4ade80" or "f87171") or "94a3b8"
-            btnTower.setSubText(Bridge.Util.colorText(color, string.format("%dG·%d/%d", tCost, tCnt, tMax)))
-            btnTower.setEnabledStyle(ok)
-        end
+        local tCnt, tMax = Commands.getTowerCount(lp), Config.costs.maxTowersPerPlayer
+        local affordable = gold >= Commands.getTowerCost(lp)
+        local ok = not gameOver and heroAlive and tCnt < tMax and affordable
+        local color = (gameOver or not heroAlive) and "94a3b8" or (tCnt >= tMax and "fb923c"
+            or (affordable and "4ade80" or "f87171"))
+        btnTower.setSubText(Bridge.Util.colorText(color, string.format("我 %d/%d", tCnt, tMax)))
+        btnTower.setEnabledStyle(ok)
     end
 
     -- 4. 修基地
@@ -301,7 +286,7 @@ local function initTooltipBuilders()
     _tooltipBuilders = {
         recall = function()
             return "|cffffd166英雄回城 [-hg]|r",
-                "免费将英雄立刻传送回基地前方并拉回镜头。|n基地告急或清线后可快速回防补给。"
+                string.format("免费回到基地前方。|n靠近标记建筑 %g 范围即断破阵；|n驻守可阻止再读条，无需施法。", FrontlineCfg.guardRadius)
         end,
         upgrade = function(lp)
             local cost = Hero.getUpgradeCost(lp)
@@ -310,11 +295,11 @@ local function initTooltipBuilders()
                     cost, Config.costs.upgradeAmount, Config.costs.upgradeHealHp, Config.costs.upgradeHealMp)
         end,
         tower = function(lp)
-            local cost = getNextTowerCost(lp)
-            local cnt = getBuiltTowerCount(lp)
+            local cost = Commands.getTowerCost(lp)
+            local cnt = Commands.getTowerCount(lp)
             return "|cffffd166建造箭塔 [-tower]|r",
-                string.format("花费 %d 金币在英雄身旁建造高伤防御塔（已建 %d/%d 座）。|n箭塔阵亡后会自动释放建造名额。",
-                    cost, cnt, Config.costs.maxTowersPerPlayer)
+                string.format("个人自建 %d/%d；赠塔不占名额。|n%d 金币：在英雄身旁建塔。|n自建塔阵亡后返还名额。",
+                    cnt, Config.costs.maxTowersPerPlayer, cost)
         end,
         repair = function()
             return "|cffffd166修理基地 [-repair]|r",

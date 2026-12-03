@@ -6,7 +6,7 @@ local Bridge = require "bridge.engine_bridge"
 local UiKit = require "ui.ui_kit"
 local UiPool = require "ui.ui_pool"
 local UiLayoutCfg = require "config.ui_layout_cfg"
-local Config = require "config.init"
+local Commands = require "modules.commands"
 local Defense = require "modules.defense"
 
 ---@class HudBattleCard
@@ -101,8 +101,7 @@ local function refresh()
 
     Bridge.UI.setText(_monstersVal, ct("f87171", tostring(st.aliveMonsters or 0)))
     Bridge.UI.setText(_killsVal, ct("f5f2eb", tostring(st.totalKills or 0)))
-    local towers = Defense.getTotalBuiltTowers()
-    Bridge.UI.setText(_towersVal, ct("ffd166", string.format("%d/%d", towers, Config.costs.maxTowersPerPlayer)))
+    Bridge.UI.setText(_towersVal, ct("ffd166", tostring(Commands.getLiveTowerCount())))
     Bridge.UI.setText(_powerVal, ct("c084fc", UiKit.FormatNumber(st.bestPowerScore or 0)))
 
     -- 悬赏进度
@@ -231,7 +230,7 @@ function BattleCard.init()
     Bridge.UI.setRelPos(c2.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, cellW + 0.004, -0.026)
     _killsVal = v2
 
-    local c3, v3 = createMetricCell("hud_bc_m3", parentBox, cellW, cellH, "箭塔")
+    local c3, v3 = createMetricCell("hud_bc_m3", parentBox, cellW, cellH, "存活塔")
     Bridge.UI.setRelPos(c3.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0, -0.053)
     _towersVal = v3
 
