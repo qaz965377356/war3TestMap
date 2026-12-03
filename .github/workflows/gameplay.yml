@@ -1,0 +1,21 @@
+name: 玩法回归
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  gameplay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      LUA: lua5.3
+      LUAC: luac5.3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: 安装目标系列 Lua
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends lua5.3
+      - name: 共享层依赖、Lua 语法与玩法回归
+        run: python3 docs/py/check_gameplay.py
