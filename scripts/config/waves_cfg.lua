@@ -109,7 +109,7 @@ WavesCfg.affixes = {
         icon = [[ReplaceableTextures\CommandButtons\BTNBootsOfSpeed.blp]],
         spdMul = 1.35,
         desc = "精英移速 +35%，快速冲击防线",
-        counter = "提示：提前在路口布置箭塔减速拦截",
+        counter = "提示：在路口建塔消耗，主英雄回防截击高速精英",
     },
     {
         key = "tough", name = "坚韧", color = "ffcc44",
@@ -196,11 +196,12 @@ WavesCfg.waves = {
     },
     {
         name = "第4波: 憎恶重装团",
+        mainLane = 1, -- 仅显式标为 breacher 的正式精英集中进攻
         clearBonus = 300,
         groups = {
             { typeId = "uabo", count = 10, hp = 1700, damage = 42, armor = 6, bounty = 56, scale = 1.1 },
             { typeId = "ucry", count = 8,  hp = 1050, damage = 34, armor = 4, bounty = 36, scale = 1.05 },
-            { typeId = "uabo", count = 2,  hp = 2900, damage = 56, armor = 8, bounty = 95, scale = 1.2, elite = true },
+            { typeId = "uabo", count = 2,  hp = 2900, damage = 56, armor = 8, bounty = 95, scale = 1.2, elite = true, breacher = true },
         },
     },
     {
@@ -209,7 +210,7 @@ WavesCfg.waves = {
         groups = {
             { typeId = "uabo", count = 6, hp = 1900, damage = 46, armor = 6, bounty = 62,  scale = 1.1 },
             { typeId = "ucry", count = 6, hp = 1200, damage = 38, armor = 4, bounty = 42,  scale = 1.05 },
-            { typeId = "Udre", count = 1, hp = 7000, damage = 85, armor = 8, bounty = 450, scale = 1.7, isBoss = true },
+            { typeId = "Udre", count = 1, hp = 7000, damage = 85, armor = 8, bounty = 450, scale = 1.7, isBoss = true, shockWindup = 1.0 },
         },
     },
     {

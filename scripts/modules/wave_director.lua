@@ -17,6 +17,8 @@ local Talent = require "modules.talent_system"
 local Hero = require "modules.hero_system"
 local UnitMarker = require "core.unit_marker"
 local BuffManager = require "core.buff_manager"
+local GroundShock = require "modules.encounters.ground_shock"
+local Frontline = require "modules.frontline"
 
 ---@class GameWaves
 local Waves = {}
@@ -266,7 +268,8 @@ local function applyElite(u, item)
         if affix.spdMul ~= nil then
             spdMul = spdMul * affix.spdMul
         end
-        if affix.aoe then
+        if affix.aoe and not (item.isBoss and item.shockWindup > 0) then
+            -- 锁地首领已有可反制的震荡，不叠一层无预警结算；狂暴的攻击乘区照常。
             flags.aoe = true
         end
         if affix.elementShield then
@@ -489,8 +492,11 @@ local function buildSpawnQueue(waveCfg, waveIdx)
         local grp = waveCfg.groups[g]
         for _ = 1, grp.count do
             idx = idx + 1
-            local lane = Config.spawnPoints[((idx - 1) % laneCount) + 1]
+            local laneIndex = grp.breacher and waveCfg.mainLane or ((idx - 1) % laneCount) + 1
+            local lane = Config.spawnPoints[laneIndex]
             queue[idx] = {
+                breacher = grp.breacher,
+                shockWindup = grp.shockWindup or 0,
                 typeId = grp.typeId,
                 hp = grp.hp,
                 damage = grp.damage,
@@ -535,7 +541,8 @@ end
 ---BOSS 周期技能循环：范围震荡 + 70%/40% 召唤援军 + 半血狂暴（参数由波次配置驱动）
 ---@param boss unit
 ---@param cfg table bossCfg 或 Config.bossSkill
-local function startBossSkillLoop(boss, cfg)
+---@param windup number 锁地前摇秒数，0 保留即发震荡
+local function startBossSkillLoop(boss, cfg, windup)
     local fountainType = Bridge.Util.s2id(Config.fountain.typeId)
     local interval = cfg.interval or 7.0
     local radius = cfg.radius or 280
@@ -553,7 +560,6 @@ local function startBossSkillLoop(boss, cfg)
             return false
         end
 
-        local bossOwner = Bridge.Player.owner(boss)
         local bx, by = Bridge.Unit.getXY(boss)
         local hp = Bridge.Unit.getHp(boss)
         local maxHp = Bridge.Unit.getMaxHp(boss)
@@ -581,21 +587,13 @@ local function startBossSkillLoop(boss, cfg)
                 string.format("【BOSS狂暴】%s 陷入狂暴，暗影震荡伤害大幅提升！", Bridge.Unit.name(boss))), 8)
         end
 
-        local targets = Bridge.Unit.enumInRange(bx, by, radius, function(u)
-            return Bridge.Unit.isAlive(u)
-                and Bridge.Unit.isEnemy(u, bossOwner)
-                and Bridge.Unit.typeId(u) ~= fountainType
-        end)
-
-        if #targets > 0 then
-            Bridge.Effect.timed(BOSS_VFX_DOOM, bx, by, 1.2, 1.4, { core = true })
-            Bridge.Effect.timed(BOSS_VFX_STOMP, bx, by, 1.0, 1.2, { core = true })
-            Bridge.Effect.floatText("暗影震荡!", bx, by, { r = 220, g = 80, b = 255, size = 0.025 })
-            local dmg = baseDamage * (enraged and enrageMul or 1.0)
-            for i = 1, #targets do
-                Damage.fire { source = boss, target = targets[i], amount = dmg, type = Damage.TYPE_MAGIC }
-            end
-        end
+        GroundShock.cast(boss, {
+            x = bx, y = by, radius = radius, windup = windup, fountainType = fountainType,
+            damage = baseDamage * (enraged and enrageMul or 1.0),
+            isCurrent = function()
+                return not Defense.state.isGameOver and _bossUnit == boss and Bridge.Unit.isAlive(boss)
+            end,
+        })
     end)
 end
 
@@ -746,6 +744,7 @@ local function spawnWave(waveIdx)
                 if item.elite and #_waveAffixes > 0 then
                     applyElite(u, item)
                 end
+                if item.breacher then Frontline.watchBreacher(u) end
                 Bridge.Unit.issueAttackMove(u, Config.base.x, Config.base.y)
                 if item.isBoss then
                     _bossUnit = u
@@ -757,7 +756,7 @@ local function spawnWave(waveIdx)
                         size = 0.026,
                         z = 80,
                     })
-                    startBossSkillLoop(u, item.bossCfg or Config.bossSkill)
+                    startBossSkillLoop(u, item.bossCfg or Config.bossSkill, item.shockWindup)
                     Bridge.Log.info(
                         "[Waves] BOSS属性生效校验 HP=",
                         Bridge.Unit.getHp(u),
@@ -795,6 +794,20 @@ startCountdown = function(waveIdx, seconds)
     Defense.refreshBoard()
 
     local title = string.format("第 %d 波倒计时", waveIdx)
+    local waveCfg = Config.waves[waveIdx]
+    local mainLane = waveCfg and Config.spawnPoints[waveCfg.mainLane]
+    if mainLane then
+        local count = 0
+        for i = 1, #waveCfg.groups do
+            local group = waveCfg.groups[i]
+            if group.breacher then count = count + group.count end
+        end
+        if count > 0 then
+            Bridge.Player.broadcast(Bridge.Util.colorText("ffad54", string.format(
+                "【主攻预警】%s：%d 名破阵精英将沿此路进攻。主英雄回防标记建筑可中断破阵！", mainLane.name, count)), seconds)
+            Bridge.Player.pingMinimap(mainLane.x, mainLane.y, 4, 255, 100, 30)
+        end
+    end
     Bridge.Log.info("[Waves] 开始第", waveIdx, "波倒计时, 秒数=", seconds)
 
     _countdownHandle = Bridge.Timer.countdown(seconds, title, function()
