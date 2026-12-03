@@ -77,6 +77,7 @@ def main():
         subprocess.run([luac, '-p', str(path)], cwd=ROOT, check=True)
     print(f'[OK] 共享层依赖、{len(lua_files)} 个 Lua 文件语法', flush=True)
     subprocess.run([sys.executable, '-I', '-B', 'tests/test_gameplay_check.py'], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, '-I', '-B', 'docs/py/check_resource_imports.py'], cwd=ROOT, check=True)
     for path in suites:
         print(f'\n运行 {path.name}', flush=True)
         subprocess.run([lua, str(path)], cwd=ROOT, check=True)

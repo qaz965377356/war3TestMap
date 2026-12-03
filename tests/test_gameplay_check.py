@@ -50,5 +50,79 @@ local hud = require [=[ui.hud_top_bar]=]
             self.assertEqual(len(self.gate.find_suites(tests)), 5)
 
 
+RESOURCE_GATE = ROOT / "docs" / "py" / "check_resource_imports.py"
+
+
+def make_mdx(version=800, texture=r"vela\textures\VelaOrb.blp", texs_size=None):
+    def chunk(tag, payload):
+        return tag + len(payload).to_bytes(4, "little") + payload
+    record = b""
+    if texture is not None:
+        encoded = texture.encode("utf-8")
+        record = (0).to_bytes(4, "little") + encoded + b"\0" * (260 - len(encoded)) + (0).to_bytes(4, "little")
+    if texs_size is not None:
+        return b"MDLX" + chunk(b"VERS", version.to_bytes(4, "little")) + b"TEXS" + texs_size.to_bytes(4, "little") + record
+    return b"MDLX" + chunk(b"VERS", version.to_bytes(4, "little")) + chunk(b"TEXS", record)
+
+
+class ResourceGateTest(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("resource_gate", RESOURCE_GATE)
+        self.gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.gate)
+
+    def test_reads_mdx800_texs_and_rejects_bad_binary(self):
+        self.assertEqual(self.gate.parse_mdx_textures(make_mdx()), [r"vela\textures\VelaOrb.blp"])
+        with self.assertRaisesRegex(ValueError, "800"):
+            self.gate.parse_mdx_textures(make_mdx(version=900))
+        with self.assertRaisesRegex(ValueError, "TEXS"):
+            self.gate.parse_mdx_textures(make_mdx(texs_size=3))
+
+    def test_accepts_complete_imports(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "resource"
+            model = root / "vela" / "models" / "VelaOrbFire.mdx"
+            texture = root / "vela" / "textures" / "VelaOrb.blp"
+            model.parent.mkdir(parents=True); texture.parent.mkdir(parents=True)
+            model.write_bytes(make_mdx()); texture.write_bytes(b"blp")
+            imp = Path(td) / "imp.ini"
+            imp.write_text('import = {\n"main.lua",\n"vela\\\\models\\\\VelaOrbFire.mdx",\n"vela\\\\textures\\\\VelaOrb.blp",\n}', encoding="utf-8")
+            self.assertEqual(self.gate.audit_resources(root, imp), [])
+
+    def test_rejects_missing_texture_import_duplicate_and_traversal(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "resource"
+            model = root / "vela" / "models" / "Bad.mdx"
+            model.parent.mkdir(parents=True)
+            model.write_bytes(make_mdx(texture=r"..\outside.blp"))
+            imp = Path(td) / "imp.ini"
+            imp.write_text('import = {\n"vela\\\\models\\\\Bad.mdx",\n"VELA/models/Bad.mdx",\n}', encoding="utf-8")
+            issues = self.gate.audit_resources(root, imp)
+            self.assertTrue(any("重复" in issue for issue in issues))
+            self.assertTrue(any("穿越" in issue for issue in issues))
+
+    def test_rejects_absolute_texture_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "resource"
+            model = root / "vela" / "models" / "Bad.mdx"
+            model.parent.mkdir(parents=True)
+            model.write_bytes(make_mdx(texture=r"C:\outside.blp"))
+            imp = Path(td) / "imp.ini"
+            imp.write_text('import = {\n"vela\\\\models\\\\Bad.mdx",\n}', encoding="utf-8")
+            issues = self.gate.audit_resources(root, imp)
+            self.assertTrue(any("绝对或空路径" in issue for issue in issues))
+
+    def test_rejects_missing_model_registration_and_texture_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "resource"
+            model = root / "vela" / "models" / "VelaOrbFire.mdx"
+            model.parent.mkdir(parents=True); model.write_bytes(make_mdx())
+            imp = Path(td) / "imp.ini"; imp.write_text("import = {\n}", encoding="utf-8")
+            issues = self.gate.audit_resources(root, imp)
+            self.assertTrue(any("模型未登记" in issue for issue in issues))
+            self.assertTrue(any("贴图不存在" in issue for issue in issues))
+            self.assertTrue(any("贴图未登记" in issue for issue in issues))
+
+
 if __name__ == '__main__':
     unittest.main()

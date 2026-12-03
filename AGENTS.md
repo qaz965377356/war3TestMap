@@ -5,6 +5,7 @@
 - **当前玩法/框架契约及实机对照表：** [英雄主导的防守与模式入口](docs/superpowers/specs/2026-12-03-hero-led-defense-design.md)。验收编号 `H1 / E4 / F4 / B5 / T1 / M1–M4` 可用于任务、评审和交接。
 - **引擎 API：** [框架手册](docs/新框架说明.md)、[JASS 声明索引](docs/rules/04-jass.md)。调用前以 `scripts/bridge/engine_bridge.lua` 的真实封装/白名单为准；旧文档中的 `scripts/game/`、旧 XM 与旧装备流程不是当前入口。
 - **几何工具契约：** [可复用几何工具设计](docs/superpowers/specs/2026-12-03-geometry-utilities-design.md)。验收编号 `U1`。
+- **资源门禁契约：** [模型资源引用门禁设计](docs/superpowers/specs/2026-12-03-resource-import-gate-design.md)。验收编号 `R1`。
 - **有新美术时：** [英雄视觉资源流程](docs/自定义英雄视觉资源制作流程.md)。不因改 Lua 逻辑而重建全部资源。
 
 ## 代码应放在哪一层
@@ -46,6 +47,6 @@ python3 docs/py/check_gameplay.py
 # 定位单项举例：lua tests/encounters_spec.lua
 ```
 
-[CI 工作流](.github/workflows/gameplay.yml) 在 push 和 pull request 上用 Lua 5.3 调用同一条命令。门禁会报告工具版本、检查共享层的显式字面量依赖、逐文件解析 Lua，并在独立进程中跑所有玩法套件。指定本机的目标版本可设置 `LUA`、`LUAC` 为可执行文件路径。它**不**验证原生寻路、模型实际显示、资源打包、帧率或双端同步。改英雄美术可用 `python3 docs/py/build_war3_assets.py --hero vela --verify-only`（以实际英雄名、已安装依赖为准）；`--all --verify-only` 的 UI 步骤仍会生成贴图，不是只读门禁。
+[CI 工作流](.github/workflows/gameplay.yml) 在 push 和 pull request 上用 Lua 5.3 调用同一条命令。门禁会报告工具版本、检查共享层的显式字面量依赖、逐文件解析 Lua、在独立进程中跑所有玩法套件，并只读校验 MDX800 及模型/贴图导入路径。指定本机的目标版本可设置 `LUA`、`LUAC` 为可执行文件路径。它**不**验证原生寻路、模型实际显示、贴图解码、资源打包、帧率或双端同步。改英雄美术可用 `python3 docs/py/build_war3_assets.py --hero vela --verify-only`（以实际英雄名、已安装依赖为准）；`--all --verify-only` 的 UI 步骤仍会生成贴图，不是只读门禁。
 
 交接须写明：**对应 spec 编号 / 改动与保留什么 / 实际命令与结果 / 哪些项目待 Windows 单人或双端验证**。涉及平衡时给同波、同预算、同塔位的有英雄/无英雄对照；涉及多人时记录两个客户端的单位、金币、波次和胜负是否一致。不能将 `luac -p` 通过写成“已实机通过”。无明确要求不提交、不推送，不把生成的地图包作为源码改动。
