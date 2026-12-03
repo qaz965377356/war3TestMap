@@ -1,9 +1,9 @@
 ---
 alwaysApply: false
 ---
-# 执行规则（必须遵守）
+# 工程开发规则
 
-> 当前项目已迁移为 **KKWE 原生 Lua 框架**（`scripts/core/` + `scripts/game/`），不再依赖 XM 插件。详细结构与 API 请先查阅 `docs/新框架说明.md` 与 `docs/rules/04-jass.md`；原 XM 框架脚本已归档在 `_legacy_xm/scripts/`。
+> **当前入口：先读仓库根目录的 [AGENTS.md](../../AGENTS.md)，再读其中对应的玩法 spec。** 当前源目录为 `scripts/xg/`、`bridge/`、`core/`、`config/`、`modes/`、`modules/`、`ui/`。下文是旧版编辑器备忘；涉及 `scripts/game/`、旧 XM 接口、F4 测试脚本、模块权限或测试步骤时，以根目录指南中的现行目录、单条门禁与实机清单为准。不新增第二套团队规则。
 
 ## 前置流程（强制执行）
 
