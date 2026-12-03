@@ -106,6 +106,35 @@ function Util.distance(x1, y1, x2, y2)
     return math.sqrt(dx * dx + dy * dy)
 end
 
+---计算起点到终点的单位方向与距离
+---@param x1 number 起点X
+---@param y1 number 起点Y
+---@param x2 number 终点X
+---@param y2 number 终点Y
+---@param epsilon number|nil 零方向判定长度，默认1e-6
+---@return number, number, number 单位方向X、Y及原始距离；零方向返回0,0,distance
+function Util.directionTo(x1, y1, x2, y2, epsilon)
+    local dx, dy = x2 - x1, y2 - y1
+    local distance = math.sqrt(dx * dx + dy * dy)
+    if distance < (epsilon or 1e-6) then
+        return 0, 0, distance
+    end
+    return dx / distance, dy / distance, distance
+end
+
+---计算点在以原点及单位方向定义的走廊坐标系中的投影
+---@param originX number 原点X
+---@param originY number 原点Y
+---@param dirX number 单位方向X
+---@param dirY number 单位方向Y
+---@param x number 目标点X
+---@param y number 目标点Y
+---@return number, number 轴向距离、横向距离
+function Util.corridorProjection(originX, originY, dirX, dirY, x, y)
+    local rx, ry = x - originX, y - originY
+    return rx * dirX + ry * dirY, rx * dirY - ry * dirX
+end
+
 ---计算从点1指向点2的角度（角度制）
 ---@param x1 number 起点X
 ---@param y1 number 起点Y

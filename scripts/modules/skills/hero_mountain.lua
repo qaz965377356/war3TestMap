@@ -24,10 +24,8 @@ end
 function Mountain.cast(caster, tx, ty)
     if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then return end
     local ox, oy = Bridge.Unit.getXY(caster)
-    local dx, dy = tx - ox, ty - oy
-    local distance = math.sqrt(dx * dx + dy * dy)
+    local dx, dy, distance = Bridge.Util.directionTo(ox, oy, tx, ty, 0.001)
     if distance < 0.001 then return end -- 不凭空选方向，也不退还共享 A001 的 CD
-    dx, dy = dx / distance, dy / distance
 
     local c = config()
     local length, width = c.length, c.halfWidth
@@ -50,8 +48,7 @@ function Mountain.cast(caster, tx, ty)
                 return false
             end
             local x, y = Bridge.Unit.getXY(u)
-            local rx, ry = x - ox, y - oy
-            local along, across = rx * dx + ry * dy, rx * dy - ry * dx
+            local along, across = Bridge.Util.corridorProjection(ox, oy, dx, dy, x, y)
             return along >= -1e-6 and along <= length + 1e-6 and math.abs(across) <= width + 1e-6
         end)
     table.sort(targets, function(a, b) return Bridge.Unit.handleId(a) < Bridge.Unit.handleId(b) end)

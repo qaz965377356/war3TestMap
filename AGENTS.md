@@ -4,6 +4,7 @@
 
 - **当前玩法/框架契约及实机对照表：** [英雄主导的防守与模式入口](docs/superpowers/specs/2026-12-03-hero-led-defense-design.md)。验收编号 `H1 / E4 / F4 / B5 / T1 / M1–M4` 可用于任务、评审和交接。
 - **引擎 API：** [框架手册](docs/新框架说明.md)、[JASS 声明索引](docs/rules/04-jass.md)。调用前以 `scripts/bridge/engine_bridge.lua` 的真实封装/白名单为准；旧文档中的 `scripts/game/`、旧 XM 与旧装备流程不是当前入口。
+- **几何工具契约：** [可复用几何工具设计](docs/superpowers/specs/2026-12-03-geometry-utilities-design.md)。验收编号 `U1`。
 - **有新美术时：** [英雄视觉资源流程](docs/自定义英雄视觉资源制作流程.md)。不因改 Lua 逻辑而重建全部资源。
 
 ## 代码应放在哪一层
