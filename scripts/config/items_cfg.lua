@@ -35,8 +35,9 @@ ItemsConfig.rarities = {
 -- 星级：物品本体 0~5 星，每星基础属性 +12%
 ItemsConfig.maxStar = 5
 ItemsConfig.starBonusPerStar = 12
--- 升星到 N 星消耗的强化石
+-- 升星到 N 星消耗的强化石；熔炼/出售已升星装备返还已投入强化石的比例
 ItemsConfig.starCost = { [1] = 5, [2] = 8, [3] = 12, [4] = 18, [5] = 26 }
+ItemsConfig.starRefundRatio = 0.5
 -- 洗炼一次消耗的洗炼石
 ItemsConfig.reforgeCost = 1
 -- 随机词条池（洗炼重 roll；key 与属性聚合字段一致）
@@ -369,15 +370,15 @@ ItemsConfig.items = {
         stats = { dmg = 60, agi = 10, crit = 20, critDmg = 30, split = 3 },
     },
 
-    -- ============ 测试装备（1 金价，验证用；平衡后可整段移除）============
+    -- ============ 测试装备（保留 rawcode 映射，已从正式商城下架）============
     {
         id = "tt1", name = "测试·冷却核心", slot = "ring", rarity = 1,
-        icon = ICON .. "BTNManaStone.blp", price = 1, shop = true,
+        icon = ICON .. "BTNManaStone.blp", price = 1,
         stats = { cdr = 50 },
     },
     {
         id = "tt2", name = "测试·吸血之刃", slot = "weapon", rarity = 1,
-        icon = ICON .. "BTNArcaniteMelee.blp", price = 1, shop = true,
+        icon = ICON .. "BTNArcaniteMelee.blp", price = 1,
         stats = { dmg = 10, leech = 50 },
     },
 
@@ -475,13 +476,76 @@ ItemsConfig.nativeSlots = 6
 ItemsConfig.synthNeed = 3
 ItemsConfig.collectionPageSize = 15
 
--- 吞噬丹：商城高价出售，宠物面板消耗后永久吞噬一件装备
+-- 吞噬丹：商城高价出售，纯虚拟计数不占用原生 6 格；在装备中心消耗后永久吞噬一件装备
 ItemsConfig.devourPill = {
     typeId = "E000",
     name = "吞噬丹",
     price = 4000,
-    icon = [[NPC图标\装备抽奖\吞噬丹_64x64.blp]],
-    desc = "在装备宠物处消耗，永久吞噬一件装备的属性与技能，不再占用装备栏。",
+    icon = [[ReplaceableTextures\CommandButtons\BTNOrbOfDarkness.blp]],
+    desc = "不占装备栏（虚拟计数）；在装备中心/吞噬面板消耗 1 颗永久吞噬任意装备并保留其全部属性与特效。",
+}
+
+-- 4 组轻量化流派套装共鸣（英雄原生 6 格 + 吞噬图鉴合并计数，同名装备只计 1 件）
+ItemsConfig.sets = {
+    {
+        id = "warlord",
+        name = "斗神战意",
+        color = "fb923c",
+        items = { "w8", "h7", "o5" },
+        bonuses = {
+            [2] = { stats = { critDmg = 20, leech = 10 }, desc = "物理暴伤 +20% · 吸血 +10%" },
+            [3] = { stats = { cleave = 25, dmg = 20 }, desc = "普攻顺劈 +25% · 攻击 +20" },
+        },
+    },
+    {
+        id = "arcane",
+        name = "秘法共鸣",
+        color = "38bdf8",
+        items = { "w6", "h5", "c5", "b5" },
+        bonuses = {
+            [2] = { stats = { cdr = 10, spellCrit = 8 }, desc = "冷却缩减 +10% · 法术暴击 +8%" },
+            [3] = { stats = { spellCritDmg = 35, int = 12 }, desc = "法术暴伤 +35% · 智力 +12" },
+        },
+    },
+    {
+        id = "bulwark",
+        name = "铁壁守誓",
+        color = "4ade80",
+        items = { "c4", "c6", "h3", "r5x", "o4" },
+        bonuses = {
+            [2] = { stats = { armor = 6, hp = 300 }, desc = "护甲 +6 · 生命 +300" },
+            [3] = { stats = { thorn = 25, regen = 10 }, desc = "反伤 +25 · 回复 +10/秒" },
+        },
+    },
+    {
+        id = "sunlit",
+        name = "烈阳星辉",
+        color = "ffd166",
+        items = { "w5", "n4", "n3", "r4x" },
+        bonuses = {
+            [2] = { stats = { crit = 10, spellCrit = 10, cdr = 8 }, desc = "双暴 +10% · 冷却缩减 +8%" },
+            [3] = { stats = { str = 12, agi = 12, int = 12, critDmg = 40, spellCritDmg = 40 }, desc = "全属性 +12 · 双暴伤 +40%" },
+        },
+    },
+}
+
+---@type table<string, table> setId -> setDef
+ItemsConfig.setById = {}
+---@type table<string, table> itemId -> setDef
+ItemsConfig.setByItemId = {}
+for i = 1, #ItemsConfig.sets do
+    local s = ItemsConfig.sets[i]
+    ItemsConfig.setById[s.id] = s
+    for j = 1, #s.items do
+        ItemsConfig.setByItemId[s.items[j]] = s
+    end
+end
+
+-- 商城商品定位标签（便于玩家快速识别定位）
+ItemsConfig.shopRoleTags = {
+    w1 = "物理", w2 = "物理·暴击", w11 = "冰附魔", w12 = "火附魔",
+    h1 = "防具", c1 = "防具", c5 = "法系·秘法套", b1 = "生命·力量",
+    o1 = "移速·敏捷", n1 = "生命·智力", r1x = "护甲·续航",
 }
 
 -- 装备宠物 NPC
@@ -507,21 +571,31 @@ ItemsConfig.dropRules = {
     challenge5 = { chance = 1.0, rolls = 4, tiers = { { 5, 60 }, { 6, 40 } } },
 }
 
--- 按品阶取装备的候选池（掉落 roll 到品阶后随机抽取该阶装备）
+-- 按品阶取装备的候选池（掉落/合成 roll 到品阶后随机抽取该阶装备）
 ---@param rarity integer
+---@param preferSlot string|nil 可选部位类别（定向合成时优先匹配同类别）
 ---@return table[]
-function ItemsConfig.getItemsByRarity(rarity)
-    -- 暗金（6）没有独立目录：从传说池中抽取并绑定暗金特效（掉落侧处理）
+function ItemsConfig.getItemsByRarity(rarity, preferSlot)
+    -- 暗金（6）没有独立目录：从传说池中抽取并绑定暗金特效（掉落/合成侧处理）
     if rarity == 6 then
         rarity = 5
     end
-    local list = {}
+    local all = {}
+    local matched = {}
     for i = 1, #ItemsConfig.items do
-        if ItemsConfig.items[i].rarity == rarity then
-            list[#list + 1] = ItemsConfig.items[i]
+        local cfg = ItemsConfig.items[i]
+        -- 排除 1G 测试装备，防止掉落/合成池污染
+        if cfg.rarity == rarity and cfg.id ~= "tt1" and cfg.id ~= "tt2" then
+            all[#all + 1] = cfg
+            if preferSlot ~= nil and cfg.slot == preferSlot then
+                matched[#matched + 1] = cfg
+            end
         end
     end
-    return list
+    if preferSlot ~= nil and #matched > 0 then
+        return matched
+    end
+    return all
 end
 
 return ItemsConfig

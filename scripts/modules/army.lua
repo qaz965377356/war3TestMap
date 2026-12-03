@@ -61,8 +61,12 @@ local function refreshModal()
             if isMax then
                 Bridge.UI.setText(row.desc,
                     UiKit.Color("ok", string.format("已满级 · 累计 %s +%d", cfg.name, cfg.per * level)))
-                row.buyBtn.setText(UiKit.Color("gold", "已满级 MAX"))
+                row.buyBtn.setText(UiKit.Color("gold", "已满级"))
                 row.buyBtn.setEnabledStyle(false)
+                if row.buy5Btn ~= nil then
+                    row.buy5Btn.setText(UiKit.Color("textSub", "MAX"))
+                    row.buy5Btn.setEnabledStyle(false)
+                end
             else
                 local cost = cfg.base + cfg.step * level
                 local afford = gold >= cost
@@ -71,47 +75,81 @@ local function refreshModal()
                     .. UiKit.Color("ok", "+" .. cfg.per * (level + 1))
                     .. UiKit.Color("textSub", " · " .. (cfg.desc or "")))
                 row.buyBtn.setText(afford
-                    and Bridge.Util.colorText("fffdf5", "升级 · " .. cost .. "G")
-                    or UiKit.Color("danger", "缺钱 · " .. cost .. "G"))
+                    and Bridge.Util.colorText("fffdf5", "+1 · " .. cost .. "G")
+                    or UiKit.Color("danger", "缺钱 " .. cost .. "G"))
                 row.buyBtn.setEnabledStyle(afford)
+                if row.buy5Btn ~= nil then
+                    local remain = cfg.max - level
+                    local batchN = math.min(5, remain)
+                    row.buy5Btn.setText(UiKit.Color(afford and "gold" or "textSub", "×" .. batchN))
+                    row.buy5Btn.setEnabledStyle(afford)
+                end
             end
         end
     end
 end
 
----执行一次强化（同步上下文）
-function Army.upgrade(p, key)
+---批量执行强化（同步上下文，最多 maxTimes 级，直到金币不足或达满级）
+---@param p player
+---@param key string
+---@param maxTimes integer|nil
+---@return integer 实际升级次数
+function Army.upgradeBatch(p, key, maxTimes)
     if p == nil or Defense.state.isGameOver then
-        return false
+        return 0
     end
     local cfg = Config.armyUpgrades[key]
     if cfg == nil then
-        return false
+        return 0
     end
     Defense.state.armyLevels = Defense.state.armyLevels or { atk = 0, hp = 0, armor = 0 }
-    local level = getLevel(key)
-    if level >= cfg.max then
-        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", cfg.name .. "已达最高等级 Lv." .. cfg.max .. "！"), 4)
-        return false
+    local limit = math.max(1, math.min(cfg.max, math.floor(tonumber(maxTimes) or 1)))
+    local done = 0
+    local totalCost = 0
+
+    for _ = 1, limit do
+        local level = getLevel(key)
+        if level >= cfg.max then
+            if done == 0 then
+                Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", cfg.name .. "已达最高等级 Lv." .. cfg.max .. "！"), 4)
+            end
+            break
+        end
+        local cost = cfg.base + cfg.step * level
+        if not Bridge.Player.spendGold(p, cost) then
+            if done == 0 then
+                Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", string.format("金币不足（需要 %d 金币）。", cost)), 4)
+            end
+            break
+        end
+        Defense.state.armyLevels[key] = level + 1
+        totalCost = totalCost + cost
+        done = done + 1
     end
 
-    local cost = cfg.base + cfg.step * level
-    if not Bridge.Player.spendGold(p, cost) then
-        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", string.format("金币不足（需要 %d 金币）。", cost)), 4)
-        return false
+    if done <= 0 then
+        return 0
     end
 
-    Defense.state.armyLevels[key] = level + 1
     AITeam.refreshAllFighters()
-
+    local okCmd, Commands = pcall(require, "modules.commands")
+    if okCmd and type(Commands) == "table" and type(Commands.refreshAllTowers) == "function" then
+        Commands.refreshAllTowers(false)
+    end
+    local newLevel = getLevel(key)
     local hx, hy = Config.base.x, Config.base.y
     Bridge.Effect.burst(VFX_UPGRADE, hx, hy)
     Bridge.Player.broadcast(
-        Bridge.Util.colorText("66ff66", string.format("【军团强化】%s 花费 %d 金币将 %s 提升至 Lv.%d！全体友军部队 %s +%d！",
-            Bridge.Player.name(p) or "?", cost, cfg.name, level + 1, cfg.name, cfg.per)),
+        Bridge.Util.colorText("66ff66", string.format("【军团强化】%s 花费 %d 金币连升 %d 级将 %s 提升至 Lv.%d！全体友军部队与防御塔 %s +%d！",
+            Bridge.Player.name(p) or "?", totalCost, done, cfg.name, newLevel, cfg.name, cfg.per * done)),
         6
     )
-    return true
+    return done
+end
+
+---执行一次强化（同步上下文，兼容既有调用）
+function Army.upgrade(p, key)
+    return Army.upgradeBatch(p, key, 1) > 0
 end
 
 ---构建军团强化抽屉（默认隐藏）
@@ -140,7 +178,7 @@ local function buildModal()
     Bridge.UI.setIgnoreTrackEvents(_headerGoldText, true)
 
     local subtitle = Bridge.UI.createText("army_subtitle", _modal,
-        UiKit.Color("textSub", "全队共享等级 · 立即生效于全部 AI 部队与 AI 英雄"),
+        UiKit.Color("textSub", "全队共享等级 · 立即生效于全部 AI 部队、AI 英雄与防御箭塔"),
         0.0108, Bridge.UI.Align.LEFT, 0.360, 0.016)
     Bridge.UI.setRelPos(subtitle, Bridge.UI.Anchor.TOP_LEFT, _modal, Bridge.UI.Anchor.TOP_LEFT, 0.014, -0.041)
     Bridge.UI.setIgnoreTrackEvents(subtitle, true)
@@ -213,18 +251,32 @@ local function buildModal()
         local buyBtn = UiKit.CreateButton({
             name = "army_btn_" .. key,
             parent = rowBox.root,
-            w = 0.112,
-            h = 0.038,
+            w = 0.088,
+            h = 0.036,
             text = "升级",
-            fontSize = 0.0112,
+            fontSize = 0.0106,
             style = "gold",
             onClick = function()
-                UiSync.request("armyUpgrade", key)
+                UiSync.request("armyUpgrade", key .. ":1")
             end,
         })
-        Bridge.UI.setRelPos(buyBtn.root, Bridge.UI.Anchor.RIGHT, rowBox.root, Bridge.UI.Anchor.RIGHT, -0.010, 0)
+        Bridge.UI.setRelPos(buyBtn.root, Bridge.UI.Anchor.RIGHT, rowBox.root, Bridge.UI.Anchor.RIGHT, -0.048, 0)
 
-        _rows[key] = { root = rowBox.root, lvLabel = lvLabel, pips = pips, desc = desc, buyBtn = buyBtn }
+        local buy5Btn = UiKit.CreateButton({
+            name = "army_btn5_" .. key,
+            parent = rowBox.root,
+            w = 0.036,
+            h = 0.036,
+            text = "×5",
+            fontSize = 0.0104,
+            style = "slate",
+            onClick = function()
+                UiSync.request("armyUpgrade", key .. ":5")
+            end,
+        })
+        Bridge.UI.setRelPos(buy5Btn.root, Bridge.UI.Anchor.RIGHT, rowBox.root, Bridge.UI.Anchor.RIGHT, -0.008, 0)
+
+        _rows[key] = { root = rowBox.root, lvLabel = lvLabel, pips = pips, desc = desc, buyBtn = buyBtn, buy5Btn = buy5Btn }
     end
 
     _panel.setVisible(false)
@@ -263,7 +315,13 @@ function Army.init()
     buildModal()
 
     UiSync.register("armyUpgrade", function(p, payload)
-        Army.upgrade(p, tostring(payload or ""))
+        local raw = tostring(payload or "")
+        local key, cnt = string.match(raw, "^(%a+):(%d+)$")
+        if key ~= nil then
+            Army.upgradeBatch(p, key, tonumber(cnt) or 1)
+        else
+            Army.upgrade(p, raw)
+        end
     end)
 
     Bridge.Event.onChat("-army", false, function(p, msg)

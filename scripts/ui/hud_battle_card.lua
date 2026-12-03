@@ -275,8 +275,11 @@ function BattleCard.init()
     })
     Bridge.UI.setRelPos(_questBar.root, Bridge.UI.Anchor.BOTTOM, questBox.root, Bridge.UI.Anchor.BOTTOM, 0, 0.005)
 
-    UiPool.onModalStateChanged(function(isOpen)
-        Bridge.UI.setVisible(_root, not isOpen)
+    -- L2 抽屉（装备中心/商城/挑战/军团）开启期间保持右上角战局卡可见，方便随时监控基地血量与波次；
+    -- 仅在 L3 全屏强遮挡弹窗（如天赋三选一/吞噬选择）期间隐退
+    UiPool.onModalStateChanged(function(isOpen, _, topLayer)
+        local hide = isOpen and (topLayer or 0) >= 3
+        Bridge.UI.setVisible(_root, not hide)
     end)
 
     refresh()

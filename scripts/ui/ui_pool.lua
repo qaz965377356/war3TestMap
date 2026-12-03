@@ -19,9 +19,26 @@ local _stack = {}
 local _scrim = nil
 ---@type string|nil 被 L3 暂隐的 L2 抽屉名
 local _suspendedDrawer = nil
----@type fun(isOpen:boolean, topName:string|nil)[] 状态变化监听
+---@type fun(isOpen:boolean, topName:string|nil, topLayer:integer)[] 状态变化监听
 local _stateListeners = {}
 local _lastAnyOpen = false
+local _lastTopLayer = 0
+local _escBound = false
+
+---确保 ESC 键（EVENT_PLAYER_END_CINEMATIC）绑定一次：本机按 ESC 关闭最顶层弹窗
+local function ensureEscClose()
+    if _escBound then
+        return
+    end
+    _escBound = true
+    if Bridge.Event ~= nil and type(Bridge.Event.onEsc) == "function" then
+        Bridge.Event.onEsc(function(p)
+            if p ~= nil and Bridge.Player.isLocal(p) and UiPool.topModal() ~= nil then
+                UiPool.closeTop()
+            end
+        end)
+    end
+end
 
 ---互斥组：同组弹窗打开其一自动关闭其它
 local MUTEX_GROUPS = {
@@ -55,24 +72,26 @@ end
 local function syncOverlayAndNotify()
     local top = UiPool.topModal()
     local isOpen = top ~= nil
+    local topLayer = UiPool.topLayer()
     if _scrim ~= nil and _scrim ~= 0 then
         Bridge.UI.setVisible(_scrim, isOpen)
     end
-    if isOpen ~= _lastAnyOpen then
+    if isOpen ~= _lastAnyOpen or topLayer ~= _lastTopLayer then
         _lastAnyOpen = isOpen
+        _lastTopLayer = topLayer
         for i = 1, #_stateListeners do
-            pcall(_stateListeners[i], isOpen, top)
+            pcall(_stateListeners[i], isOpen, top, topLayer)
         end
     end
 end
 
----注册弹窗状态变化回调（供 HUD 面板监听，有弹窗打开时隐退）
----@param fn fun(isOpen:boolean, topName:string|nil)
+---注册弹窗状态变化回调（供 HUD 面板监听；参数 isOpen, topName, topLayer）
+---@param fn fun(isOpen:boolean, topName:string|nil, topLayer:integer)
 function UiPool.onModalStateChanged(fn)
     if type(fn) == "function" then
         _stateListeners[#_stateListeners + 1] = fn
         if _lastAnyOpen then
-            pcall(fn, true, UiPool.topModal())
+            pcall(fn, true, UiPool.topModal(), UiPool.topLayer())
         end
     end
 end
@@ -84,6 +103,7 @@ end
 function UiPool.register(name, root, opts)
     opts = opts or {}
     UiPool.ensureScrim()
+    ensureEscClose()
     _registry[name] = {
         root = root,
         layer = opts.layer or 3,
@@ -226,6 +246,16 @@ function UiPool.topModal()
         end
     end
     return nil
+end
+
+---读取当前栈顶弹窗层级（无弹窗返回 0）
+---@return integer
+function UiPool.topLayer()
+    local top = UiPool.topModal()
+    if top == nil or _registry[top] == nil then
+        return 0
+    end
+    return _registry[top].layer or 0
 end
 
 ---读取曾被 L3 暂隐的抽屉名（审计/测试用）

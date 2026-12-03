@@ -47,6 +47,8 @@ local Config = {
     armyUpgrades = UpgradesCfg.armyUpgrades,
     -- 敌方成长
     enemyScaling = WavesCfg.enemyScaling,
+    -- 敌方英雄专属技能（按单位 rawcode 查表）
+    enemyHeroSkills = WavesCfg.enemyHeroSkills,
     -- BOSS 技能默认参数
     bossSkill = WavesCfg.bossSkill,
     -- 10 波怪物表

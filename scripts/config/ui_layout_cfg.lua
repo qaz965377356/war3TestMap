@@ -135,8 +135,8 @@ UiLayoutCfg.hud = {
         },
         keepPatterns = { "Inventory", "ItemSlot", "ItemBar", "ItemButton" },
     },
-    -- 居中挑战弹窗（与装备/军团/商店同组互斥）
-    challengePanel = { anchor = "CENTER", x = 0.40, y = 0.355, w = 0.540, h = 0.355 },
+    -- 居中挑战弹窗（与装备/军团/商店同组互斥；容纳全部 6 项挑战 + 阶位切换 + 自动传送）
+    challengePanel = { anchor = "CENTER", x = 0.40, y = 0.355, w = 0.560, h = 0.418 },
 }
 
 -- ===== 刷新纪律 =====

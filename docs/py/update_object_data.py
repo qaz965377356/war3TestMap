@@ -801,7 +801,7 @@ DEVOUR_PILL_RECORD = {
     "customId": "E000",
     "baseId": "rat6",
     "Name": "吞噬丹",
-    "Art": r"NPC图标\装备抽奖\吞噬丹_64x64.blp",
+    "Art": r"ReplaceableTextures\CommandButtons\BTNOrbOfDarkness.blp",
     "class": "Charged",
     "Level": 1,
     "oldLevel": 1,

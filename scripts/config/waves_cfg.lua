@@ -39,14 +39,37 @@ WavesCfg.towers = {
 
 WavesCfg.initialTowerStats = {
     maxHp = 650,
-    damage = 20,
-    armor = 5,
+    damage = 58,
+    armor = 8,
 }
 
 WavesCfg.builtTowerStats = {
-    maxHp = 750,
-    damage = 26,
-    armor = 6,
+    maxHp = 1350,
+    damage = 88,
+    armor = 10,
+}
+
+-- 防御塔波次成长、军团协同与寒霜多重齐射配置（单位：地图距离、秒、比例）
+WavesCfg.towerScaling = {
+    -- 每波成长（开局赠塔取半，保留前期破阵压力）
+    waveDmg = 14,
+    waveHp = 110,
+    waveArmorPer2 = 1,
+    giftGrowthRatio = 0.5,
+    -- 军团强化对防御塔的转化倍率
+    armyAtkMult = 1.5,
+    armyHpMult = 1.0,
+    armyArmorMult = 1.0,
+    -- 寒霜箭减速（全部防御塔生效）
+    slowRatio = 0.22,
+    slowDuration = 1.8,
+    -- 多重齐射（仅玩家自建箭塔触发，最多额外命中 2 个 360 码内敌人）
+    multishotIcd = 1.1,
+    multishotExtraTargets = 2,
+    multishotRadius = 360,
+    multishotDamageRatio = 0.65,
+    multishotSlowRatio = 0.18,
+    multishotSlowDuration = 1.2,
 }
 
 -- 生命之泉配置（基地西南侧）
@@ -83,15 +106,69 @@ WavesCfg.bossSkill = {
 
 -- 敌方进化：敌方部队每隔一段时间自动强化（时间压力，迫使玩家推进）
 WavesCfg.enemyScaling = {
-    interval = 90,      -- 每隔多少秒强化一档
+    interval = 75,      -- 每隔多少秒强化一档
     maxTier = 12,       -- 档位上限
-    spawnHpPerTier = 0.12,   -- 新生成敌方单位生命乘区（每档 +12%）
-    spawnDmgPerTier = 0.10,  -- 新生成敌方单位攻击乘区（每档 +10%）
+    baseHpMult = 1.12,       -- 新生成敌方单位基础生命乘区（第 0 档基线）
+    baseDmgMult = 1.10,      -- 新生成敌方单位基础攻击乘区（第 0 档基线）
+    spawnHpPerTier = 0.16,   -- 新生成敌方单位生命乘区（每档 +16%）
+    spawnDmgPerTier = 0.14,  -- 新生成敌方单位攻击乘区（每档 +14%）
     spawnArmorPer2Tier = 1,  -- 每 2 档新生成单位护甲 +1
-    buffHpBase = 120,        -- 已在场敌方单位每档生命加值
-    buffHpGrowth = 40,       -- 每档生命加值递增
-    buffDmgBase = 6,         -- 已在场敌方单位每档攻击加值
-    buffDmgGrowth = 3,       -- 每档攻击加值递增
+    buffHpBase = 180,        -- 已在场敌方单位每档生命加值
+    buffHpGrowth = 60,       -- 每档生命加值递增
+    buffDmgBase = 9,         -- 已在场敌方单位每档攻击加值
+    buffDmgGrowth = 5,       -- 每档攻击加值递增
+}
+
+-- 敌方英雄专属技能（按单位 rawcode；伤害/冷却均弱于玩家英雄的 Q/W/E/R）
+-- cd 秒；range 为选敌半径；radius>0 时以最近敌人为中心结算范围伤害；selfOnly 为自我恢复类
+WavesCfg.enemyHeroSkills = {
+    Udea = {
+        {
+            key = "death_coil", name = "死亡缠绕", cd = 9, range = 520,
+            dmgBase = 90, dmgPerWave = 24, healRatio = 0.45,
+            vfx = [[Abilities\Spells\Other\Doom\DoomTarget.mdx]], color = { 190, 110, 255 },
+        },
+        {
+            key = "death_nova", name = "死亡新星", cd = 13, range = 380, radius = 280,
+            dmgBase = 60, dmgPerWave = 16, slowRatio = 0.28, slowDur = 2.0,
+            vfx = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]], color = { 150, 100, 255 },
+        },
+    },
+    Ulic = {
+        {
+            key = "frost_nova", name = "霜冻新星", cd = 10, range = 420, radius = 300,
+            dmgBase = 80, dmgPerWave = 20, slowRatio = 0.32, slowDur = 2.5,
+            vfx = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]], color = { 120, 210, 255 },
+        },
+        {
+            key = "frost_bolt", name = "寒冰锁链", cd = 8, range = 560,
+            dmgBase = 70, dmgPerWave = 18, slowRatio = 0.25, slowDur = 1.6,
+            vfx = [[Abilities\Spells\Other\BreathOfFrost\BreathOfFrostMissile.mdx]], color = { 120, 210, 255 },
+        },
+    },
+    Udre = {
+        {
+            key = "carrion_swarm", name = "腐尸蜂群", cd = 11, range = 460, radius = 320,
+            dmgBase = 75, dmgPerWave = 18,
+            vfx = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]], color = { 190, 120, 80 },
+        },
+        {
+            key = "vampiric_bite", name = "吸血撕咬", cd = 8, range = 420,
+            dmgBase = 85, dmgPerWave = 20, healRatio = 0.6,
+            vfx = [[Abilities\Spells\Undead\VampiricAura\VampiricAuraTarget.mdx]], color = { 255, 80, 80 },
+        },
+    },
+    Ucrl = {
+        {
+            key = "impale", name = "穿刺地刺", cd = 12, range = 420, radius = 300,
+            dmgBase = 90, dmgPerWave = 20, slowRatio = 0.25, slowDur = 1.8,
+            vfx = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]], color = { 200, 160, 90 },
+        },
+        {
+            key = "carapace", name = "甲壳壁垒", cd = 18, selfOnly = true, selfHealPct = 0.12,
+            vfx = [[Abilities\Spells\Human\DivineShield\DivineShieldTarget.mdx]], color = { 120, 255, 160 },
+        },
+    },
 }
 
 -- 精英词缀定义（8 种；第 3 波起每波 1 个，第 5 波起每波 1~2 个）

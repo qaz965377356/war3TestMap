@@ -19,9 +19,10 @@ local _eqShopPanel = nil
 local _eqShopModal = nil
 local _eqGoldText = nil
 local _eqHintText = nil
+local _shopUnit = nil
 local _inited = false
 
----创建装备商店建筑（保留地图建筑表现；实际购买走自绘商城）
+---创建装备商店建筑（选中建筑时直接打开装备商城抽屉）
 local function createShopBuilding()
     local owner = Bridge.Player.get(0)
     local shop = Bridge.Unit.create(owner, Config.shop.typeId, Config.shop.x, Config.shop.y, 270)
@@ -30,6 +31,7 @@ local function createShopBuilding()
         return
     end
     Bridge.Unit.setInvulnerable(shop, true)
+    _shopUnit = shop
     Bridge.Log.info("[Shop] 装备商店建筑已创建于", Config.shop.x, Config.shop.y)
 end
 
@@ -43,6 +45,7 @@ local function getShopEntries()
         name = pill.name,
         price = pill.price,
         icon = pill.icon,
+        roleTag = "不占格·吞噬",
         desc = pill.desc,
     }
     return list
@@ -93,7 +96,7 @@ local function buildEquipShopModal()
     Bridge.UI.setIgnoreTrackEvents(_eqGoldText, true)
 
     local hint = Bridge.UI.createText("def_eqshop_hint", _eqShopModal,
-        UiKit.Color("textSub", "装备购买后进入英雄原生 6 格；3 件同品阶可在装备宠物处随机合成"), 0.0106,
+        UiKit.Color("textSub", "点击购买入 6 格（满格入备用背包）；吞噬丹为虚拟计数不占格；顶部页签可一键切装备中心 [F3]"), 0.0102,
         Bridge.UI.Align.LEFT, modalW - 0.026, 0.016)
     Bridge.UI.setRelPos(hint, Bridge.UI.Anchor.TOP_LEFT, _eqShopModal, Bridge.UI.Anchor.TOP_LEFT, 0.013, -0.041)
     Bridge.UI.setIgnoreTrackEvents(hint, true)
@@ -141,13 +144,18 @@ local function buildEquipShopModal()
         Bridge.UI.setIgnoreTrackEvents(icon, true)
 
         local name = Bridge.UI.createText("def_eqshop_name_" .. i, cardBox.root,
-            UiKit.RarityColor(rarity, item.name), 0.0106, Bridge.UI.Align.CENTER, cardW - 0.006, 0.015)
-        Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP, cardBox.root, Bridge.UI.Anchor.TOP, 0, -0.052)
+            UiKit.RarityColor(rarity, item.name), 0.0102, Bridge.UI.Align.CENTER, cardW - 0.006, 0.014)
+        Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP, cardBox.root, Bridge.UI.Anchor.TOP, 0, -0.049)
         Bridge.UI.setIgnoreTrackEvents(name, true)
 
+        local roleTxt = Bridge.UI.createText("def_eqshop_role_" .. i, cardBox.root,
+            UiKit.Color("textSub", item.roleTag or ""), 0.0086, Bridge.UI.Align.CENTER, cardW - 0.006, 0.012)
+        Bridge.UI.setRelPos(roleTxt, Bridge.UI.Anchor.TOP, cardBox.root, Bridge.UI.Anchor.TOP, 0, -0.062)
+        Bridge.UI.setIgnoreTrackEvents(roleTxt, true)
+
         local price = Bridge.UI.createText("def_eqshop_price_" .. i, cardBox.root,
-            UiKit.Color("gold", tostring(item.price) .. " G"), 0.0110, Bridge.UI.Align.CENTER, cardW - 0.006, 0.015)
-        Bridge.UI.setRelPos(price, Bridge.UI.Anchor.BOTTOM, cardBox.root, Bridge.UI.Anchor.BOTTOM, 0, 0.004)
+            UiKit.Color("gold", tostring(item.price) .. " G"), 0.0104, Bridge.UI.Align.CENTER, cardW - 0.006, 0.014)
+        Bridge.UI.setRelPos(price, Bridge.UI.Anchor.BOTTOM, cardBox.root, Bridge.UI.Anchor.BOTTOM, 0, 0.002)
         Bridge.UI.setIgnoreTrackEvents(price, true)
 
         local descText = item.desc
@@ -267,6 +275,12 @@ function Shop.init()
 
     UiSync.register("buyItem", function(p, payload)
         handleBuy(p, payload)
+    end)
+
+    Bridge.onUnitSelected(function(unit, player)
+        if player ~= nil and Bridge.Player.isLocal(player) and _shopUnit ~= nil and unit == _shopUnit then
+            Shop.openEquipShop()
+        end
     end)
 
     Bridge.Event.onChat("-eqshop", true, function(p)

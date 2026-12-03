@@ -283,5 +283,47 @@ spec("real Equipment guard excludes system hits and is released even when native
     w.B.Unit.damage(hero, target, 1); eq(hits, 2, "exception must not leave Equipment muted")
 end)
 
+spec("full native inventory overflows into backup bag; take-out and devour work", function()
+    local w = world({ 0 }); legacy(w); w.sync.heroPick(0, "1"); w.timeout(); w.load("modules.main").start()
+    local equipment = w.load("modules.equip_system")
+    assert(w.load("modules.hero_system").get(0), "hero must exist")
+    local itemsCfg = w.load("config.items_cfg")
+    local cfg = itemsCfg.items[1]
+    local native = {}
+    w.B.Item.inventorySize = function() return 6 end
+    w.B.Item.inSlot = function(_, pos) return native[pos] end
+    w.B.Item.typeId = function(it) return it.id end
+    w.B.Item.addById = function() return nil end
+    w.B.Item.createAt = function() error("equipment must not drop when backup bag has room") end
+
+    local entry = equipment.acquireNative(0, cfg.id)
+    assert(entry ~= nil, "overflow equipment must still be granted")
+    eq(#equipment.getBagItems(0), 1, "overflow equipment in backup bag")
+    eq(#equipment.getNativeItems(0), 0, "native inventory still full")
+
+    local item = { id = cfg.itemTypeId }
+    w.B.Item.addById = function() return item end
+    native[0] = item
+    eq(equipment.takeOutFromBag(0, 1), true)
+    eq(#equipment.getBagItems(0), 0, "bag emptied after take-out")
+    eq(#equipment.getNativeItems(0), 1, "equipment visible in native inventory")
+
+    -- 吞噬备用背包装备：需要一颗吞噬丹
+    native[0] = nil
+    w.B.Item.addById = function() return nil end
+    assert(equipment.acquireNative(0, cfg.id) ~= nil)
+    eq(#equipment.getBagItems(0), 1)
+    native[0] = { id = itemsCfg.devourPill.typeId }
+    w.B.Item.removeFromSlot = function(_, pos)
+        local it = native[pos]
+        native[pos] = nil
+        return it
+    end
+    w.B.Item.destroy = noop
+    eq(equipment.devourFromBag(0, 1), true)
+    eq(#equipment.getBagItems(0), 0, "devoured bag entry removed")
+    eq(#equipment.getCollection(0), 1, "devour collection gains entry")
+end)
+
 print(string.format("mode_spec: %d passed, %d failed", passed, failed))
 if failed ~= 0 then os.exit(1) end

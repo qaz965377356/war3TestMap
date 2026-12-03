@@ -42,9 +42,11 @@ end
 function EnemyScaling.getSpawnMult()
     local cfg = Config.enemyScaling
     local debuff = Defense.state.enemyDebuff or { hpMult = 1, dmgMult = 1 }
+    local baseHp = cfg.baseHpMult or 1
+    local baseDmg = cfg.baseDmgMult or 1
     return {
-        hp = (1 + (cfg.spawnHpPerTier or 0.12) * _tier) * (debuff.hpMult or 1),
-        dmg = (1 + (cfg.spawnDmgPerTier or 0.10) * _tier) * (debuff.dmgMult or 1),
+        hp = (baseHp + (cfg.spawnHpPerTier or 0.12) * _tier) * (debuff.hpMult or 1),
+        dmg = (baseDmg + (cfg.spawnDmgPerTier or 0.10) * _tier) * (debuff.dmgMult or 1),
         armor = math.floor(_tier / 2) * (cfg.spawnArmorPer2Tier or 1),
     }
 end

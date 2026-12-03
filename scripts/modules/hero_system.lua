@@ -84,30 +84,29 @@ function Hero.recall(p)
     Bridge.Player.msg(p, Bridge.Util.colorText("66ccff", "已传送回基地前方。"), 4)
 end
 
----消耗递增值金币强化英雄全属性并恢复生命与魔法
+---批量强化英雄全属性（最多 maxTimes 次，直到金币不足或达上限；默认 1 次）
 ---@param p player|nil
----@return boolean 是否强化成功
-function Hero.upgradeStats(p)
+---@param maxTimes integer|string|nil 数字或 "max"（单次最多 20 层防误点刷屏）
+---@return integer 实际强化层数
+function Hero.upgradeStatsBatch(p, maxTimes)
     if p == nil or Defense.state.isGameOver then
-        return false
+        return 0
     end
     local hero = Hero.get(p)
     if not Bridge.Unit.isAlive(hero) then
         Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "英雄阵亡时无法强化属性！"), 4)
-        return false
+        return 0
     end
-
-    local cost = Hero.getUpgradeCost(p)
-    if not Bridge.Player.spendGold(p, cost) then
-        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", string.format("金币不足（需要 %d 金币）。", cost)), 4)
-        return false
+    local limit = 1
+    if maxTimes == "max" then
+        limit = 20
+    else
+        limit = math.max(1, math.min(20, math.floor(tonumber(maxTimes) or 1)))
     end
 
     local pid = Bridge.Player.idOf(p)
-    local nextCount = (Defense.state.playerUpgradeCount[pid] or 0) + 1
-    Defense.state.playerUpgradeCount[pid] = nextCount
-
-    -- 属性强化走源追踪属性池（禁止裸加减原生属性；差量由属性池应用器统一写入）
+    local done = 0
+    local totalCost = 0
     local delta = Config.costs.upgradeAmount
     Defense.state.heroUpgrades = Defense.state.heroUpgrades or {}
     local src = Defense.state.heroUpgrades[pid]
@@ -115,27 +114,54 @@ function Hero.upgradeStats(p)
         src = { str = 0, agi = 0, int = 0 }
         Defense.state.heroUpgrades[pid] = src
     end
-    src.str = src.str + delta
-    src.agi = src.agi + delta
-    src.int = src.int + delta
+
+    for _ = 1, limit do
+        local cost = Hero.getUpgradeCost(p)
+        if not Bridge.Player.spendGold(p, cost) then
+            if done == 0 then
+                Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", string.format("金币不足（需要 %d 金币）。", cost)), 4)
+            end
+            break
+        end
+        totalCost = totalCost + cost
+        done = done + 1
+        Defense.state.playerUpgradeCount[pid] = (Defense.state.playerUpgradeCount[pid] or 0) + 1
+        src.str = src.str + delta
+        src.agi = src.agi + delta
+        src.int = src.int + delta
+    end
+
+    if done <= 0 then
+        return 0
+    end
+
     AttrManager.setSource(pid, "upgrade", src)
     Equipment.applyHeroStats(pid)
 
-    Bridge.Unit.heal(hero, Config.costs.upgradeHealHp)
+    local healHp = Config.costs.upgradeHealHp * done
+    local healMp = Config.costs.upgradeHealMp * done
+    Bridge.Unit.heal(hero, healHp)
     local curMana = Bridge.Unit.getState(hero, Bridge.CONST.UNIT_STATE_MANA) or 0
     local maxMana = Bridge.Unit.getState(hero, Bridge.CONST.UNIT_STATE_MAX_MANA) or 0
-    Bridge.Unit.setState(hero, Bridge.CONST.UNIT_STATE_MANA, math.min(maxMana, curMana + Config.costs.upgradeHealMp))
+    Bridge.Unit.setState(hero, Bridge.CONST.UNIT_STATE_MANA, math.min(maxMana, curMana + healMp))
 
     local hx, hy = Bridge.Unit.getXY(hero)
     Bridge.Effect.burst(Config.hero.levelupModel, hx, hy)
-    Bridge.Effect.floatText(string.format("+%d 全属性!", delta), hx, hy, { r = 120, g = 255, b = 120 })
+    Bridge.Effect.floatText(string.format("+%d 全属性!", delta * done), hx, hy, { r = 120, g = 255, b = 120 })
     Bridge.Player.msg(
         p,
-        Bridge.Util.colorText("66ff66", string.format("消耗 %d 金币强化第 %d 层：全属性 +%d，回血 +%d，回蓝 +%d！",
-            cost, nextCount, delta, Config.costs.upgradeHealHp, Config.costs.upgradeHealMp)),
+        Bridge.Util.colorText("66ff66", string.format("消耗 %d 金币强化 %d 次（当前第 %d 层）：全属性 +%d，回血 +%d，回蓝 +%d！",
+            totalCost, done, Defense.state.playerUpgradeCount[pid] or 0, delta * done, healHp, healMp)),
         5
     )
-    return true
+    return done
+end
+
+---消耗递增值金币强化英雄全属性并恢复生命与魔法（单次入口，兼容既有调用）
+---@param p player|nil
+---@return boolean 是否强化成功
+function Hero.upgradeStats(p)
+    return Hero.upgradeStatsBatch(p, 1) > 0
 end
 
 ---为指定玩家创建其选中的英雄

@@ -28,15 +28,20 @@ local HERO_CONFIG = {
     [9] = { id = "Udre", name = "恐惧魔王", level = 15 },
 }
 
--- 常驻防守英雄（偏弱，驻守要塞；被击杀后 RESPAWN_DELAY 秒复活）
-local RESPAWN_DELAY = 40.0
+-- 常驻防守英雄（偏弱，驻守要塞；被击杀后 RESPAWN_DELAY 秒复活；会周期性主动出击）
+local RESPAWN_DELAY = 32.0
 local GUARD_RADIUS = 1300    -- 常驻英雄警戒半径（以驻点为圆心）
 local GUARD_LEASH = 450      -- 离驻点超过该距离且无敌情时返回驻点
+local PUSH_INTERVAL = 70.0   -- 常驻英雄每隔多少秒主动出击一次
+local PUSH_DURATION = 40.0   -- 单次出击持续秒数
+local PUSH_RETREAT_RATIO = 0.35 -- 血量低于该比例时提前撤回
+local PUSH_REISSUE = 5       -- 推进途中重发攻击指令的秒数间隔
+local HERO_RESPAWN_DELAY = 75.0 -- 祭坛波次英雄阵亡后重新召唤的间隔
 local RESIDENT_HEROES = {
     { id = "Ucrl", name = "守墓·石卫", level = 5, offsetX = -250, offsetY = -350,
-      maxHp = 2400, damage = 62, armor = 7, moveSpeed = 280, bounty = 200 },
+      maxHp = 3000, damage = 78, armor = 9, moveSpeed = 300, bounty = 260 },
     { id = "Udea", name = "巡魂·暗骑", level = 5, offsetX = 250, offsetY = -350,
-      maxHp = 2200, damage = 68, armor = 6, moveSpeed = 300, bounty = 200 },
+      maxHp = 2800, damage = 85, armor = 8, moveSpeed = 315, bounty = 260 },
 }
 
 -- 三条进攻路的地穴（定时产出当前波次部队，仿照我方 AI 兵营）
@@ -45,14 +50,14 @@ local LANE_CRYPTS = {
     { x = 0,     y = 2050 },
     { x = 2450,  y = 1850 },
 }
-local LANE_UNIT_CAP = 40      -- 路上存活敌兵上限（防止堆积卡死）
+local LANE_UNIT_CAP = 48      -- 路上存活敌兵上限（防止堆积卡死）
 
 -- 恶魔传送门（主城后方，第 3 波起传送少量强力恶魔）
 local PORTAL_X = 0
 local PORTAL_Y = 2880
 local PORTAL_WAVE = 3
-local PORTAL_INTERVAL = 24.0
-local PORTAL_DEMON_CAP = 3    -- 同时存活的恶魔上限（强而少）
+local PORTAL_INTERVAL = 20.0
+local PORTAL_DEMON_CAP = 4    -- 同时存活的恶魔上限（强而少）
 
 ---@type unit|nil 亡灵主城（被摧毁即我方胜利）
 local _necropolis = nil
@@ -89,6 +94,8 @@ local _abomAccum = 0
 local _wyrmAccum = 0
 local _reissueAccum = 0
 local _lastHeroWave = 0
+---@type table|nil 祭坛英雄阵亡后的重新召唤计划 { cfg, wave, accum }
+local _heroRespawn = nil
 local _inited = false
 
 ---创建敌方基地建筑
@@ -169,7 +176,7 @@ local function spawnSquad(wave)
 
     local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
     local cx, cy = Bridge.Unit.getXY(_crypt)
-    local count = 3 + math.floor((wave - 1) / 2)
+    local count = 4 + math.floor(wave / 2)
     local typeId = "ugho"
     if wave >= 4 then
         typeId = "uabo"
@@ -177,8 +184,8 @@ local function spawnSquad(wave)
         typeId = "ucry"
     end
 
-    local maxHp = (520 + wave * 260) * EnemyScaling.getSpawnMult().hp
-    local damage = (24 + wave * 11) * EnemyScaling.getSpawnMult().dmg
+    local maxHp = (620 + wave * 300) * EnemyScaling.getSpawnMult().hp
+    local damage = (28 + wave * 13) * EnemyScaling.getSpawnMult().dmg
     local armor = 3 + wave + EnemyScaling.getSpawnMult().armor
 
     for i = 1, count do
@@ -196,10 +203,11 @@ local function spawnSquad(wave)
     Bridge.Effect.timed(VFX_SPAWN, cx, cy - 80, 1.2, 1.1)
 end
 
----从祭坛召唤敌方英雄
----@param wave integer
-local function spawnHero(wave)
-    local cfg = HERO_CONFIG[wave]
+---从祭坛召唤一名敌方英雄（波次英雄与阵亡重召唤共用）
+---@param cfg table { id, name, level }
+---@param wave integer 当前波数（用于成长）
+---@param isRespawn boolean|nil 是否为阵亡后的重新召唤
+local function spawnHeroUnit(cfg, wave, isRespawn)
     if cfg == nil or _altar == nil or not Bridge.Unit.isAlive(_altar) then
         return
     end
@@ -211,21 +219,29 @@ local function spawnHero(wave)
         return
     end
 
-    pcall(Bridge.Hero.setLevel, hero, cfg.level, true)
+    local level = cfg.level or 5
+    if isRespawn then
+        level = math.min(30, level + math.floor(wave / 2))
+    end
+    pcall(Bridge.Hero.setLevel, hero, level, true)
     local sm = EnemyScaling.getSpawnMult()
-    local heroDamage = (130 + wave * 42) * sm.dmg
+    local heroDamage = (150 + wave * 50) * sm.dmg
     Bridge.Unit.setStats(hero, {
-        maxHp = (2600 + wave * 1000) * sm.hp,
-        maxMana = 400 + wave * 100,
+        maxHp = (3200 + wave * 1200) * sm.hp,
+        maxMana = 450 + wave * 110,
         damage = heroDamage,
-        armor = 7 + wave + sm.armor,
-        moveSpeed = 300,
+        armor = 8 + wave + sm.armor,
+        moveSpeed = 305,
     })
-    _units[hero] = 250
+    _units[hero] = 280
     Equipment.watchUnit(hero)
     _heroStates[hero] = {
         wave = wave,
+        kit = cfg.id,
+        name = cfg.name,
+        level = level,
         skillAccum = 0,
+        skillCds = {},
         summoned = false,
         enraged = false,
         baseDamage = heroDamage,
@@ -241,10 +257,25 @@ local function spawnHero(wave)
     Bridge.Unit.issueAttackMove(hero, Config.base.x, Config.base.y)
 
     Bridge.Effect.timed(VFX_SPAWN, ax, ay, 1.5, 1.4)
-    Bridge.Player.broadcast(
-        Bridge.Util.colorText("cc66ff", string.format("【敌方英雄】%s 从亡灵祭坛杀出，正向基地推进！", cfg.name)),
-        8
-    )
+    if isRespawn then
+        Bridge.Player.broadcast(Bridge.Util.colorText("cc66ff",
+            string.format("【敌方英雄】%s 在亡灵祭坛重新集结，再次向基地推进！", cfg.name)), 7)
+    else
+        Bridge.Player.broadcast(
+            Bridge.Util.colorText("cc66ff", string.format("【敌方英雄】%s 从亡灵祭坛杀出，正向基地推进！", cfg.name)),
+            8
+        )
+    end
+end
+
+---按波次表从祭坛召唤敌方英雄
+---@param wave integer
+local function spawnHero(wave)
+    local cfg = HERO_CONFIG[wave]
+    if cfg == nil then
+        return
+    end
+    spawnHeroUnit(cfg, wave, false)
 end
 
 ---敌方英雄召唤小兵（额外单位，不阻塞清波）
@@ -258,13 +289,159 @@ local function summonHeroMinions(hero, count)    local enemy = Bridge.Player.get
         local px, py = Bridge.Util.polarOffset(hx, hy, 150, deg)
         local u = Bridge.Unit.create(enemy, "ugho", px, py, 270)
         if u ~= nil then
-            Bridge.Unit.setStats(u, { maxHp = 750 * sm.hp, damage = 30 * sm.dmg, armor = 4 + sm.armor })
+            Bridge.Unit.setStats(u, { maxHp = 900 * sm.hp, damage = 40 * sm.dmg, armor = 4 + sm.armor })
             _units[u] = 12
             Equipment.watchUnit(u)
             Bridge.Unit.issueAttackMove(u, Config.base.x, Config.base.y)
         end
     end
     Bridge.Effect.timed(VFX_SPAWN, hx, hy, 1.2, 1.3)
+end
+
+---范围内最近的敌对单位（手写比较，避免依赖引擎排序与句柄）
+---@param hero unit
+---@param enemy player
+---@param x number
+---@param y number
+---@param radius number
+---@return unit|nil
+local function nearestEnemy(hero, enemy, x, y, radius)
+    if type(Bridge.Unit.enumInRange) ~= "function" then
+        return nil
+    end
+    local list = Bridge.Unit.enumInRange(x, y, radius, function(u)
+        return Bridge.Unit.isAlive(u)
+            and not Bridge.Unit.isStructure(u)
+            and Bridge.Unit.isEnemy(u, enemy)
+    end)
+    local best, bestDist = nil, nil
+    for i = 1, #list do
+        local ux, uy = Bridge.Unit.getXY(list[i])
+        local d = (ux - x) * (ux - x) + (uy - y) * (uy - y)
+        if bestDist == nil or d < bestDist then
+            best, bestDist = list[i], d
+        end
+    end
+    return best
+end
+
+---施加减速（复用玩家技能模块的减速实现；模块缺失时静默跳过）
+---@param target unit
+---@param ratio number
+---@param duration number
+local function applyEnemySlow(target, ratio, duration)
+    local ok, Skills = pcall(require, "modules.skills")
+    if ok and Skills ~= nil and type(Skills.applySlow) == "function" then
+        Skills.applySlow(target, ratio, duration)
+    end
+end
+
+---释放敌方英雄单体/范围伤害技能
+---@param hero unit
+---@param enemy player
+---@param skill table
+---@param wave integer
+---@param target unit
+---@param tx number
+---@param ty number
+local function castEnemyKitSkill(hero, enemy, skill, wave, target, tx, ty)
+    local color = skill.color or { 200, 120, 255 }
+    Bridge.Effect.floatText(skill.name .. "!", tx, ty, {
+        r = color[1], g = color[2], b = color[3], size = 0.023, z = 70,
+    })
+    if skill.vfx ~= nil then
+        Bridge.Effect.timed(skill.vfx, tx, ty, 0.9, 1.2)
+    end
+
+    local dmg = (skill.dmgBase or 0) + (skill.dmgPerWave or 0) * wave
+    if dmg > 0 then
+        if skill.radius ~= nil and skill.radius > 0 and type(Bridge.Unit.enumInRange) == "function" then
+            local targets = Bridge.Unit.enumInRange(tx, ty, skill.radius, function(u)
+                return Bridge.Unit.isAlive(u)
+                    and not Bridge.Unit.isStructure(u)
+                    and Bridge.Unit.isEnemy(u, enemy)
+            end)
+            for i = 1, #targets do
+                Damage.fire {
+                    source = hero, target = targets[i], amount = dmg,
+                    type = Damage.TYPE_MAGIC, silent = true,
+                }
+                if skill.slowRatio ~= nil then
+                    applyEnemySlow(targets[i], skill.slowRatio, skill.slowDur or 2.0)
+                end
+            end
+        else
+            Damage.fire {
+                source = hero, target = target, amount = dmg,
+                type = Damage.TYPE_MAGIC, silent = true,
+            }
+            if skill.slowRatio ~= nil then
+                applyEnemySlow(target, skill.slowRatio, skill.slowDur or 2.0)
+            end
+        end
+    end
+
+    if skill.healRatio ~= nil and dmg > 0 then
+        Bridge.Unit.heal(hero, dmg * skill.healRatio)
+    end
+end
+
+---释放自我恢复类技能（甲壳壁垒等）
+---@param hero unit
+---@param skill table
+local function castEnemySelfSkill(hero, skill)
+    local maxHp = Bridge.Unit.getMaxHp(hero)
+    local heal = maxHp * (skill.selfHealPct or 0)
+    if heal > 0 then
+        Bridge.Unit.heal(hero, heal)
+    end
+    local hx, hy = Bridge.Unit.getXY(hero)
+    local color = skill.color or { 120, 255, 160 }
+    Bridge.Effect.floatText(skill.name .. "!", hx, hy, {
+        r = color[1], g = color[2], b = color[3], size = 0.022, z = 70,
+    })
+    if skill.vfx ~= nil then
+        Bridge.Effect.timed(skill.vfx, hx, hy, 0.9, 1.1)
+    end
+end
+
+---敌方英雄专属技能循环（每秒调用；冷却按 tick 计数，多端一致）
+---@param hero unit
+---@param kitId string 单位 rawcode
+---@param wave integer
+---@param cds integer[]
+local function updateEnemyHeroKit(hero, kitId, wave, cds)
+    local kit = Config.enemyHeroSkills ~= nil and Config.enemyHeroSkills[kitId] or nil
+    if kit == nil or cds == nil then
+        return
+    end
+    for i = 1, #kit do
+        cds[i] = math.max(0, (cds[i] or 0) - 1)
+    end
+    local enemy = Bridge.Player.owner(hero)
+    local hx, hy = Bridge.Unit.getXY(hero)
+    for i = 1, #kit do
+        local skill = kit[i]
+        if (cds[i] or 0) <= 0 then
+            if skill.selfOnly == true then
+                local hp = Bridge.Unit.getHp(hero)
+                local maxHp = Bridge.Unit.getMaxHp(hero)
+                if maxHp > 0 and hp < maxHp * 0.75 then
+                    castEnemySelfSkill(hero, skill)
+                    cds[i] = skill.cd or 12
+                    break
+                end
+            else
+                local target = nearestEnemy(hero, enemy, hx, hy, skill.range or 400)
+                if target ~= nil then
+                    local tx, ty = Bridge.Unit.getXY(target)
+                    castEnemyKitSkill(hero, enemy, skill, wave, target, tx, ty)
+                    cds[i] = skill.cd or 10
+                    break
+                end
+            end
+        end
+    end
 end
 
 ---三路地穴：定时产出当前波次部队（兵种按波次配置轮换，确定性选取）
@@ -284,7 +461,7 @@ local function updateLaneCrypts()
     if #groups == 0 then return end
     local sm = EnemyScaling.getSpawnMult()
     _laneTick = _laneTick + 1
-    local interval = math.max(7.0, 16.0 - wave * 1.2)
+    local interval = math.max(6.0, 14.0 - wave * 1.2)
 
     -- 路上额外敌兵总量上限（含恶魔/憎恶等，防止无限堆积）
     local alive = 0
@@ -305,7 +482,7 @@ local function updateLaneCrypts()
                 st.accum = 0
                 -- 确定性兵种轮转：与crypt序号、全局tick绑定，多人同步一致
                 local group = groups[((_laneTick + i) % #groups) + 1]
-                local count = 2 + (group.count ~= nil and group.count >= 12 and 1 or 0)
+                local count = 3 + (group.count ~= nil and group.count >= 12 and 1 or 0)
                 local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
                 local cx, cy = Bridge.Unit.getXY(st.unit)
                 for k = 1, count do
@@ -365,8 +542,8 @@ local function updatePortal()
     local demon = Bridge.Unit.create(enemy, "ninf", px, py - 150, 270)
     if demon ~= nil then
         Bridge.Unit.setStats(demon, {
-            maxHp = (2400 + wave * 500) * sm.hp,
-            damage = (65 + wave * 12) * sm.dmg,
+            maxHp = (2800 + wave * 600) * sm.hp,
+            damage = (75 + wave * 14) * sm.dmg,
             armor = 6 + math.floor(wave / 2) + sm.armor,
             scale = 1.35,
         })
@@ -417,14 +594,19 @@ local function spawnResident(cfg)
     return hero
 end
 
----常驻英雄每秒逻辑：死亡复活 / 警戒交战 / 越界归位
+---常驻英雄每秒逻辑：死亡复活 / 周期主动出击 / 警戒交战 / 越界归位 / 定制技能
 local function updateResidentHeroes()
     local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
+    local wave = Defense.state.currentWave or 0
     for index = 1, #_residents do
         local st = _residents[index]
         local cfg = st.cfg
         if st.unit == nil or not Bridge.Unit.isAlive(st.unit) then
-            -- 死亡复活计时
+            -- 死亡复活计时（重置出击状态）
+            st.pushing = false
+            st.pushAccum = 0
+            st.pushRemain = 0
+            st.skillCds = nil
             st.respawnAccum = st.respawnAccum + 1
             if st.respawnAccum >= RESPAWN_DELAY then
                 st.respawnAccum = 0
@@ -433,21 +615,72 @@ local function updateResidentHeroes()
                     string.format("【亡灵要塞】常驻英雄 %s 已在要塞复活！", cfg.name)), 6)
             end
         else
-            -- 警戒：驻点附近出现玩家单位则优先交战
             local px = BASE_BUILD_X + cfg.offsetX
             local py = BASE_BUILD_Y + cfg.offsetY
-            local intruders = Bridge.Unit.enumInRange(px, py, GUARD_RADIUS, function(u)
-                return Bridge.Unit.isAlive(u)
-                    and not Bridge.Unit.isStructure(u)
-                    and Bridge.Unit.isEnemy(u, enemy)
-            end)
-            if #intruders > 0 then
-                Bridge.Unit.issueAttackTarget(st.unit, intruders[1])
+            local hp = Bridge.Unit.getHp(st.unit)
+            local maxHp = Bridge.Unit.getMaxHp(st.unit)
+            local ratio = maxHp > 0 and (hp / maxHp) or 1
+            st.skillCds = st.skillCds or {}
+            st.pushAccum = st.pushAccum or 0
+            st.pushRemain = st.pushRemain or 0
+
+            -- 主动出击：开战后周期性离开要塞向基地推进，低血自动回防
+            if not st.pushing then
+                if wave >= 2 then
+                    st.pushAccum = st.pushAccum + 1
+                    if st.pushAccum >= PUSH_INTERVAL then
+                        st.pushAccum = 0
+                        st.pushing = true
+                        st.pushRemain = PUSH_DURATION
+                        if type(Bridge.Unit.issueAttackMove) == "function" then
+                            Bridge.Unit.issueAttackMove(st.unit, Config.base.x, Config.base.y)
+                        end
+                        Bridge.Player.broadcast(Bridge.Util.colorText("cc66ff",
+                            string.format("【亡灵要塞】常驻英雄 %s 主动出击，正扑向基地！", cfg.name)), 6)
+                    end
+                end
             else
-                -- 无敌情且离驻点过远时归位
-                local hx, hy = Bridge.Unit.getXY(st.unit)
-                if Bridge.Util.distance(hx, hy, px, py) > GUARD_LEASH then
-                    Bridge.Unit.issueMove(st.unit, px, py)
+                st.pushRemain = st.pushRemain - 1
+                if st.pushRemain <= 0 or ratio <= PUSH_RETREAT_RATIO then
+                    st.pushing = false
+                    st.pushAccum = 0
+                    if type(Bridge.Unit.issueMove) == "function" then
+                        Bridge.Unit.issueMove(st.unit, px, py)
+                    end
+                    Bridge.Player.broadcast(Bridge.Util.colorText("ffaa44",
+                        string.format("【亡灵要塞】%s 撤离战场，返回要塞休整。", cfg.name)), 5)
+                elseif type(Bridge.Unit.issueAttackMove) == "function"
+                    and st.pushRemain % PUSH_REISSUE == 0 then
+                    Bridge.Unit.issueAttackMove(st.unit, Config.base.x, Config.base.y)
+                end
+            end
+
+            -- 英雄专属技能（仅在技能射程内自动释放）
+            updateEnemyHeroKit(st.unit, cfg.id, wave, st.skillCds)
+
+            -- 未出击时维持要塞警戒
+            if not st.pushing then
+                local intruders = {}
+                if type(Bridge.Unit.enumInRange) == "function" then
+                    intruders = Bridge.Unit.enumInRange(px, py, GUARD_RADIUS, function(u)
+                        return Bridge.Unit.isAlive(u)
+                            and not Bridge.Unit.isStructure(u)
+                            and Bridge.Unit.isEnemy(u, enemy)
+                    end)
+                end
+                if #intruders > 0 then
+                    if type(Bridge.Unit.issueAttackTarget) == "function" then
+                        Bridge.Unit.issueAttackTarget(st.unit, intruders[1])
+                    end
+                else
+                    -- 无敌情且离驻点过远时归位
+                    local hx, hy = Bridge.Unit.getXY(st.unit)
+                    if Bridge.Util.distance ~= nil
+                        and Bridge.Util.distance(hx, hy, px, py) > GUARD_LEASH then
+                        if type(Bridge.Unit.issueMove) == "function" then
+                            Bridge.Unit.issueMove(st.unit, px, py)
+                        end
+                    end
                 end
             end
         end
@@ -468,15 +701,18 @@ local function updateHeroMechanics()
             -- 每 5 秒释放一次范围暗影冲击
             if st.skillAccum >= 5 then
                 st.skillAccum = 0
-                local targets = Bridge.Unit.enumInRange(hx, hy, 380, function(u)
-                    return Bridge.Unit.isAlive(u)
-                        and Bridge.Unit.isEnemy(u, enemy)
-                        and not Bridge.Unit.isStructure(u)
-                end)
+                local targets = {}
+                if type(Bridge.Unit.enumInRange) == "function" then
+                    targets = Bridge.Unit.enumInRange(hx, hy, 380, function(u)
+                        return Bridge.Unit.isAlive(u)
+                            and Bridge.Unit.isEnemy(u, enemy)
+                            and not Bridge.Unit.isStructure(u)
+                    end)
+                end
                 if #targets > 0 then
                     Bridge.Effect.timed(VFX_SPAWN, hx, hy, 1.0, 1.5)
                     Bridge.Effect.floatText("暗影冲击!", hx, hy, { r = 200, g = 80, b = 255, size = 0.024 })
-                    local dmg = 90 + st.wave * 28
+                    local dmg = 110 + st.wave * 34
                     for i = 1, #targets do
                         Damage.fire { source = hero, target = targets[i], amount = dmg, type = Damage.TYPE_MAGIC }
                     end
@@ -487,19 +723,23 @@ local function updateHeroMechanics()
             local maxHp = Bridge.Unit.getMaxHp(hero)
             local ratio = maxHp > 0 and (hp / maxHp) or 1
 
-            -- 50% 血量召唤食尸鬼
-            if not st.summoned and ratio <= 0.5 then
+            -- 60% 血量召唤食尸鬼
+            if not st.summoned and ratio <= 0.6 then
                 st.summoned = true
-                summonHeroMinions(hero, 6)
-                Bridge.Player.broadcast(Bridge.Util.colorText("cc66ff", "【敌方英雄】召唤了 6 只食尸鬼助战！"), 6)
+                summonHeroMinions(hero, 8)
+                Bridge.Player.broadcast(Bridge.Util.colorText("cc66ff", "【敌方英雄】召唤了 8 只食尸鬼助战！"), 6)
             end
 
             -- 25% 血量狂暴
             if not st.enraged and ratio <= 0.25 then
                 st.enraged = true
-                Bridge.Unit.setBaseDamage(hero, st.baseDamage * 1.4)
+                Bridge.Unit.setBaseDamage(hero, st.baseDamage * 1.5)
                 Bridge.Player.broadcast(Bridge.Util.colorText("ff3366", "【敌方英雄】陷入狂暴，攻击力大幅提升！"), 6)
             end
+
+            -- 敌方英雄定制技能（死亡缠绕 / 霜冻新星 / 腐尸蜂群等，均为弱化版）
+            st.skillCds = st.skillCds or {}
+            updateEnemyHeroKit(hero, st.kit or "", st.wave or Defense.state.currentWave or 0, st.skillCds)
         end
     end
 end
@@ -516,7 +756,7 @@ local function productionTick()
     end
 
     _spawnAccum = _spawnAccum + 1
-    local interval = math.max(6.0, 18.0 - wave * 2.2)
+    local interval = math.max(4.0, 16.0 - wave * 2.2)
     if _spawnAccum >= interval then
         _spawnAccum = 0
         spawnSquad(wave)
@@ -525,7 +765,7 @@ local function productionTick()
     -- 屠场憎恶线（第 4 波起）：重装地面压制
     _abomAccum = _abomAccum + 1
     if wave >= 4 then
-        local abomInterval = math.max(12.0, 26.0 - wave * 1.8)
+        local abomInterval = math.max(10.0, 23.0 - wave * 1.8)
         if _abomAccum >= abomInterval then
             _abomAccum = 0
             local sm = EnemyScaling.getSpawnMult()
@@ -537,7 +777,7 @@ local function productionTick()
 
     -- 埋骨地冰龙线（第 7 波起）：空中威胁
     _wyrmAccum = _wyrmAccum + 1
-    if wave >= 7 and _wyrmAccum >= 16 then
+    if wave >= 7 and _wyrmAccum >= 13 then
         _wyrmAccum = 0
         local sm = EnemyScaling.getSpawnMult()
         releaseSquad(_boneyard, "ufro", 1,
@@ -550,13 +790,25 @@ local function productionTick()
         spawnHero(wave)
     end
 
+    -- 祭坛英雄阵亡后重新召唤（保持持续进攻压力）
+    if _heroRespawn ~= nil then
+        _heroRespawn.accum = _heroRespawn.accum + 1
+        if _heroRespawn.accum >= HERO_RESPAWN_DELAY then
+            local pending = _heroRespawn
+            _heroRespawn = nil
+            spawnHeroUnit(pending.cfg, wave, true)
+        end
+    end
+
     -- 定期向被卡住的额外进攻单位重发指令（常驻英雄除外，避免破坏守卫行为）
     _reissueAccum = _reissueAccum + 1
     if _reissueAccum >= 8 then
         _reissueAccum = 0
-        for u in Bridge.Util.safePairs(_units) do
-            if Bridge.Unit.isAlive(u) and _residentByUnit[u] == nil then
-                Bridge.Unit.issueAttackMove(u, Config.base.x, Config.base.y)
+        if type(Bridge.Unit.issueAttackMove) == "function" then
+            for u in Bridge.Util.safePairs(_units) do
+                if Bridge.Unit.isAlive(u) and _residentByUnit[u] == nil then
+                    Bridge.Unit.issueAttackMove(u, Config.base.x, Config.base.y)
+                end
             end
         end
     end
@@ -583,6 +835,7 @@ local function onEnemyDeath(dyingUnit, killingUnit)
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】亡灵地穴被摧毁，敌方增援停止！"), 10)
     elseif dyingUnit == _altar then
         _altar = nil
+        _heroRespawn = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】亡灵祭坛被摧毁，敌方英雄不再出现！"), 10)
     elseif dyingUnit == _abattoir then
         _abattoir = nil
@@ -603,6 +856,7 @@ local function onEnemyDeath(dyingUnit, killingUnit)
         end
     end
 
+    local heroState = _heroStates[dyingUnit]
     _heroStates[dyingUnit] = nil
 
     -- 常驻英雄被击杀：掉落+播报，安排复活（不给 BOSS 级金卡结算）
@@ -636,6 +890,21 @@ local function onEnemyDeath(dyingUnit, killingUnit)
         -- 击杀敌方英雄按 BOSS 规格奖励金卡三选一
         Talent.grantGoldToAll()
         EventBus.emitUnitKill({ killer = killingUnit, victim = dyingUnit, kind = "boss", wave = Defense.state.currentWave })
+        -- 祭坛尚在则一定时间后重新召唤该英雄，保持攻势
+        if heroState ~= nil and heroState.kit ~= nil
+            and _altar ~= nil and Bridge.Unit.isAlive(_altar) then
+            _heroRespawn = {
+                cfg = {
+                    id = heroState.kit,
+                    name = heroState.name or "亡灵英雄",
+                    level = heroState.level or 5,
+                },
+                accum = 0,
+            }
+            Bridge.Player.broadcast(Bridge.Util.colorText("cc66ff",
+                string.format("【敌方英雄】%s 被击退，%d 秒后将在祭坛重新集结！",
+                    heroState.name or "亡灵英雄", math.floor(HERO_RESPAWN_DELAY))), 6)
+        end
     else
         Equipment.dropFromKill(killingUnit, dyingUnit, "normal")
         EventBus.emitUnitKill({ killer = killingUnit, victim = dyingUnit, kind = "normal", wave = Defense.state.currentWave })

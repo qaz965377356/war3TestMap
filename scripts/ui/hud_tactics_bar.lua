@@ -45,12 +45,12 @@ local _tooltipBuilders = {}
 local function buildHelpContent()
     return table.concat({
         "|cffffd166【胜利目标】|r  保护基地城堡，抵御 10 波亡灵进攻；与 AI 队友协同推进，摧毁北方亡灵主城即可获胜。",
-        "|n|n|cff38bdf8【核心热键与系统入口】|r  点击英雄状态栏上方的 |cffffd166快捷横条|r 可快速打开：商城 / 军团 / 挑战 / 宠物 / 说明。",
-        "|n|n|cff4ade80【装备与养成】|r  装备直接放入英雄原生 6 格物品栏并即时生效；选中基地旁「装备宠物」可升星、洗炼、熔炼、3 件同品阶随机合成，以及消耗吞噬丹永久吞噬装备属性与技能。",
-        "|n|n|cffc084fc【升级三选一】|r  英雄升级、清波或击败首领获得天赋三选一（强化自己 / 强化军团 / 削弱敌人），可随时最小化并在顶部角标重开。",
-        "|n|n|cfffb923c【元素反应】|r  火 / 冰 / 水 / 雷 / 光 五系元素附着 6 秒，异属性触发 10 种强力反应（融化×2 / 蒸发×1.8 / 天罚×1.8 / 冻结定身等）。",
-        "|n|n|cffffd166【军团与亡灵进化】|r  「军团强化」提升全体 AI 部队与英雄；亡灵大军每 90 秒自动进化一档，请抓紧节奏推进！",
-        "|n|n|cffc5d0e0【常用聊天指令】|r  -hg 回城 | -up 强属性 | -tower 建塔 | -repair 修基地 | -next 提前出怪 | -eq/-pet 装备宠物 | -army 军团 | -talent 天赋",
+        "|n|n|cff38bdf8【全局热键（绝不冲突 QWER / F6 / Alt+F4）】|r  |cffffd166F2|r 立即回城 | |cffffd166F3|r 装备中心 | |cffffd166F5|r 装备商城 | |cffffd166F7|r 战场挑战 | |cffffd166V|r 军团强化 | |cffffd166T|r 天赋三选一 | |cffffd166ESC|r 关闭当前窗口。",
+        "|n|n|cff4ade80【路线 A · 装备中心】|r  装备直接进入原生 6 格（满格入备用背包；满格右键地面装备或点「拾取地面」也能直接收进备用背包）；支持 6 格↔背包一键替换、锁定保护、跨栏 3 合 1（继承最高星级 + 同部位定向）、一键/自动熔炼、出售返还强化石、4 组流派套装共鸣及虚拟吞噬丹图鉴。",
+        "|n|n|cffc084fc【升级三选一（不打断激战）】|r  激战期获得天赋自动收入顶部角标，按 |cffffd166T|r 或点击角标安全选择；支持强化自己 / 强化军团 / 削弱敌人。",
+        "|n|n|cfffb923c【元素反应与防御塔】|r  五系元素触发 10 种强力反应；防御塔随波次与军团强化同步成长，自建箭塔自带寒霜减速与 3 目标多重齐射！",
+        "|n|n|cffffd166【挑战与批量强化】|r  挑战面板（F7）整合全部 6 大挑战并默认「开启后自动传送」，打完按 F2 一秒回防；强属性与军团均支持 ×5 批量升级。",
+        "|n|n|cffc5d0e0【聊天指令】|r  -hg 回城 | -up / -up5 强属性 | -tower 建塔 | -repair 修基地 | -next 提前出怪 | -eq/-pet 装备中心 | -loot 拾取地面 | -army 军团 | -talent 天赋",
     })
 end
 
@@ -88,19 +88,23 @@ local function refreshPanel()
     local btnRecall = _buttonsById["recall"]
     if btnRecall ~= nil then
         local ok = (not gameOver) and heroAlive
-        btnRecall.setSubText(ok and Bridge.Util.colorText("38bdf8", "免费 -hg") or Bridge.Util.colorText("94a3b8", "复活中"))
+        btnRecall.setSubText(ok and Bridge.Util.colorText("38bdf8", "免费 [F2]") or Bridge.Util.colorText("94a3b8", "复活中"))
         btnRecall.setEnabledStyle(ok)
     end
 
-    -- 2. 强属性
+    -- 2. 强属性 & 批量×5
     local btnUp = _buttonsById["upgrade"]
+    local upCost = Hero.getUpgradeCost(lp)
+    local upOk = (not gameOver) and heroAlive and gold >= upCost
     if btnUp ~= nil then
-        local upCost = Hero.getUpgradeCost(lp)
         local upCnt = Hero.getUpgradeCount(lp)
-        local ok = (not gameOver) and heroAlive and gold >= upCost
         local color = (not gameOver and heroAlive) and (gold >= upCost and "4ade80" or "f87171") or "94a3b8"
         btnUp.setSubText(Bridge.Util.colorText(color, string.format("%dG·Lv%d", upCost, upCnt)))
-        btnUp.setEnabledStyle(ok)
+        btnUp.setEnabledStyle(upOk)
+    end
+    local btnUp5 = _buttonsById["upgrade5"]
+    if btnUp5 ~= nil and type(btnUp5.setEnabledStyle) == "function" then
+        btnUp5.setEnabledStyle(upOk)
     end
 
     -- 3. 建箭塔
@@ -185,13 +189,19 @@ local function refreshPanel()
         end
     end
 
-    -- 快捷横条「挑战」红点同步
+    -- 快捷横条「挑战」红点同步（全部 6 项任意可打且已解锁即亮红点）
     local Challenge = require "modules.challenge_system"
     local st = Challenge.getEntryStates()
     if _challengeDot ~= nil then
-        local anyReady = (st.gear.ready and not st.busy)
-            or (st.trial.ready and not st.busy and Defense.state.currentWave >= st.trial.wave)
-            or (st.goblin.ready and not st.busy and Defense.state.currentWave >= st.goblin.wave)
+        local wave = Defense.state.currentWave or 0
+        local anyReady = (not st.busy) and (
+            (st.gold ~= nil and st.gold.ready and wave >= st.gold.wave)
+            or (st.xp ~= nil and st.xp.ready and wave >= st.xp.wave)
+            or (st.gear.ready and wave >= st.gear.wave)
+            or (st.talent ~= nil and st.talent.ready and wave >= st.talent.wave)
+            or (st.trial.ready and wave >= st.trial.wave)
+            or (st.goblin.ready and wave >= st.goblin.wave)
+        )
         _challengeDot.setVisible(anyReady == true)
     end
 
@@ -298,7 +308,7 @@ local function initTooltipBuilders()
             local cost = Commands.getTowerCost(lp)
             local cnt = Commands.getTowerCount(lp)
             return "|cffffd166建造箭塔 [-tower]|r",
-                string.format("个人自建 %d/%d；赠塔不占名额。|n%d 金币：在英雄身旁建塔。|n自建塔阵亡后返还名额。",
+                string.format("个人自建 %d/%d；赠塔不占名额。|n%d 金币：在英雄身旁建塔（享波次+军团强化，自带寒霜减速与 3 目标齐射）。|n自建塔阵亡后返还名额。",
                     cnt, Config.costs.maxTowersPerPlayer, cost)
         end,
         repair = function()
@@ -397,19 +407,19 @@ local function createTacticRow(opts)
     }
 end
 
----构建底部 6 键系统快捷横条（位于英雄状态栏正上方 x: 0.196~0.510, y: 0.148~0.174）
+---构建底部系统快捷横条（位于英雄状态栏正上方 x: 0.196~0.510, y: 0.148~0.174；标注 F3/F5/F7/V 热键）
 local function buildSysRibbon(gameUI)
     local rc = UiLayoutCfg.hud.sysRibbon
     local entries = {
-        { id = "eqshop",    label = "商城", icon = [[ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp]],
-          click = function() Shop.toggleEquipShop() end },
-        { id = "army",      label = "军团", icon = [[ReplaceableTextures\CommandButtons\BTNGauntletsOfOgrePower.blp]],
-          click = function() require("modules.army").toggleModal() end },
-        { id = "challenge", label = "挑战", icon = [[ReplaceableTextures\CommandButtons\BTNChestOfGold.blp]],
-          click = function() require("ui.panel_challenge").toggleModal() end },
-        { id = "pet",       label = "宠物", icon = [[ReplaceableTextures\CommandButtons\BTNSheep.blp]],
+        { id = "pet",       label = "装备F3", icon = [[ReplaceableTextures\CommandButtons\BTNSheep.blp]],
           click = function() require("ui.panel_pet").toggleModal() end },
-        { id = "help",      label = "说明", icon = [[ReplaceableTextures\CommandButtons\BTNTomeOfRetraining.blp]],
+        { id = "eqshop",    label = "商城F5", icon = [[ReplaceableTextures\CommandButtons\BTNClawsOfAttack.blp]],
+          click = function() Shop.toggleEquipShop() end },
+        { id = "challenge", label = "挑战F7", icon = [[ReplaceableTextures\CommandButtons\BTNChestOfGold.blp]],
+          click = function() require("ui.panel_challenge").toggleModal() end },
+        { id = "army",      label = "军团V",  icon = [[ReplaceableTextures\CommandButtons\BTNGauntletsOfOgrePower.blp]],
+          click = function() require("modules.army").toggleModal() end },
+        { id = "help",      label = "说明",   icon = [[ReplaceableTextures\CommandButtons\BTNTomeOfRetraining.blp]],
           click = function() UiPool.toggle("help") end },
     }
     local count = #entries
@@ -585,11 +595,12 @@ function UIPanel.init()
         _buttonsById[item.id] = btn
     end
 
-    -- 提前出怪通栏按钮
+    -- 提前出怪 + 强属性×5 双栏快捷行
+    local up5W = 0.044
     local nextBtn = createTacticRow({
         name = "def_ui_act_next",
         parent = parentBox,
-        w = cw,
+        w = cw - up5W - 0.004,
         h = 0.028,
         icon = [[ReplaceableTextures\CommandButtons\BTNHornOfFog.blp]],
         title = "提前出怪",
@@ -610,6 +621,32 @@ function UIPanel.init()
     })
     Bridge.UI.setRelPos(nextBtn.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0, -0.095)
     _buttonsById["next"] = nextBtn
+
+    local up5Btn = UiKit.CreateButton({
+        name = "def_ui_act_up5",
+        parent = parentBox,
+        w = up5W,
+        h = 0.028,
+        text = UiKit.Color("gold", "强×5"),
+        fontSize = 0.0102,
+        style = "gold",
+        onClick = function()
+            UiSync.request("upgrade", "5")
+        end,
+        onEnter = function()
+            _hoveredId = "upgrade"
+            updateHoveredTooltip(Bridge.Player.localPlayer())
+            _tipBox.setVisible(true)
+        end,
+        onLeave = function()
+            if _hoveredId == "upgrade" then
+                _hoveredId = nil
+                _tipBox.setVisible(false)
+            end
+        end,
+    })
+    Bridge.UI.setRelPos(up5Btn.root, Bridge.UI.Anchor.TOP_RIGHT, parentBox, Bridge.UI.Anchor.TOP_RIGHT, 0, -0.095)
+    _buttonsById["upgrade5"] = up5Btn
 
     -- 三路军团区
     local sec2 = Bridge.UI.createText("def_ui_sec2", parentBox, UiKit.Color("textSub", "三路军团"),
@@ -694,7 +731,34 @@ function UIPanel.init()
     refreshPanel()
     Bridge.Timer.every(0.15, refreshPanel)
 
-    Bridge.Log.info("[UIPanel] 左侧精简战术栏与底部快捷功能横条就绪")
+    -- 绑定全局安全无冲突热键（彻底避开 Alt+F4 与 F6 快速保存；经 Bridge.Event.onKeyDown 过滤修饰键与聊天框）
+    if Bridge.Event ~= nil and type(Bridge.Event.onKeyDown) == "function" then
+        Bridge.Event.onKeyDown(0x71, function() UiSync.request("recall") end)                          -- F2 回城
+        Bridge.Event.onKeyDown(0x72, function() require("ui.panel_pet").toggleModal() end)             -- F3 装备中心
+        Bridge.Event.onKeyDown(0x74, function() Shop.toggleEquipShop() end)                            -- F5 装备商城
+        Bridge.Event.onKeyDown(0x76, function() require("ui.panel_challenge").toggleModal() end)       -- F7 战场挑战
+        Bridge.Event.onKeyDown(0x56, function() require("modules.army").toggleModal() end)             -- V  军团强化
+        Bridge.Event.onKeyDown(0x54, function()                                                        -- T  天赋三选一
+            local Talent = require "modules.talent_system"
+            if Talent.isPanelVisible() then
+                Talent.hidePanel()
+            elseif Talent.getPendingCount(Bridge.Player.localPlayer()) > 0 then
+                Talent.showPanel()
+            end
+        end)
+    end
+    if Bridge.Event ~= nil and type(Bridge.Event.onEsc) == "function" then
+        Bridge.Event.onEsc(function(p)
+            if Bridge.Player.isLocal(p) then
+                _hoveredId = nil
+                if _tipBox ~= nil then
+                    _tipBox.setVisible(false)
+                end
+            end
+        end)
+    end
+
+    Bridge.Log.info("[UIPanel] 左侧精简战术栏、底部快捷横条与安全热键（F2/F3/F5/F7/V/T/ESC）就绪")
 end
 
 return UIPanel

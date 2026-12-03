@@ -7,7 +7,7 @@ local modules = {
     "core.unit_marker", "modules.defense", "modules.terrain", "modules.ally_ai",
     "modules.ally_base", "modules.enemy_base", "modules.equip_system", "modules.shop_upgrade",
     "modules.hero_system", "modules.skills", "modules.skills.hero_vela", "modules.skills.hero_hawke",
-    "modules.skills.hero_passives", "modules.commands", "ui.panel_pet", "ui.native_item_tip",
+    "modules.skills.hero_passives", "modules.commands", "ui.panel_pet", "ui.panel_devour", "ui.native_item_tip",
     "modules.army", "modules.enemy_scaling", "core.buff_manager", "core.element_system",
     "core.cdr_manager", "core.hot_reload", "modules.talent_system", "modules.ai_shop",
     "modules.challenge_system", "modules.quest",
@@ -28,7 +28,7 @@ function Mode.init()
     Bridge.Player.broadcast(
         Bridge.Util.colorText("ffcc00", "【烈阳守望】欢迎进入防守反攻图！基地位于地图中央，请先选择英雄，与 AI 队友抵御三路 10 波亡灵进攻，最终摧毁北方亡灵主城。"), 10)
     Bridge.Player.broadcast(
-        Bridge.Util.colorText("66ccff", "英雄自带 Q/W/E/R 四个自定义技能；左侧「战术指令」可回城/强化/建塔；装备直接进英雄 6 格物品栏，选中基地旁「装备宠物」可升星/合成/吞噬（-eq 打开）；基地西侧魔法宝库可购买挑战令（-chal 查看详情）。"), 10)
+        Bridge.Util.colorText("66ccff", "热键：F2回城 / F3装备中心 / F5商城 / F7挑战 / V军团 / T天赋 / ESC关窗；满 6 格可直接右键捡地装进备用背包，自建箭塔随波次与军团成长并自带寒霜多重齐射！"), 10)
     Bridge.Log.info("[Defense] 简单防守图启动完成")
 end
 

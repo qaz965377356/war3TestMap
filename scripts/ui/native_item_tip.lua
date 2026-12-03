@@ -1,13 +1,17 @@
 ---原生物品栏装备悬浮提示
----鼠标移到英雄原生 6 格装备上时，在格子上方显示与装备宠物一致的完整属性排版。
+---鼠标移到英雄原生 6 格装备上时，在格子上方显示与装备中心一致的完整属性排版。
 ---视觉沿用「曜金黑曜」面板规范：金描边 + 黑曜底 + 顶栏 + 金色分隔线。
+---多层防粘滞机制（UX8）：LEAVE / CLICK / 切选单位 / 打开弹窗 / ESC / 0.10s 焦点与选中看门狗，
+---杜绝鼠标快速划出原生物品格后提示窗不消失的问题。
 ---纯本地 UI 行为：只读本机物品栏与装备实例，不修改同步状态。
 
 local Bridge = require "bridge.engine_bridge"
 local UiKit = require "ui.ui_kit"
+local UiPool = require "ui.ui_pool"
 local UiLayoutCfg = require "config.ui_layout_cfg"
 local EquipConfig = require "config.items_cfg"
 local Equipment = require "modules.equip_system"
+local Hero = require "modules.hero_system"
 
 ---@class GameNativeItemTip
 local ItemTip = {}
@@ -21,6 +25,8 @@ local BODY_MIN_H = 0.096
 local BODY_MAX_H = 0.240
 -- 原生物品提示也在格子上方，这里再抬高一点避免两层文字叠在一起
 local TOOLTIP_GAP = 0.058
+-- 底层不支持精确鼠标帧焦点时的安全最长停留（0.10s × 55 = 5.5 秒），彻底防止永久粘滞
+local FALLBACK_MAX_TICKS = 55
 
 local _box = nil
 local _headerBg = nil
@@ -28,6 +34,12 @@ local _divider = nil
 local _title = nil
 local _body = nil
 local _inited = false
+local _visible = false
+local _activeSlot = nil
+local _activeBtn = nil
+local _activeItem = nil
+local _enterFocus = nil
+local _shownTicks = 0
 
 ---按换行符估算文本实际占用的行数（中文按 1 字宽、英文按 0.55 字宽，宽度约 24 字/行）
 ---@param text string|nil
@@ -71,7 +83,7 @@ local function ensureFrame()
     })
     Bridge.UI.setAbsPos(_box.root, Bridge.UI.Anchor.BOTTOM_LEFT, 0.492, 0.200)
 
-    -- 顶栏底色（与装备宠物等面板一致）
+    -- 顶栏底色（与装备中心等面板一致）
     _headerBg = Bridge.UI.createBackdrop("native_item_tip_header", _box.root,
         UiLayoutCfg.tex.fillHeader, BOX_W - 0.004, HEADER_H)
     Bridge.UI.setAlpha(_headerBg, 255)
@@ -100,9 +112,26 @@ local function ensureFrame()
 end
 
 local function hide()
+    _visible = false
+    _activeSlot = nil
+    _activeBtn = nil
+    _activeItem = nil
+    _enterFocus = nil
+    _shownTicks = 0
     if _box ~= nil then
         _box.setVisible(false)
     end
+end
+
+---供本地 UI 主动关闭原生装备悬浮提示
+function ItemTip.hide()
+    hide()
+end
+
+---当前是否处于可见状态（只读）
+---@return boolean
+function ItemTip.isVisible()
+    return _visible == true
 end
 
 local _barRect = nil
@@ -174,11 +203,20 @@ end
 ---@param slot0 integer
 ---@param btn any|nil 该格的原生按钮（用于定位）
 local function show(slot0, btn)
+    if type(UiPool.topModal) == "function" and UiPool.topModal() ~= nil then
+        hide()
+        return
+    end
     local lp = Bridge.Player.localPlayer()
     if lp == nil then
         return
     end
-    local item, entry, cfg, cfgId = Equipment.getNativeItemAtSlot(lp, slot0)
+    local hero = Hero.get(lp)
+    if hero ~= nil and type(Bridge.Unit.isSelected) == "function" and not Bridge.Unit.isSelected(hero, lp) then
+        hide()
+        return
+    end
+    local item, entry, _, cfgId = Equipment.getNativeItemAtSlot(lp, slot0)
     if item == nil or cfgId == nil then
         hide()
         return
@@ -187,7 +225,7 @@ local function show(slot0, btn)
     if _box == nil then
         return
     end
-    local title, body = Equipment.buildTooltip(entry or cfgId, "")
+    local title, body = Equipment.buildTooltip(entry or cfgId, "", lp)
     Bridge.UI.setText(_title, title)
     Bridge.UI.setText(_body, body)
 
@@ -214,7 +252,78 @@ local function show(slot0, btn)
         Bridge.UI.setAbsPos(_box.root, Bridge.UI.Anchor.BOTTOM_LEFT, left, bottom)
     end
 
+    _visible = true
+    _activeSlot = slot0
+    _activeBtn = btn
+    _activeItem = item
+    _shownTicks = 0
+    _enterFocus = nil
+    if type(Bridge.UI.getMouseFocusFrame) == "function" then
+        local focus, supported = Bridge.UI.getMouseFocusFrame()
+        if supported then
+            _enterFocus = focus
+        end
+    end
+
     _box.setVisible(true)
+end
+
+---0.10s 本地看门狗：只要鼠标焦点离格、窗口失焦、打开弹窗、切换选中或槽位物品变化，立即隐藏
+local function watchdogTick()
+    if not _visible then
+        return
+    end
+    _shownTicks = _shownTicks + 1
+
+    if type(UiPool.topModal) == "function" and UiPool.topModal() ~= nil then
+        hide()
+        return
+    end
+    if type(Bridge.UI.isWindowActive) == "function" and not Bridge.UI.isWindowActive() then
+        hide()
+        return
+    end
+
+    local lp = Bridge.Player.localPlayer()
+    if lp == nil then
+        hide()
+        return
+    end
+    local hero = Hero.get(lp)
+    if hero == nil or (type(Bridge.Unit.isSelected) == "function" and not Bridge.Unit.isSelected(hero, lp)) then
+        hide()
+        return
+    end
+
+    local item, _, _, cfgId = Equipment.getNativeItemAtSlot(lp, _activeSlot)
+    if item == nil or cfgId == nil or item ~= _activeItem then
+        hide()
+        return
+    end
+
+    if type(Bridge.UI.getMouseFocusFrame) == "function" then
+        local focus, supported = Bridge.UI.getMouseFocusFrame()
+        if supported then
+            if _enterFocus ~= nil then
+                -- 引擎可准确返回当前原生按钮焦点：只要鼠标离开该帧（变为 nil/0 或其他帧），立刻隐藏
+                if focus ~= _enterFocus then
+                    hide()
+                    return
+                end
+            else
+                -- 某些 KKWE 版本原生 SimpleButton 返回 0：移入任何其他 UI 帧即隐 + 安全超时兜底
+                if focus ~= nil or _shownTicks >= FALLBACK_MAX_TICKS then
+                    hide()
+                    return
+                end
+            end
+            return
+        end
+    end
+
+    if _shownTicks >= FALLBACK_MAX_TICKS then
+        hide()
+    end
 end
 
 ---探测原生物品栏按钮下标基准（0 基或 1 基），返回可用格数更多的基准
@@ -238,7 +347,7 @@ local function detectSlotBase()
     return bestBase
 end
 
----绑定原生物品栏 6 格鼠标悬停
+---绑定原生物品栏 6 格鼠标悬停（含 CLICK 立即收起）
 ---@return integer 成功绑定格数
 local function bindInventoryButtons()
     local base = detectSlotBase()
@@ -252,6 +361,11 @@ local function bindInventoryButtons()
             Bridge.UI.onEvent(btn, Bridge.UI.Event.LEAVE, function()
                 hide()
             end)
+            if Bridge.UI.Event.CLICK ~= nil then
+                Bridge.UI.onEvent(btn, Bridge.UI.Event.CLICK, function()
+                    hide()
+                end)
+            end
             bound = bound + 1
         end
     end
@@ -266,13 +380,42 @@ function ItemTip.init()
 
     ensureFrame()
 
+    if type(UiPool.onModalStateChanged) == "function" then
+        UiPool.onModalStateChanged(function(isOpen)
+            if isOpen then
+                hide()
+            end
+        end)
+    end
+    if type(Bridge.onUnitSelected) == "function" then
+        Bridge.onUnitSelected(function(_, p)
+            if Bridge.Player.isLocal(p) then
+                hide()
+            end
+        end)
+    end
+    if type(Bridge.onUnitDeselected) == "function" then
+        Bridge.onUnitDeselected(function(_, p)
+            if Bridge.Player.isLocal(p) then
+                hide()
+            end
+        end)
+    end
+    if Bridge.Event ~= nil and type(Bridge.Event.onEsc) == "function" then
+        Bridge.Event.onEsc(function(p)
+            if Bridge.Player.isLocal(p) then
+                hide()
+            end
+        end)
+    end
+    Bridge.Timer.every(0.10, watchdogTick)
+
     local tries = 0
     local function tryBind()
         tries = tries + 1
         local bound = bindInventoryButtons()
         if bound >= EquipConfig.nativeSlots then
-            Bridge.Log.info("[ItemTip] 原生物品栏装备悬浮提示已绑定", bound, "格")
-            -- 记录首格矩形，便于排查不同版本控制台的坐标系差异
+            Bridge.Log.info("[ItemTip] 原生物品栏装备悬浮提示已绑定", bound, "格（含防粘滞看门狗）")
             local first = Bridge.UI.getInventoryBarButton(detectSlotBase())
             local r = first ~= nil and Bridge.UI.getFrameRect(first) or nil
             if r ~= nil then
@@ -284,7 +427,7 @@ function ItemTip.init()
         if tries < 20 then
             Bridge.Timer.after(0.5, tryBind)
         elseif bound > 0 then
-            Bridge.Log.info("[ItemTip] 原生物品栏装备悬浮提示已绑定", bound, "格（部分）")
+            Bridge.Log.info("[ItemTip] 原生物品栏装备悬浮提示已绑定", bound, "格（部分，含防粘滞看门狗）")
         else
             Bridge.Log.warn("[ItemTip] 未能绑定原生物品栏按钮，装备悬浮提示不可用")
         end

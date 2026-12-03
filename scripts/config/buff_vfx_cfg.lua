@@ -64,14 +64,14 @@ BuffVfxCfg.visuals = {
         tip = "+8护甲 +20%移速",
     },
     skill_gale_stance = {
-        name = "疾风之势", kind = "buff",
+        name = "疾风剑意", kind = "buff", managed = true,
         icon = [[ReplaceableTextures\CommandButtons\BTNWhirlwind.blp]],
-        tip = "+40敏捷 +25%移速",
+        tip = "敏捷大幅提升 +90移速 +20%物理暴击",
     },
     skill_blade_storm = {
-        name = "剑刃风暴", kind = "buff",
+        name = "寒岚剑刃风暴", kind = "buff", managed = true,
         icon = [[ReplaceableTextures\CommandButtons\BTNFrostBolt.blp]],
-        tip = "寒刃环绕，持续切割周围敌人",
+        tip = "+50移速，高频寒刃切割周围敌人，每3跳释放外圈寒岚裂斩",
     },
 
     ------------------------------------------------------------------

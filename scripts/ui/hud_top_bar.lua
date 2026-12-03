@@ -256,7 +256,7 @@ local function refresh()
     local Talent = require "modules.talent_system"
     local pending = Talent.getPendingCount(lp)
     if pending > 0 and not Talent.isPanelVisible() then
-        _badge.setText(UiKit.Color("gold", "待选天赋 x" .. pending))
+        _badge.setText(UiKit.Color("gold", "待选天赋 x" .. pending .. " [T]"))
         _badge.setVisible(true)
     else
         _badge.setVisible(false)

@@ -1,4 +1,5 @@
 ---玩家互动指令模块（同时支持 UI 同步回调 与 聊天快捷命令）
+---同时管理防御塔的波次成长、军团强化协同与寒霜多重齐射战术能力。
 
 local Bridge = require "bridge.engine_bridge"
 local UiSync = require "core.ui_sync"
@@ -12,9 +13,29 @@ local Frontline = require "modules.frontline"
 ---@class GameCommands
 local Commands = {}
 
--- 本图的 hgtw 来自开局建筑与 buildTower。按真实句柄登记，false 表示不占个人名额。
+-- 本图的 hgtw 来自开局建筑与 buildTower。按真实句柄登记，false 表示赠塔（不占个人名额）。
 local _builderByTower = {}
+local _towerDmgByHandle = {}
 local _inited = false
+
+-- 建塔确定性 8 方向候选偏移（正右/正左/正上/正下 + 四个斜向，减少单一方向地形卡死）
+local TOWER_OFFSETS = {
+    { 90, 0 }, { -90, 0 }, { 0, 95 }, { 0, -95 },
+    { 95, 95 }, { -95, 95 }, { 95, -95 }, { -95, -95 },
+}
+
+local TOWER_ARMOR_ABILITIES = {
+    { 8, "AId8" },
+    { 7, "AId7" },
+    { 5, "AId5" },
+    { 4, "AId4" },
+    { 3, "AId3" },
+    { 2, "AId2" },
+    { 1, "AId1" },
+}
+
+local VFX_TOWER_FROST = [[Abilities\Spells\Other\FrostDamage\FrostDamage.mdx]]
+local VFX_TOWER_WAVE = [[Abilities\Spells\Other\BreathOfFrost\BreathOfFrostMissile.mdx]]
 
 local function countLiveTowers(pid)
     local n = 0
@@ -22,6 +43,170 @@ local function countLiveTowers(pid)
         if (pid == nil or pid == builder) and Frontline.isLiveTower(tower) then n = n + 1 end
     end
     return n
+end
+
+local function applyTowerArmorBonus(tower, bonusArmor)
+    if type(Bridge.Unit.removeAbility) ~= "function" or type(Bridge.Unit.addAbility) ~= "function" then
+        return
+    end
+    for i = 1, #TOWER_ARMOR_ABILITIES do
+        Bridge.Unit.removeAbility(tower, Bridge.Util.s2id(TOWER_ARMOR_ABILITIES[i][2]))
+    end
+    local remaining = math.max(0, math.min(30, math.floor(bonusArmor or 0)))
+    for i = 1, #TOWER_ARMOR_ABILITIES do
+        local value = TOWER_ARMOR_ABILITIES[i][1]
+        if remaining >= value then
+            remaining = remaining - value
+            Bridge.Unit.addAbility(tower, Bridge.Util.s2id(TOWER_ARMOR_ABILITIES[i][2]))
+        end
+    end
+end
+
+---计算指定防御塔在当前波次与军团强化下的完整属性（纯函数，可用于 UI/测试校验）
+---@param isBuilt boolean true=玩家自建塔，false=开局赠塔
+---@return { maxHp:integer, damage:integer, bonusArmor:integer }
+function Commands.computeTowerStats(isBuilt)
+    local baseStats = isBuilt and (Config.builtTowerStats or { maxHp = 1350, damage = 88, armor = 10 })
+        or (Config.initialTowerStats or { maxHp = 650, damage = 58, armor = 8 })
+    local sc = Config.towerScaling or {}
+    local growthMul = isBuilt and 1.0 or (sc.giftGrowthRatio or 0.5)
+    local wave = math.max(0, Defense.state.currentWave or 0)
+    local levels = Defense.state.armyLevels or { atk = 0, hp = 0, armor = 0 }
+    local talentArmy = Defense.state.talentArmy or { atk = 0, hp = 0, armor = 0 }
+    local armyUp = Config.armyUpgrades or {}
+    local atkPer = armyUp.atk and armyUp.atk.per or 12
+    local hpPer = armyUp.hp and armyUp.hp.per or 150
+    local armorPer = armyUp.armor and armyUp.armor.per or 2
+
+    local waveDmg = math.floor(wave * (sc.waveDmg or 14) * growthMul + 0.5)
+    local waveHp = math.floor(wave * (sc.waveHp or 110) * growthMul + 0.5)
+    local waveArmor = math.floor(math.floor(wave / 2) * (sc.waveArmorPer2 or 1) * growthMul)
+
+    local armyDmg = math.floor(((levels.atk or 0) * atkPer + (talentArmy.atk or 0)) * (sc.armyAtkMult or 1.5) + 0.5)
+    local armyHp = math.floor(((levels.hp or 0) * hpPer + (talentArmy.hp or 0)) * (sc.armyHpMult or 1.0) + 0.5)
+    local armyArmor = math.floor(((levels.armor or 0) * armorPer + (talentArmy.armor or 0)) * (sc.armyArmorMult or 1.0))
+
+    return {
+        maxHp = (baseStats.maxHp or 650) + waveHp + armyHp,
+        damage = (baseStats.damage or 58) + waveDmg + armyDmg,
+        bonusArmor = waveArmor + armyArmor,
+    }
+end
+
+---刷新单座存活防御塔的属性（按当前波次 + 军团强化幂等重算）
+---@param tower unit
+---@param fillLife boolean|nil 是否补满生命（新建塔时为 true）
+function Commands.refreshTowerStats(tower, fillLife)
+    local builder = _builderByTower[tower]
+    if builder == nil or not Frontline.isLiveTower(tower) then
+        return
+    end
+    local computed = Commands.computeTowerStats(builder ~= false)
+    _towerDmgByHandle[tower] = computed.damage
+    if type(Bridge.Unit.setBaseDamage) == "function" then
+        Bridge.Unit.setBaseDamage(tower, computed.damage)
+    end
+    if type(Bridge.Unit.setMaxHp) == "function" then
+        Bridge.Unit.setMaxHp(tower, computed.maxHp, fillLife == true)
+    end
+    applyTowerArmorBonus(tower, computed.bonusArmor)
+end
+
+---刷新全场所有存活防御塔的属性（军团强化 / 波次推进时调用）
+---@param fillLife boolean|nil
+function Commands.refreshAllTowers(fillLife)
+    local list = {}
+    for tower in pairs(_builderByTower) do
+        if Frontline.isLiveTower(tower) then
+            list[#list + 1] = tower
+        end
+    end
+    table.sort(list, function(a, b)
+        return Bridge.Unit.handleId(a) < Bridge.Unit.handleId(b)
+    end)
+    for i = 1, #list do
+        Commands.refreshTowerStats(list[i], fillLife)
+    end
+end
+
+---防御塔攻击战术效果：全塔附带寒霜减速，自建箭塔额外触发 3 目标寒霜多重齐射
+local function onTowerAttacked(attackedUnit, attackerUnit)
+    if Defense.state.isGameOver or attackerUnit == nil or attackedUnit == nil then
+        return
+    end
+    local builder = _builderByTower[attackerUnit]
+    if builder == nil or not Frontline.isLiveTower(attackerUnit) then
+        return
+    end
+    local owner = Bridge.Player.owner(attackerUnit)
+    if not Bridge.Unit.isAlive(attackedUnit) or not Bridge.Unit.isEnemy(attackedUnit, owner) then
+        return
+    end
+
+    local sc = Config.towerScaling or {}
+    local okBuff, BuffManager = pcall(require, "core.buff_manager")
+    if okBuff and type(BuffManager) == "table" and type(BuffManager.get) == "function" and type(BuffManager.apply) == "function" then
+        if BuffManager.get(attackerUnit, "tower_volley_icd") ~= nil then
+            return
+        end
+        BuffManager.apply(attackerUnit, { key = "tower_volley_icd", duration = sc.multishotIcd or 1.1 })
+    end
+
+    local okSkills, Skills = pcall(require, "modules.skills")
+    local applySlow = (okSkills and type(Skills) == "table" and type(Skills.applySlow) == "function") and Skills.applySlow or nil
+    if applySlow ~= nil then
+        applySlow(attackedUnit, sc.slowRatio or 0.22, sc.slowDuration or 1.8)
+    end
+
+    -- 仅玩家自建箭塔具备寒霜多重齐射（开局赠塔保持单体减速，维护前期破阵节奏）
+    if builder == false then
+        return
+    end
+
+    local tx, ty = Bridge.Unit.getXY(attackedUnit)
+    local radius = sc.multishotRadius or 360
+    local extraMax = sc.multishotExtraTargets or 2
+    local nearby = Bridge.Unit.enumInRange(tx, ty, radius, function(u)
+        return u ~= attackedUnit
+            and Bridge.Unit.isAlive(u)
+            and (type(Bridge.Unit.isStructure) ~= "function" or not Bridge.Unit.isStructure(u))
+            and Bridge.Unit.isEnemy(u, owner)
+    end)
+    if #nearby == 0 then
+        return
+    end
+    table.sort(nearby, function(a, b)
+        return Bridge.Unit.handleId(a) < Bridge.Unit.handleId(b)
+    end)
+
+    local towerDmg = _towerDmgByHandle[attackerUnit]
+    if towerDmg == nil then
+        towerDmg = Commands.computeTowerStats(true).damage
+    end
+    local splitDmg = math.max(1, math.floor(towerDmg * (sc.multishotDamageRatio or 0.65) + 0.5))
+    local Damage = require "core.damage_pipeline"
+    local count = math.min(extraMax, #nearby)
+    for i = 1, count do
+        local target = nearby[i]
+        local ux, uy = Bridge.Unit.getXY(target)
+        if Bridge.Effect ~= nil and type(Bridge.Effect.timed) == "function" then
+            Bridge.Effect.timed(VFX_TOWER_FROST, ux, uy, 0.45, 0.9)
+        end
+        Damage.fire {
+            source = attackerUnit,
+            target = target,
+            amount = splitDmg,
+            type = Damage.TYPE_PHYSICAL or "physical",
+            isSecondary = true,
+            silent = true,
+        }
+        if applySlow ~= nil and Bridge.Unit.isAlive(target) then
+            applySlow(target, sc.multishotSlowRatio or 0.18, sc.multishotSlowDuration or 1.2)
+        end
+    end
+    if Bridge.Effect ~= nil and type(Bridge.Effect.timed) == "function" then
+        Bridge.Effect.timed(VFX_TOWER_WAVE, tx, ty, 0.35, 0.75)
+    end
 end
 
 ---当前全队存活的防守箭塔（含赠塔），只读；不会在本地 HUD 分支枚举单位组。
@@ -51,24 +236,27 @@ function Commands.sendHelp(p)
     if p == nil then
         return
     end
-    Bridge.Player.msg(p, Bridge.Util.colorText("ffcc00", "=== 烈阳守望 · 快捷指令列表 ==="), 10)
+    Bridge.Player.msg(p, Bridge.Util.colorText("ffcc00", "=== 烈阳守望 · 快捷键与指令列表 ==="), 10)
+    Bridge.Player.msg(p, "热键：F2 回城 | F3 装备中心 | F5 装备商城 | F7 战场挑战 | V 军团强化 | T 天赋 | ESC 关窗", 10)
     Bridge.Player.msg(p, "-pick N  : 开局选择第 N 号英雄（也可点击中央选人面板）", 10)
     Bridge.Player.msg(p, "-hero    : 查看可选英雄列表", 10)
-    Bridge.Player.msg(p, "-eqshop  : 打开/关闭装备商城（装备与吞噬丹）", 10)
-    Bridge.Player.msg(p, "-eq/-pet : 打开/关闭装备宠物（升星/洗炼/熔炼/合成/吞噬）", 10)
-    Bridge.Player.msg(p, "-army    : 打开/关闭军团强化面板（花钱强化 AI 部队）", 10)
-    Bridge.Player.msg(p, "-talent  : 重新打开升级三选一面板（如有待选天赋）", 10)
-    Bridge.Player.msg(p, "-chal    : 查看挑战训练场说明（基地西侧魔法宝库购买挑战令）", 10)
-    Bridge.Player.msg(p, "-hg      : 英雄立即回城到基地前方", 10)
+    Bridge.Player.msg(p, "-eqshop  : 打开/关闭装备商城（F5；选中地图商店建筑也可打开）", 10)
+    Bridge.Player.msg(p, "-eq/-pet : 打开/关闭装备中心（F3；升星/洗炼/锁装/熔炼/出售/跨栏合成/吞噬/备用背包）", 10)
+    Bridge.Player.msg(p, "-loot    : 一键拾取英雄附近 1200 码内地面装备进 6 格/备用背包", 10)
+    Bridge.Player.msg(p, "-devour  : 打开吞噬丹装备选择面板", 10)
+    Bridge.Player.msg(p, "-army    : 打开/关闭军团强化面板（V；同时强化 AI 部队与全部防御塔）", 10)
+    Bridge.Player.msg(p, "-talent  : 打开升级三选一面板（T；激战期自动收纳为顶部角标不打断战斗）", 10)
+    Bridge.Player.msg(p, "-chal    : 查看挑战训练场说明（F7 打开全整合挑战面板，支持开启后自动传送）", 10)
+    Bridge.Player.msg(p, "-hg      : 英雄立即回城到基地前方（F2）", 10)
     Bridge.Player.msg(
         p,
-        string.format("-up      : 强化全属性 +%d 并回血回蓝（当前 %d 金币）",
+        string.format("-up      : 强化全属性 +%d 并回血回蓝（当前 %d 金币；左侧栏支持 ×5 批量）",
             Config.costs.upgradeAmount, Hero.getUpgradeCost(p)),
         10
     )
     Bridge.Player.msg(
         p,
-        string.format("-tower   : 在英雄旁建塔（%d 金；个人自建 %d/%d，全队存活 %d）",
+        string.format("-tower   : 在英雄旁智能选位建塔（%d 金；个人自建 %d/%d，全队存活 %d；自带寒霜减速与 3 目标齐射）",
             Commands.getTowerCost(p), Commands.getTowerCount(p), Config.costs.maxTowersPerPlayer,
             Commands.getLiveTowerCount()),
         10
@@ -96,16 +284,21 @@ function Commands.recall(p)
     Hero.recall(p)
 end
 
----强化英雄全属性
+---强化英雄全属性（支持批量次数或 "max"）
 ---@param p player|nil
-function Commands.upgrade(p)
+---@param times integer|string|nil
+function Commands.upgrade(p, times)
     if p == nil or Defense.state.isGameOver then
         return
     end
-    Hero.upgradeStats(p)
+    if times == nil or times == "" then
+        Hero.upgradeStats(p)
+    else
+        Hero.upgradeStatsBatch(p, times)
+    end
 end
 
----在英雄位置建造一座箭塔
+---在英雄位置智能选位建造一座箭塔（8 方向候选偏移，避免单一方向卡地形失败）
 ---@param p player|nil
 function Commands.buildTower(p)
     if p == nil or Defense.state.isGameOver then
@@ -136,23 +329,32 @@ function Commands.buildTower(p)
     end
 
     local hx, hy = Bridge.Unit.getXY(hero)
-    local tx, ty = hx + 90, hy
-    local tower = Bridge.Unit.create(p, "hgtw", tx, ty, 90)
+    local tower, tx, ty = nil, hx + 90, hy
+    for i = 1, #TOWER_OFFSETS do
+        local cx = hx + TOWER_OFFSETS[i][1]
+        local cy = hy + TOWER_OFFSETS[i][2]
+        local created = Bridge.Unit.create(p, "hgtw", cx, cy, 90)
+        if created ~= nil and created ~= 0 then
+            tower, tx, ty = created, cx, cy
+            break
+        end
+    end
     if tower == nil or tower == 0 then
         Bridge.Player.addGold(p, cost)
-        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "当前位置无法建造箭塔，已退还金币！"), 4)
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "周围均无法建造箭塔，已退还金币！"), 4)
         return
     end
 
     Bridge.Unit.setStats(tower, Config.builtTowerStats)
     _builderByTower[tower] = pid
+    Commands.refreshTowerStats(tower, true)
     Defense.state.playerBuiltTowers[pid] = curCount + 1
     Defense.refreshBoard()
 
     Bridge.Effect.burst(Config.hero.reviveModel, tx, ty)
     Bridge.Player.msg(
         p,
-        Bridge.Util.colorText("66ff66", string.format("消耗 %d 金币建造了防御塔！（%d/%d）", cost, curCount + 1, maxCount)),
+        Bridge.Util.colorText("66ff66", string.format("消耗 %d 金币建造了寒霜多重箭塔！（%d/%d）", cost, curCount + 1, maxCount)),
         5
     )
 end
@@ -217,14 +419,15 @@ function Commands.init()
     -- 读取的一定是成功出生、仍然存活的实塔；本地刷新只读这份登记，不创建引擎句柄。
     local initial = Bridge.Unit.enumInRange(0, 0, 20000, Frontline.isLiveTower)
     for i = 1, #initial do _builderByTower[initial[i]] = false end
+    Commands.refreshAllTowers(false)
     Defense.refreshBoard()
 
     -- 1. 监听来自 UI 按钮的异步->同步动作
     UiSync.register("recall", function(p)
         Commands.recall(p)
     end)
-    UiSync.register("upgrade", function(p)
-        Commands.upgrade(p)
+    UiSync.register("upgrade", function(p, payload)
+        Commands.upgrade(p, payload)
     end)
     UiSync.register("tower", function(p)
         Commands.buildTower(p)
@@ -241,17 +444,38 @@ function Commands.init()
         local builder = _builderByTower[dyingUnit]
         if builder == nil then return end
         _builderByTower[dyingUnit] = nil
+        _towerDmgByHandle[dyingUnit] = nil
         if builder ~= false then Defense.state.playerBuiltTowers[builder] = countLiveTowers(builder) end
         Defense.refreshBoard()
     end)
 
-    -- 3. 保留聊天指令作为快捷键支持
+    -- 3. 防御塔攻击寒霜减速 + 自建塔多重齐射 + 每波自动成长
+    if type(Bridge.Event.onUnitAttacked) == "function" then
+        Bridge.Event.onUnitAttacked(onTowerAttacked)
+    end
+    local okBus, EventBus = pcall(require, "core.event_bus")
+    if okBus and type(EventBus) == "table" and type(EventBus.on) == "function" then
+        EventBus.on("ON_WAVE_STATE", function(_, phase)
+            if phase == "fighting" then
+                Commands.refreshAllTowers(false)
+            end
+        end)
+    end
+
+    -- 4. 保留聊天指令作为快捷键支持
     Bridge.Event.onChat("-help", true, Commands.sendHelp)
     Bridge.Event.onChat("-hg", true, Commands.recall)
-    Bridge.Event.onChat("-up", true, Commands.upgrade)
+    Bridge.Event.onChat("-up", true, function(p) Commands.upgrade(p, 1) end)
+    Bridge.Event.onChat("-up5", true, function(p) Commands.upgrade(p, 5) end)
     Bridge.Event.onChat("-tower", true, Commands.buildTower)
     Bridge.Event.onChat("-repair", true, Commands.repairBase)
     Bridge.Event.onChat("-next", true, Commands.nextWave)
+    Bridge.Event.onChat("-loot", true, function(p)
+        local okEq, Equipment = pcall(require, "modules.equip_system")
+        if okEq and type(Equipment) == "table" and type(Equipment.lootNearbyGroundItems) == "function" then
+            Equipment.lootNearbyGroundItems(p, 1200)
+        end
+    end)
     Bridge.Event.onChat("-eq", true, function(p)
         if Bridge.Player.isLocal(p) then
             PetUI.toggleModal()
@@ -268,7 +492,6 @@ function Commands.init()
     end)
 
     -- 调试：导出原生界面框架树（名称 / 层级 / 矩形）到日志，用于校准自绘英雄状态栏的原生控件名与布局。
-    -- 只读取本机框架信息并写日志，不改任何游戏状态；仅指令发送者本机执行。
     Bridge.Event.onChat("-uidump", true, function(p)
         if not Bridge.Player.isLocal(p) then
             return
@@ -283,7 +506,7 @@ function Commands.init()
             "原生框架树已写入日志（" .. #lines .. " 行），请在 log 目录查看。"), 5)
     end)
 
-    Bridge.Log.info("[Commands] UI 同步处理器与聊天快捷指令注册完成")
+    Bridge.Log.info("[Commands] UI 同步处理器、防御塔成长/多重齐射与聊天快捷指令注册完成")
 end
 
 return Commands

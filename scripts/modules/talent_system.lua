@@ -46,7 +46,22 @@ local function rollThree()
     return ids
 end
 
----为一英雄追加一次三选一（队列制）
+---是否适合自动弹出三选一面板（波次激战中或已有其他弹窗打开时不强制打断操作）
+---@return boolean
+local function isSafeToAutoPopup()
+    local phase = tostring(Defense.state.wavePhase or "")
+    if string.find(phase, "进攻", 1, true) ~= nil
+        or string.find(phase, "激战", 1, true) ~= nil
+        or string.find(phase, "BOSS", 1, true) ~= nil then
+        return false
+    end
+    if UiPool.topModal() ~= nil then
+        return false
+    end
+    return true
+end
+
+---为一英雄追加一次三选一（队列制；波次激战期不糊脸，收入顶部角标由玩家按 T / 点击开启）
 function Talent.roll(pid, quality)
     quality = quality or (math.random(100) <= TalentsCfg.purpleChance and "purple" or "normal")
     if TalentsCfg.quality[quality] == nil then
@@ -62,7 +77,12 @@ function Talent.roll(pid, quality)
     end
     local lp = Bridge.Player.localPlayer()
     if lp ~= nil and Bridge.Player.idOf(lp) == pid then
-        Talent.showPanel()
+        if isSafeToAutoPopup() then
+            Talent.showPanel()
+        else
+            Bridge.Player.msg(lp, Bridge.Util.colorText("ffd166",
+                string.format("【待选天赋 ×%d】激战中暂不弹窗，按 T 或点击顶部角标选择天赋。", #queue)), 5)
+        end
     end
 end
 

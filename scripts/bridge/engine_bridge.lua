@@ -30,7 +30,186 @@ Bridge.Sync = XG.Sync
 Bridge.UI = setmetatable({}, { __index = XG.UI })
 Bridge.Util = XG.Util
 Bridge.Log = XG.Log
-Bridge.Event = XG.Event -- 原生事件触发器桥接（onUnitDeath / onSpellEffect / onChat ...）
+-- Event：门面直通 + 本层追加 ESC 与可选热键事件封装，不改动 xg/ 只读模块
+Bridge.Event = setmetatable({}, { __index = XG.Event })
+
+local _escHandlers = {}
+local _escTrigger = nil
+
+---监听玩家按下 ESC（原生 EVENT_PLAYER_END_CINEMATIC，跨版本 100% 可用）
+---@param fn fun(p:player)
+---@return fun() 取消监听
+function Bridge.Event.onEsc(fn)
+    if type(fn) ~= "function" then
+        return function() end
+    end
+    if _escTrigger == nil and type(jass.CreateTrigger) == "function"
+        and type(jass.TriggerRegisterPlayerEvent) == "function" then
+        local evEsc = jass.EVENT_PLAYER_END_CINEMATIC
+        if evEsc == nil and type(jass.ConvertPlayerEvent) == "function" then
+            evEsc = jass.ConvertPlayerEvent(17)
+        end
+        if evEsc ~= nil then
+            local trig = jass.CreateTrigger()
+            for i = 0, 15 do
+                jass.TriggerRegisterPlayerEvent(trig, jass.Player(i), evEsc)
+            end
+            jass.TriggerAddAction(trig, function()
+                local p = jass.GetTriggerPlayer()
+                for i = 1, #_escHandlers do
+                    xpcall(_escHandlers[i], Bridge.Log.errorHandle, p)
+                end
+            end)
+            _escTrigger = trig
+        end
+    end
+    _escHandlers[#_escHandlers + 1] = fn
+    return function()
+        for i = #_escHandlers, 1, -1 do
+            if _escHandlers[i] == fn then
+                table.remove(_escHandlers, i)
+            end
+        end
+    end
+end
+
+local _keyHandlers = {}
+local _keyDispatchers = {}
+-- 禁止绑定的系统危险/冲突键码：
+-- 0x73=F4 (Alt+F4 关闭窗口时触发帧操作会闪退)
+-- 0x75=F6 (War3 原生快速保存)
+-- 0x79=F10 (系统菜单) / 0x7A=F11 (盟友) / 0x7B=F12 (消息记录)
+local FORBIDDEN_HOTKEYS = {
+    [0x73] = "F4",
+    [0x75] = "F6",
+    [0x79] = "F10",
+    [0x7A] = "F11",
+    [0x7B] = "F12",
+}
+local MODIFIER_VKS = { 0x10, 0x11, 0x12, 0xA4, 0xA5 } -- Shift / Ctrl / Alt / LAlt / RAlt
+
+local function isAnyModifierDown()
+    if japi == nil or type(japi.DzIsKeyDown) ~= "function" then
+        return false
+    end
+    for i = 1, #MODIFIER_VKS do
+        local ok, down = pcall(japi.DzIsKeyDown, MODIFIER_VKS[i])
+        if ok and down == true then
+            return true
+        end
+    end
+    return false
+end
+
+---监听本地键盘按下事件（KKWE DzTriggerRegisterKeyEventByCode，纯本地异步；不可用时静默降级）
+---回调仅允许切换本地 UI 或发送 UiSync.request，禁止直接改同步游戏状态。
+---硬屏蔽 F4/F6/F10/F11/F12 及 Alt/Ctrl/Shift 组合键，避免 Alt+F4 闪退与原生快捷键冲突。
+---@param vkCode integer Windows 虚拟键码（如 F2=0x71, F3=0x72, F5=0x74, F7=0x76, V=0x56, T=0x54）
+---@param fn fun()
+---@return fun() 取消监听
+function Bridge.Event.onKeyDown(vkCode, fn)
+    if type(vkCode) ~= "number" or type(fn) ~= "function" then
+        return function() end
+    end
+    if FORBIDDEN_HOTKEYS[vkCode] ~= nil then
+        Bridge.Log.warn("[Bridge] 拒绝绑定受保护系统热键:", FORBIDDEN_HOTKEYS[vkCode])
+        return function() end
+    end
+    local bucket = _keyHandlers[vkCode]
+    if bucket == nil then
+        bucket = {}
+        _keyHandlers[vkCode] = bucket
+    end
+    bucket[#bucket + 1] = fn
+
+    if _keyDispatchers[vkCode] == nil and japi ~= nil
+        and type(japi.DzTriggerRegisterKeyEventByCode) == "function" then
+        local dispatcher = function()
+            -- 游戏窗口未激活时不响应热键
+            if type(japi.DzIsWindowActive) == "function" then
+                local okWin, active = pcall(japi.DzIsWindowActive)
+                if okWin and active == false then
+                    return
+                end
+            end
+            -- 聊天输入框打开时不响应热键，防止打字误触
+            if type(japi.DzIsChatBoxOpen) == "function" then
+                local okChat, isOpen = pcall(japi.DzIsChatBoxOpen)
+                if okChat and isOpen == true then
+                    return
+                end
+            end
+            -- 按住 Alt / Ctrl / Shift 组合键时不触发单键热键（彻底杜绝 Alt 组合误触）
+            if isAnyModifierDown() then
+                return
+            end
+            local list = _keyHandlers[vkCode]
+            if list == nil then
+                return
+            end
+            for i = 1, #list do
+                xpcall(list[i], Bridge.Log.errorHandle)
+            end
+        end
+        _keyDispatchers[vkCode] = dispatcher
+        pcall(japi.DzTriggerRegisterKeyEventByCode, nil, vkCode, 1, false, dispatcher)
+    end
+
+    return function()
+        local list = _keyHandlers[vkCode]
+        if list ~= nil then
+            for i = #list, 1, -1 do
+                if list[i] == fn then
+                    table.remove(list, i)
+                end
+            end
+        end
+    end
+end
+
+local _targetOrderHandlers = {}
+local _targetOrderTrigger = nil
+
+---监听单位发布目标指令事件（同步事件，EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER）
+---回调签名：fn(unit, orderId, targetUnit, targetItem)
+---@param fn fun(u:unit, orderId:integer, targetUnit:unit|nil, targetItem:item|nil)
+---@return fun() 取消监听
+function Bridge.Event.onTargetOrder(fn)
+    if type(fn) ~= "function" then
+        return function() end
+    end
+    if _targetOrderTrigger == nil and type(jass.CreateTrigger) == "function"
+        and type(jass.TriggerRegisterPlayerUnitEvent) == "function" then
+        local ev = jass.EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER
+        if ev == nil and type(jass.ConvertPlayerUnitEvent) == "function" then
+            ev = jass.ConvertPlayerUnitEvent(40)
+        end
+        if ev ~= nil then
+            local trig = jass.CreateTrigger()
+            for i = 0, 15 do
+                jass.TriggerRegisterPlayerUnitEvent(trig, jass.Player(i), ev, nil)
+            end
+            jass.TriggerAddAction(trig, function()
+                local u = jass.GetTriggerUnit()
+                local orderId = type(jass.GetIssuedOrderId) == "function" and jass.GetIssuedOrderId() or 0
+                local targetUnit = type(jass.GetOrderTargetUnit) == "function" and jass.GetOrderTargetUnit() or nil
+                local targetItem = type(jass.GetOrderTargetItem) == "function" and jass.GetOrderTargetItem() or nil
+                for i = 1, #_targetOrderHandlers do
+                    xpcall(_targetOrderHandlers[i], Bridge.Log.errorHandle, u, orderId, targetUnit, targetItem)
+                end
+            end)
+            _targetOrderTrigger = trig
+        end
+    end
+    _targetOrderHandlers[#_targetOrderHandlers + 1] = fn
+    return function()
+        for i = #_targetOrderHandlers, 1, -1 do
+            if _targetOrderHandlers[i] == fn then
+                table.remove(_targetOrderHandlers, i)
+            end
+        end
+    end
+end
 
 ------------------------------------------------------------------
 -- 玩家桥接（收编 GetPlayerId / GetOwningPlayer / GetLocalPlayer 等裸调）
@@ -181,6 +360,13 @@ end
 function unitExt.setAnimation(u, animName)
     if u ~= nil and u ~= 0 and animName ~= nil then
         jass.SetUnitAnimation(u, animName)
+    end
+end
+
+---设置单位面向角度（度）
+function unitExt.setFacing(u, deg)
+    if u ~= nil and u ~= 0 and deg ~= nil and type(jass.SetUnitFacing) == "function" then
+        jass.SetUnitFacing(u, deg)
     end
 end
 
@@ -429,6 +615,80 @@ function Bridge.Item.destroy(item)
     end
 end
 
+---读取物品句柄 ID（确定性排序用）
+function Bridge.Item.handleId(item)
+    if item == nil or item == 0 or type(jass.GetHandleId) ~= "function" then
+        return 0
+    end
+    return jass.GetHandleId(item) or 0
+end
+
+---读取物品地面坐标
+function Bridge.Item.getXY(item)
+    if item == nil or item == 0 or type(jass.GetItemX) ~= "function" or type(jass.GetItemY) ~= "function" then
+        return 0, 0
+    end
+    return jass.GetItemX(item) or 0, jass.GetItemY(item) or 0
+end
+
+---物品是否已被单位持有（true 表示在某单位物品栏中，false 表示在地面）
+function Bridge.Item.isOwned(item)
+    if item == nil or item == 0 or type(jass.IsItemOwned) ~= "function" then
+        return false
+    end
+    return jass.IsItemOwned(item) == true
+end
+
+---物品是否存活（未被销毁）
+function Bridge.Item.isAlive(item)
+    if item == nil or item == 0 then
+        return false
+    end
+    if type(jass.GetWidgetLife) == "function" then
+        return (jass.GetWidgetLife(item) or 0) > 0
+    end
+    return true
+end
+
+---确定性枚举指定圆形范围内的地面物品（自动回收 Rect，按 handleId 升序）
+---@param x number
+---@param y number
+---@param radius number
+---@param filterFn fun(item:item):boolean|nil
+---@return item[]
+function Bridge.Item.enumInRange(x, y, radius, filterFn)
+    local out = {}
+    if type(jass.Rect) ~= "function" or type(jass.EnumItemsInRect) ~= "function"
+        or type(jass.GetEnumItem) ~= "function" then
+        return out
+    end
+    local r = math.max(1, tonumber(radius) or 0)
+    local rect = jass.Rect(x - r, y - r, x + r, y + r)
+    if rect == nil or rect == 0 then
+        return out
+    end
+    local r2 = r * r
+    pcall(jass.EnumItemsInRect, rect, nil, function()
+        local it = jass.GetEnumItem()
+        if it ~= nil and it ~= 0 and Bridge.Item.isAlive(it) and not Bridge.Item.isOwned(it) then
+            local ix, iy = Bridge.Item.getXY(it)
+            local dx, dy = ix - x, iy - y
+            if dx * dx + dy * dy <= r2 then
+                if filterFn == nil or filterFn(it) then
+                    out[#out + 1] = it
+                end
+            end
+        end
+    end)
+    if type(jass.RemoveRect) == "function" then
+        pcall(jass.RemoveRect, rect)
+    end
+    table.sort(out, function(a, b)
+        return Bridge.Item.handleId(a) < Bridge.Item.handleId(b)
+    end)
+    return out
+end
+
 ---建筑桥接（金矿储量等）
 Bridge.Building = {}
 
@@ -586,7 +846,7 @@ function Bridge.onUnitDeselected(fn)
     ensureSelectionTriggers()
     _deselectedHandlers[#_deselectedHandlers + 1] = fn
     return function()
-        for i = #deselectedHandlers, 1, -1 do
+        for i = #_deselectedHandlers, 1, -1 do
             if _deselectedHandlers[i] == fn then
                 table.remove(_deselectedHandlers, i)
             end
@@ -704,6 +964,34 @@ function Bridge.UI.getInventoryBarButton(slot)
         return frame
     end
     return nil
+end
+
+---查询当前鼠标悬停所在的 UI 帧（纯本地只读；返回 frameOrNil, supported）
+---@return any|nil, boolean
+function Bridge.UI.getMouseFocusFrame()
+    local fn = japiFn("DzFrameGetMouse")
+    if fn == nil then
+        return nil, false
+    end
+    local ok, frame = pcall(fn)
+    if not ok then
+        return nil, false
+    end
+    return validFrame(frame) and frame or nil, true
+end
+
+---查询游戏窗口当前是否处于激活状态（纯本地只读；接口缺失时默认 true）
+---@return boolean
+function Bridge.UI.isWindowActive()
+    local fn = japiFn("DzIsWindowActive")
+    if fn == nil then
+        return true
+    end
+    local ok, active = pcall(fn)
+    if ok and active == false then
+        return false
+    end
+    return true
 end
 
 ---获取原生头像框架（自绘状态栏的锚点）；不可用返回 nil

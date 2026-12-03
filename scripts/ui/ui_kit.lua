@@ -293,16 +293,19 @@ function UiKit.CreateButton(opts)
 end
 
 ------------------------------------------------------------------
--- CreateDrawerTabs：L2 抽屉顶部 5 页签一键切换栏（点击回调内懒加载各模块）
+-- CreateDrawerTabs：L2 抽屉顶部 4 页签一键切换栏（点击回调内懒加载各模块）
 ------------------------------------------------------------------
 local DRAWER_TABS = {
+    { key = "pet",       label = "装备中心" },
     { key = "eqshop",    label = "装备商城" },
-    { key = "army",      label = "军团强化" },
     { key = "challenge", label = "战场挑战" },
+    { key = "army",      label = "军团强化" },
 }
 
 local function openDrawerByKey(key)
-    if key == "eqshop" then
+    if key == "pet" then
+        require("ui.panel_pet").openModal()
+    elseif key == "eqshop" then
         require("modules.shop_upgrade").openEquipShop()
     elseif key == "army" then
         require("modules.army").openModal()

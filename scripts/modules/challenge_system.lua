@@ -234,10 +234,11 @@ end
 -- 元素试炼碑
 ------------------------------------------------------------------
 
----开启元素试炼（同步回调）
+---开启元素试炼（同步回调；opts.autoTp=true 时成功后自动传送发起者）
 ---@param p player|nil 发起玩家
+---@param opts table|nil
 ---@return boolean ok
-function Challenge.startTrial(p)
+function Challenge.startTrial(p, opts)
     local cfg = ChallengesCfg.trial
     if Defense.state.isGameOver then
         return false
@@ -324,6 +325,9 @@ function Challenge.startTrial(p)
         string.format("【元素试炼碑】试炼开启！%d 秒内对石碑区域敌人完成 %d 次元素反应，全员获天赋三选一！",
             cfg.window, cfg.need)), 8)
     Bridge.Player.pingMinimap(cfg.x, cfg.y, 5, 90, 220, 230)
+    if opts ~= nil and opts.autoTp == true and p ~= nil then
+        Challenge.teleportToArena(p)
+    end
     return true
 end
 
@@ -397,10 +401,11 @@ end
 -- 秘境哥布林
 ------------------------------------------------------------------
 
----释放贪婪秘境哥布林（同步回调）
+---释放贪婪秘境哥布林（同步回调；opts.autoTp=true 时成功后自动传送发起者）
 ---@param p player|nil 发起玩家
+---@param opts table|nil
 ---@return boolean ok
-function Challenge.releaseGoblin(p)
+function Challenge.releaseGoblin(p, opts)
     local cfg = ChallengesCfg.goblin
     if Defense.state.isGameOver then
         return false
@@ -484,6 +489,9 @@ function Challenge.releaseGoblin(p)
         string.format("【贪婪秘境】运宝哥布林现身！%d 秒内击杀可获 %d 金币 + %d 洗炼石，否则它将卷款逃逸！",
             cfg.window, _goblin.gold, _goblin.stones)), 8)
     Bridge.Player.pingMinimap(cfg.x, cfg.y, 5, 250, 210, 80)
+    if opts ~= nil and opts.autoTp == true and p ~= nil then
+        Challenge.teleportToArena(p)
+    end
     return true
 end
 
@@ -588,14 +596,14 @@ local function onChalBossDeath(dyingUnit, killingUnit)
     elseif kind == "goblin" then
         if _goblin ~= nil then
             Equipment.addRerollStones(_goblin.stones)
-            -- 奖励发放：金币给击杀者，洗炼石进全队仓库（与装备洗炼同源）
+            -- 奖励发放：金币给击杀者，洗炼石发给全体在线玩家个人账户
             if killingUnit ~= nil then
                 local owner = Bridge.Player.owner(killingUnit)
                 if owner ~= nil and Bridge.Player.isUser(owner) then
                     Bridge.Player.addGold(owner, _goblin.gold)
                     Bridge.Player.msg(owner, Bridge.Util.colorText("ffdd44",
-                        string.format("贪婪秘境完成！获得 %d 金币！全队洗炼石 +%d（当前 %d）",
-                            _goblin.gold, _goblin.stones, Equipment.getRerollStones())), 6)
+                        string.format("贪婪秘境完成！获得 %d 金币！全体玩家洗炼石 +%d（当前 %d）",
+                            _goblin.gold, _goblin.stones, Equipment.getRerollStones(owner))), 6)
                 end
             end
         end
@@ -610,14 +618,17 @@ local function onChalBossDeath(dyingUnit, killingUnit)
     -- 经验挑战：击杀经验由引擎按首领等级结算，无需额外发放
 end
 
----读取挑战入口状态（HUD 挑战按钮/面板渲染用）
----@return table { gear={tier,maxTier,ready,remain}, trial={...}, goblin={...}, hasActive=boolean }
+---读取挑战入口状态（HUD 挑战按钮/面板渲染用，覆盖全部 6 项挑战）
+---@return table
 function Challenge.getEntryStates()
     local function entry(kind, cfg)
         local ready, remain = cooldownReady(kind)
         return { ready = ready, remain = remain, wave = cfg.wave, cost = cfg.cost or 0 }
     end
     return {
+        gold = entry("gold", ChallengesCfg.challenges.gold),
+        xp = entry("xp", ChallengesCfg.challenges.xp),
+        talent = entry("talent", ChallengesCfg.challenges.talent),
         gear = {
             tier = Challenge.getGearTier(),
             maxTier = Challenge.getMaxGearTier(),
@@ -659,11 +670,12 @@ function Challenge.teleportToArena(p)
     return true
 end
 
----金币直购挑战（挑战面板用；与 NPC 挑战令同管线，失败自动退款）
+---金币直购挑战（挑战面板用；与 NPC 挑战令同管线，失败自动退款；opts.autoTp=true 时成功后自动传送）
 ---@param p player
 ---@param kind string
+---@param opts table|nil
 ---@return boolean
-function Challenge.purchaseDirect(p, kind)
+function Challenge.purchaseDirect(p, kind, opts)
     local cfg = ChallengesCfg.challenges[kind]
     if cfg == nil or p == nil then
         return false
@@ -675,6 +687,10 @@ function Challenge.purchaseDirect(p, kind)
     end
     if not Challenge.purchase(p, kind) then
         -- purchase 内部已退款（含冷却/解锁/占用路径）
+        return false
+    end
+    if opts ~= nil and opts.autoTp == true then
+        Challenge.teleportToArena(p)
     end
     return true
 end
@@ -729,15 +745,21 @@ function Challenge.init()
 
     Bridge.Event.onSellItem(onSellItem)
 
-    -- 挑战面板同步通道 + 1s 心跳（试炼/哥布林倒计时与冷却计数）
+    -- 挑战面板同步通道（支持 ":tp" 后缀自动传送）+ 1s 心跳
     UiSync.register("challengeBuy", function(p, payload)
-        Challenge.purchaseDirect(p, tostring(payload or ""))
+        local raw = tostring(payload or "")
+        local kind, tpFlag = string.match(raw, "^([^:]+):(.+)$")
+        if kind ~= nil then
+            Challenge.purchaseDirect(p, kind, { autoTp = tpFlag == "tp" })
+        else
+            Challenge.purchaseDirect(p, raw)
+        end
     end)
-    UiSync.register("challengeTrial", function(p)
-        Challenge.startTrial(p)
+    UiSync.register("challengeTrial", function(p, payload)
+        Challenge.startTrial(p, { autoTp = tostring(payload or "") == "tp" })
     end)
-    UiSync.register("challengeGoblin", function(p)
-        Challenge.releaseGoblin(p)
+    UiSync.register("challengeGoblin", function(p, payload)
+        Challenge.releaseGoblin(p, { autoTp = tostring(payload or "") == "tp" })
     end)
     UiSync.register("challengeGearTier", function(p, payload)
         Challenge.setGearTier(p, tonumber(payload) or 1)
