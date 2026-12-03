@@ -165,7 +165,12 @@ function unitExt.setInvulnerable(u, flag)
     end
 end
 
----暂停/恢复单位（冻结控制）
+---查询原生暂停状态，供控制效果保留之前已有的暂停。
+function unitExt.isPaused(u)
+    return u ~= nil and u ~= 0 and jass.IsUnitPaused(u)
+end
+
+---暂停/恢复单位（由 Buff 层协调重叠控制）
 function unitExt.setPaused(u, flag)
     if u ~= nil and u ~= 0 then
         jass.PauseUnit(u, flag and true or false)

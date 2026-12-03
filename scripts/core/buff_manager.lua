@@ -133,6 +133,29 @@ local function removeFromActive(handle)
     end
 end
 
+-- 原生 PauseUnit 只有一个开关；每个带 pausesUnit 的 Buff 各持有一份。
+-- 不修改单位移速或指令。原本已经暂停的单位不由本系统恢复。
+local pausesByUnit = {}
+local function acquirePause(target)
+    local held = pausesByUnit[target]
+    if held then
+        held.count = held.count + 1
+        return
+    end
+    local owned = not Bridge.Unit.isPaused(target)
+    pausesByUnit[target] = { count = 1, owned = owned }
+    if owned then Bridge.Unit.setPaused(target, true) end
+end
+
+local function releasePause(target)
+    local held = pausesByUnit[target]
+    held.count = held.count - 1
+    if held.count > 0 then return end
+    pausesByUnit[target] = nil
+    -- 尸体可能用同一句柄复活，因此不能按 isAlive 跳过；已移除的句柄则不能写。
+    if held.owned and Bridge.Unit.typeId(target) ~= 0 then Bridge.Unit.setPaused(target, false) end
+end
+
 ---执行卸载（调 onDetach + 清索引）
 local function detach(handle)
     if handle.detached then
@@ -145,6 +168,7 @@ local function detach(handle)
         idx[handle.key] = nil
         removeUnitKey(handle.target, handle.key)
     end
+    if handle.def.pausesUnit then releasePause(handle.target) end
     detachVisual(handle)
     if handle.def.onDetach ~= nil then
         local ok, err = pcall(handle.def.onDetach, handle)
@@ -210,6 +234,7 @@ function BuffManager.apply(target, def)
     idx[def.key] = handle
     addUnitKey(target, def.key)
     _active[#_active + 1] = handle
+    if def.pausesUnit then acquirePause(target) end -- 同 key 刷新走前面的分支，不重复持有
     if def.onAttach ~= nil then
         local ok, err = pcall(def.onAttach, handle)
         if not ok then

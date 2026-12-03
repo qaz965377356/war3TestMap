@@ -189,9 +189,9 @@ local function applyFreeze(target, seconds)
     BuffManager.apply(target, {
         key = KEY_FROZEN,
         duration = seconds,
+        pausesUnit = true,
         data = {},
         onAttach = function(handle)
-            Bridge.Unit.setPaused(handle.target, true)
             Bridge.Unit.setVertexColor(handle.target, 110, 190, 255, 255)
             handle.data.iceFx = Bridge.Effect.attach([[Abilities\Spells\Undead\FrostArmor\FrostArmorTarget.mdl]],
                 handle.target, "origin")
@@ -201,8 +201,7 @@ local function applyFreeze(target, seconds)
                 Bridge.Effect.destroy(handle.data.iceFx)
                 handle.data.iceFx = nil
             end
-            if Bridge.Unit.isAlive(handle.target) then
-                Bridge.Unit.setPaused(handle.target, false)
+            if Bridge.Unit.typeId(handle.target) ~= 0 then
                 Bridge.Unit.setVertexColor(handle.target, 255, 255, 255, 255)
             end
         end,
