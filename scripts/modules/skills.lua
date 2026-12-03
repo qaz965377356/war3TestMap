@@ -1091,7 +1091,14 @@ end
 
 ---初始化自定义技能事件及单位死亡清理
 function Skills.init()
+    local mountain = require "modules.skills.hero_mountain"
+    local mountainType = Bridge.Util.s2id("Hmkg")
+    mountain.init()
     Bridge.Event.onSpellEffect(Config.skills.q, function(caster, _, tx, ty)
+        -- 共用通魔槽和冷却，只在山丘之王自己的施法事件上替换陨星。
+        if Bridge.Unit.typeId(caster) == mountainType then
+            return mountain.cast(caster, tx, ty)
+        end
         castBlazingMeteor(caster, tx, ty)
     end)
     Bridge.Event.onSpellEffect(Config.skills.w, function(caster, _, tx, ty)

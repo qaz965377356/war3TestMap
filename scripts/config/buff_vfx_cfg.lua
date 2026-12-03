@@ -39,6 +39,12 @@ BuffVfxCfg.visuals = {
             light = { name = "光附着", icon = [[ReplaceableTextures\CommandButtons\BTNHolyBolt.blp]] },
         },
     },
+    -- 命中演出由截阵飞锤播放，状态栏只展示停步及剩余时间。
+    mountain_stagger = {
+        name = "截阵停步", kind = "debuff", managed = true,
+        icon = [[ReplaceableTextures\CommandButtons\BTNStormBolt.blp]],
+        tip = "被截阵飞锤命中，暂时无法行动",
+    },
     -- 冻结（水+冰反应；特效与暂停由元素系统自管）
     element_frozen = {
         name = "冻结", kind = "debuff", managed = true,

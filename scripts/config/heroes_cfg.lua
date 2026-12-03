@@ -67,7 +67,7 @@ HeroesCfg.heroSelect = {
             tag = "力量 · 坦克",
             primary = "str",
             icon = [[ReplaceableTextures\CommandButtons\BTNHeroMountainKing.blp]],
-            desc = "厚血高甲，前排吸收伤害。",
+            desc = "Q 直线锤击截击精英，短暂阻止敌人行动；适合回防主攻路。",
             attrs = { str = 26, agi = 14, int = 16 },
             stats = { maxHp = 1100, maxMana = 240, damage = 38, armor = 6, moveSpeed = 280 },
             passive = "A024",

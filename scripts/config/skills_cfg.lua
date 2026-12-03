@@ -10,6 +10,13 @@ SkillsCfg.skills = {
     r = "A004", -- 星辰天罚
 }
 
+-- 山丘之王复用 A001 的点选与冷却；结算范围以地图距离计，停步时长以秒计。
+SkillsCfg.mountainQ = {
+    name = "截阵飞锤", icon = [[ReplaceableTextures\CommandButtons\BTNStormBolt.blp]],
+    length = 640, halfWidth = 90, stopSeconds = 0.4,
+    baseDamage = 90, perLevel = 16, perStr = 2.0,
+}
+
 -- 自定义技能基础冷却（与物编 Cool1 一致），冷却缩减按此基数缩放
 -- 覆盖全部 12 个自定义英雄技能（三套 Q/W/E/R），对未习得技能安全跳过
 SkillsCfg.skillCooldowns = {
