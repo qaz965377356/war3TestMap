@@ -6,8 +6,8 @@
 
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
-local Defense = require "modules.defense"
-local Config = require "config.init"
+local Match = require "core.match_state"
+local SkillsConfig = require "config.skills_cfg"
 local ItemsConfig = require "config.items_cfg"
 
 ---@class CdrManager
@@ -43,8 +43,9 @@ end
 ---初始化：施法监听 + CDR 重挂计划 + 施法事件派发
 function CdrManager.init()
     Bridge.Event.onSpellEffect(nil, function(caster, abilId)
+        if Match.isOver() then return end
         local idStr = Bridge.Util.id2s(abilId)
-        local baseCd = Config.skillCooldowns ~= nil and Config.skillCooldowns[idStr] or nil
+        local baseCd = SkillsConfig.skillCooldowns[idStr]
         local pid = _getHeroPid ~= nil and _getHeroPid(caster) or nil
 
         -- 派发 ON_SPELL_CAST（施法联动天赋 / 白板技能派发 / 统计的统一挂点）
@@ -57,7 +58,7 @@ function CdrManager.init()
         })
 
         -- CDR 兜底：仅对已知基础冷却的自定义技能生效
-        if pid == nil or baseCd == nil or Defense.state.isGameOver then
+        if pid == nil or baseCd == nil or Match.isOver() then
             return
         end
         local cdr = CdrManager.getHeroCdr(pid)
@@ -85,7 +86,7 @@ function CdrManager.init()
         end
         plans[idStr] = Bridge.Timer.after(baseCd * (1 - cdr / 100), function()
             plans[idStr] = nil
-            if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+            if Match.isOver() or not Bridge.Unit.isAlive(caster) then
                 return
             end
             Bridge.Unit.removeAbility(caster, abilId)

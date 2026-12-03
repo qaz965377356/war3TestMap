@@ -9,7 +9,7 @@
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
 local BuffManager = require "core.buff_manager"
-local Defense = require "modules.defense"
+local Match = require "core.match_state"
 
 ---@class GameElements
 local Elements = {}
@@ -163,7 +163,7 @@ function Elements.getReaction(a, b)
 end
 
 local function canReact(target)
-    return not Defense.state.isGameOver
+    return not Match.isOver()
         and Bridge.Unit.isAlive(target)
         and not Bridge.Unit.isStructure(target)
 end

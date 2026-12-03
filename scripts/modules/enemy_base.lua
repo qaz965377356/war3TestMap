@@ -274,10 +274,14 @@ local function updateLaneCrypts()
         return
     end
     local waveCfg = Config.waves[wave]
-    local groups = waveCfg ~= nil and waveCfg.groups or nil
-    if groups == nil or #groups == 0 then
-        return
+    if waveCfg == nil or waveCfg.groups == nil then return end
+    -- BOSS 仅由波次导演生成；地穴在普通/精英组内轮转，纯 BOSS 波不派援军。
+    local groups = {}
+    for i = 1, #waveCfg.groups do
+        local group = waveCfg.groups[i]
+        if not group.isBoss then groups[#groups + 1] = group end
     end
+    if #groups == 0 then return end
     local sm = EnemyScaling.getSpawnMult()
     _laneTick = _laneTick + 1
     local interval = math.max(7.0, 16.0 - wave * 1.2)
@@ -567,6 +571,7 @@ end
 ---@param dyingUnit unit
 ---@param killingUnit unit
 local function onEnemyDeath(dyingUnit, killingUnit)
+    if Defense.state.isGameOver then return end
     if dyingUnit == _necropolis then
         _necropolis = nil
         Defense.onVictory()

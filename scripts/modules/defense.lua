@@ -3,6 +3,7 @@
 
 local Bridge = require "bridge.engine_bridge"
 local Config = require "config.init"
+local Match = require "core.match_state"
 
 ---@class GameDefense
 local Defense = {}
@@ -25,6 +26,13 @@ Defense.state = {
 }
 
 local _lastAlertClock = -999
+local _getLiveTowerCount
+
+---由防守组合根注入全队存活塔查询，避免 Defense 与 Commands 相互加载。
+---@param getCount fun():integer
+function Defense.bindLiveTowerCount(getCount)
+    _getLiveTowerCount = getCount
+end
 
 ---统计当前全员已额外建造的防御塔总数
 ---@return integer
@@ -62,7 +70,7 @@ function Defense.refreshBoard()
     board:setCell(2, 2, hpText)
     board:setCell(3, 2, tostring(st.aliveMonsters))
     board:setCell(4, 2, tostring(st.totalKills))
-    board:setCell(5, 2, string.format("%d 座 (限%d/人)", countTotalBuiltTowers(), Config.costs.maxTowersPerPlayer))
+    board:setCell(5, 2, string.format("%d 座", _getLiveTowerCount and _getLiveTowerCount() or 0))
 
     if st.isGameOver then
         return false
@@ -79,7 +87,7 @@ local function createScoreBoard()
     board:setCell(2, 1, Bridge.Util.colorText("66ff66", "基地生命"))
     board:setCell(3, 1, Bridge.Util.colorText("ff6666", "场上怪物"))
     board:setCell(4, 1, Bridge.Util.colorText("66ccff", "总击杀数"))
-    board:setCell(5, 1, Bridge.Util.colorText("ffaa44", "已建箭塔"))
+    board:setCell(5, 1, Bridge.Util.colorText("ffaa44", "存活箭塔"))
     board:setCell(6, 1, Bridge.Util.colorText("cc88ff", "最高战力"))
     board:setCell(7, 1, Bridge.Util.colorText("ffdd44", "悬赏任务"))
     board:setCell(8, 1, Bridge.Util.colorText("cccccc", "快捷操作"))
@@ -139,43 +147,36 @@ local function spawnBaseStructures()
     Defense.state.fountainUnit = fountain
 end
 
----触发防守胜利
+---保留旧调用入口；己方基地和敌方主城竞争同一个一次性终态。
 function Defense.onVictory()
-    local st = Defense.state
-    if st.isGameOver then
-        return
-    end
-    st.isGameOver = true
-    st.wavePhase = "已胜利"
-    Defense.refreshBoard()
-
-    local hp = Bridge.Unit.isAlive(st.baseUnit) and math.floor(Bridge.Unit.getHp(st.baseUnit) + 0.5) or 0
-    Bridge.Player.broadcast(
-        Bridge.Util.colorText("33ff66", "【胜利】")
-            .. string.format(" 敌方亡灵主城已被摧毁！总击杀 %d，基地剩余生命 %d。", st.totalKills, hp),
-        20
-    )
-    Bridge.Effect.burst(Config.hero.levelupModel, Config.base.x, Config.base.y)
-    Bridge.Log.info("[Defense] 防守胜利, totalKills=", st.totalKills, "baseHp=", hp)
+    return Match.finish("victory")
 end
 
----触发防守失败
 function Defense.onDefeat()
+    return Match.finish("defeat")
+end
+
+-- isGameOver 是旧波次/装备/HUD 的兼容投影；无论由哪个入口 finish，先同步它再刷新表现。
+Match.onFinish(function(result)
     local st = Defense.state
-    if st.isGameOver then
-        return
-    end
     st.isGameOver = true
-    st.wavePhase = "已失败"
+    st.wavePhase = result == "victory" and "已胜利" or result == "defeat" and "已失败" or "已结束"
     Defense.refreshBoard()
 
-    Bridge.Player.broadcast(
-        Bridge.Util.colorText("ff3333", "【防守失败】")
-            .. string.format(" 基地已被摧毁！坚持到第 %d/%d 波，总击杀 %d。", st.currentWave, st.totalWaves, st.totalKills),
-        20
-    )
-    Bridge.Log.info("[Defense] 防守失败, wave=", st.currentWave, "totalKills=", st.totalKills)
-end
+    if result == "victory" then
+        local hp = Bridge.Unit.isAlive(st.baseUnit) and math.floor(Bridge.Unit.getHp(st.baseUnit) + 0.5) or 0
+        Bridge.Player.broadcast(
+            Bridge.Util.colorText("33ff66", "【胜利】")
+                .. string.format(" 敌方亡灵主城已被摧毁！总击杀 %d，基地剩余生命 %d。", st.totalKills, hp), 20)
+        Bridge.Effect.burst(Config.hero.levelupModel, Config.base.x, Config.base.y)
+        Bridge.Log.info("[Defense] 防守胜利, totalKills=", st.totalKills, "baseHp=", hp)
+    elseif result == "defeat" then
+        Bridge.Player.broadcast(
+            Bridge.Util.colorText("ff3333", "【防守失败】")
+                .. string.format(" 基地已被摧毁！坚持到第 %d/%d 波，总击杀 %d。", st.currentWave, st.totalWaves, st.totalKills), 20)
+        Bridge.Log.info("[Defense] 防守失败, wave=", st.currentWave, "totalKills=", st.totalKills)
+    end
+end)
 
 ---初始化防守场景与全局事件
 function Defense.init()

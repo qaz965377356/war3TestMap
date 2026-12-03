@@ -1,13 +1,10 @@
 ---开局英雄选择模块
----玩家在中央面板或聊天指令中选择英雄，最多 60 秒；全员选定或超时后统一创建英雄并开启进攻
+---玩家在中央面板或聊天指令中选择英雄，最多 60 秒；全员选定或超时后统一创建英雄并通知当前模式
 ---UI 点击仅通过 Bridge.Sync 广播，真正的状态变更与英雄创建全部在同步回调中执行
 
 local Bridge = require "bridge.engine_bridge"
 local UiSync = require "core.ui_sync"
-local Config = require "config.init"
-local Hero = require "modules.hero_system"
-local Waves = require "modules.wave_director"
-local UIPanel = require "ui.hud_tactics_bar"
+local HeroSelectConfig = require("config.heroes_cfg").heroSelect
 local UIStyle = require "ui.ui_style"
 local UiLayout = require "config.ui_layout_cfg"
 local UiKit = require "ui.ui_kit"
@@ -15,7 +12,8 @@ local UiKit = require "ui.ui_kit"
 ---@class GameHeroSelect
 local HeroSelect = {}
 
-local SELECT_TIME = Config.heroSelect.timeLimit or 60
+local SELECT_TIME = HeroSelectConfig.timeLimit or 60
+local _onReady, _createHero
 
 ---@type table<integer, integer> 玩家索引 -> 英雄选项序号
 local _picked = {}
@@ -74,7 +72,7 @@ end
 ---获取英雄候选列表
 ---@return table[]
 local function getOptions()
-    return Config.heroSelect.options
+    return HeroSelectConfig.options
 end
 
 ---统计在线玩家选择进度
@@ -390,7 +388,7 @@ local function handlePick(p, idx)
     checkAllPicked()
 end
 
----结束选人：统一创建英雄并开启进攻
+---结束选人：统一创建英雄后，仅通知模式一次（无人时直接就绪）
 ---@param isTimeout boolean 是否为超时结束
 finishSelection = function(isTimeout)
     if _finished then
@@ -414,8 +412,9 @@ finishSelection = function(isTimeout)
     _uiStatus = nil
 
     local options = getOptions()
-    local autoCount = 0
+    local autoCount, total = 0, 0
     Bridge.Player.forEachUser(function(p, pid)
+        total = total + 1
         local idx = _picked[pid]
         if idx == nil then
             idx = (pid % #options) + 1
@@ -424,11 +423,13 @@ finishSelection = function(isTimeout)
         end
         local option = options[idx]
         if option ~= nil then
-            Hero.createForPlayer(p, option)
+            _createHero(p, option)
         end
     end)
 
-    if autoCount > 0 then
+    if total == 0 then
+        Bridge.Log.warn("[HeroSelect] 无在线玩家，直接开启战斗")
+    elseif autoCount > 0 then
         Bridge.Player.broadcast(
             Bridge.Util.colorText("ffaa33", string.format("选人结束！已为 %d 名未选择玩家自动分配英雄。", autoCount)),
             8
@@ -437,17 +438,7 @@ finishSelection = function(isTimeout)
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "所有在线玩家已完成英雄选择，战斗开始！"), 8)
     end
 
-    UIPanel.init()
-    local TopBar = require "ui.hud_top_bar"
-    TopBar.init()
-    local BattleCard = require "ui.hud_battle_card"
-    BattleCard.init()
-    local HeroStatus = require "ui.panel_hero_status"
-    HeroStatus.init()
-    local ChallengeUI = require "ui.panel_challenge"
-    ChallengeUI.open()
-    ChallengeUI.close() -- 预创建进复用池
-    Waves.start()
+    _onReady()
 
     Bridge.Log.info("[HeroSelect] 选人结束, 超时=", isTimeout, "自动分配=", autoCount)
 end
@@ -492,11 +483,15 @@ local function startTimers()
     end)
 end
 
----启动英雄选择流程
-function HeroSelect.start()
+---启动英雄选择流程（两个回调均在同步上下文执行）
+---@param onReady fun() 英雄均已创建或没有在线玩家
+---@param createHero fun(player:player, option:table) 模式的英雄创建入口
+function HeroSelect.start(onReady, createHero)
     if _started then
         return
     end
+    assert(type(onReady) == "function" and type(createHero) == "function", "HeroSelect requires onReady and createHero")
+    _onReady, _createHero = onReady, createHero
     _started = true
 
     UiSync.register("heroPick", function(p, payload)
@@ -524,19 +519,7 @@ function HeroSelect.start()
     end)
 
     if total == 0 then
-        _finished = true
-        UIPanel.init()
-    local TopBar = require "ui.hud_top_bar"
-    TopBar.init()
-    local BattleCard = require "ui.hud_battle_card"
-    BattleCard.init()
-    local HeroStatus = require "ui.panel_hero_status"
-    HeroStatus.init()
-    local ChallengeUI = require "ui.panel_challenge"
-    ChallengeUI.open()
-    ChallengeUI.close() -- 预创建进复用池
-        Waves.start()
-        Bridge.Log.warn("[HeroSelect] 无在线玩家，直接开启战斗")
+        finishSelection(false)
         return
     end
 

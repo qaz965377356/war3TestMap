@@ -13,19 +13,14 @@
 
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
-local Defense = require "modules.defense"
+local Match = require "core.match_state"
 local Elements = require "core.element_system"
 
 ---@class GameDamage
 local Damage = {}
 
----系统伤害守卫（延迟 require equipment，避免模块循环加载）
----守卫期间普攻落地事件不结算，防止系统伤害被误判为普攻形成递归
----@param on boolean
-local function systemGuard(on)
-    local Equipment = require "modules.equip_system"
-    Equipment.markSystemDamage(on)
-end
+---@type fun(on:boolean)|nil 可选的普攻落地守卫；只由实际安装了监听的系统注入
+local _systemGuard
 
 ---伤害类型
 Damage.TYPE_PHYSICAL = "physical" -- 物理英雄攻击（引擎护甲减免）
@@ -46,10 +41,22 @@ local _getAttackPower = nil
 ---@param getStats fun(pid:integer):table
 ---@param getHeroPid fun(hero:unit):integer|nil
 ---@param getAttackPower fun(hero:unit):number
-function Damage.bind(getStats, getHeroPid, getAttackPower)
+---@param markSystemDamage fun(on:boolean)|nil 原生普攻落地守卫（未安装装备时可省略）
+function Damage.bind(getStats, getHeroPid, getAttackPower, markSystemDamage)
     _getStats = getStats
     _getHeroPid = getHeroPid
     _getAttackPower = getAttackPower
+    _systemGuard = markSystemDamage
+end
+
+-- 只包住引擎扣血：同步落地回调不应把系统伤害当成普攻；异常也必须释放同一层守卫。
+local function guardedHit(hit, ...)
+    local guard = _systemGuard
+    if guard == nil then return hit(...) end
+    guard(true)
+    local ok, err = pcall(hit, ...)
+    guard(false)
+    if not ok then error(err, 0) end
 end
 
 ---物理暴击 roll（普攻落地事件与框架路径共用同一判定）
@@ -131,10 +138,11 @@ end
 
 ---管线主体（fire 的内部实现，pcall 保护确保深度计数必然回退）
 ---@param ctx table DamageContext
----@return number 实际结算伤害（引擎护甲减免前）
+---@return number|nil 实际结算伤害（引擎护甲减免前）；nil 表示钩子已结束对局，本次未落地
 local function runPipeline(ctx)
     -- 1) ON_DAMAGE_PRE：护盾吸收 / 增减伤 / 元素转化（订阅方可修改 ctx.amount / ctx.element / ctx.cancel）
     EventBus.emit("ON_DAMAGE_PRE", ctx)
+    if Match.isOver() then return nil end
     if ctx.cancel then
         return 0
     end
@@ -163,13 +171,13 @@ local function runPipeline(ctx)
     ctx.finalAmount = amount
 
     -- 4) 引擎结算（护甲按攻击/伤害类型由引擎减免；守卫期内不触发普攻落地判定）
-    systemGuard(true)
+    -- 元素反应回调也可能结束对局；此时尚未扣血，不派发伤后钩子。
+    if Match.isOver() then return nil end
     if ctx.damageType == Damage.TYPE_TRUE then
-        Bridge.Unit.damageTrue(ctx.source, ctx.target, amount)
+        guardedHit(Bridge.Unit.damageTrue, ctx.source, ctx.target, amount)
     else
-        Bridge.Unit.damage(ctx.source, ctx.target, amount, ctx.damageType ~= Damage.TYPE_PHYSICAL)
+        guardedHit(Bridge.Unit.damage, ctx.source, ctx.target, amount, ctx.damageType ~= Damage.TYPE_PHYSICAL)
     end
-    systemGuard(false)
 
     -- 5) 元素附着（反应已消耗旧附着时，本次元素仍会附着）
     Elements.afterDamage(ctx.target, ctx.element)
@@ -195,7 +203,7 @@ function Damage.fire(opts)
     if amount <= 0 or source == nil or source == 0 or target == nil or target == 0 then
         return 0
     end
-    if Defense.state.isGameOver
+    if Match.isOver()
         or not Bridge.Unit.isAlive(source)
         or not Bridge.Unit.isAlive(target)
         or not Bridge.Unit.isEnemy(target, Bridge.Player.owner(source)) then
@@ -228,6 +236,7 @@ function Damage.fire(opts)
         Bridge.Log.error("[Damage] 管线执行异常: " .. tostring(settled))
         return 0
     end
+    if settled == nil then return 0 end
 
     -- 6) 伤害数字：白=普通 蓝=法术暴击 红=物理暴击；上半圆随机方向漂浮，1.5s 渐隐
     if not ctx.silent and settled >= 1 then

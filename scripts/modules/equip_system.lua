@@ -2347,7 +2347,7 @@ function Equipment.init()
     end)
 
     -- 向统一伤害框架注入属性查询通道（暴击/吸血/攻击力估算共用一套计算）
-    Damage.bind(buildStats, Equipment.getHeroPid, computeAttackPower)
+    Damage.bind(buildStats, Equipment.getHeroPid, computeAttackPower, Equipment.markSystemDamage)
 
     -- 冷却缩减（CDR）移交 core.cdr_manager 统一实现（含 ON_SPELL_CAST 事件派发）
     CdrManager.bind(buildStats, Equipment.getHeroPid)
