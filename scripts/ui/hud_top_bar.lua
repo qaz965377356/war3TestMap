@@ -245,8 +245,7 @@ local function refresh()
         if ev.total ~= nil and ev.total > 0 then
             ratio = 1 - (ev.remain / ev.total)
         else
-            local totalSpan = 6.0
-            ratio = 1 - math.max(0, ev.expireAt - os.clock()) / totalSpan
+            ratio = 1 - ev.secondsLeft / ev.duration
         end
         _banner.progress.setRatio(ratio)
         _banner.box.setVisible(true)

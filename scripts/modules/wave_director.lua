@@ -52,8 +52,6 @@ local _bossUnit = nil
 local _spawningFinished = false
 ---@type table[] 本波词缀列表（1~2 个）
 local _waveAffixes = {}
----@type integer 事件横幅活跃 tick（事件状态机）
-local _eventBannerTick = 0
 
 local startCountdown -- 前向声明（checkWaveClear 在其后引用）
 
@@ -66,7 +64,7 @@ local _raidUnits = {}
 local _raidList = {}
 local _raidPingTick = 0
 local _raidRemain = 0
----@type table|nil 当前事件横幅数据（供 HUD：{ key, name, desc, x, y, expireAt, total, remain }）
+---@type table|nil 当前事件横幅数据（供 HUD：{ key, name, desc, x, y, secondsLeft, duration, total, remain }）
 local _activeEvent = nil
 
 ---设置事件横幅（HUD 顶栏读取；instant 事件展示 6 秒）
@@ -77,7 +75,8 @@ local function setEventBanner(key, name, desc, x, y, duration, total)
         desc = desc,
         x = x,
         y = y,
-        expireAt = os.clock() + (duration or 6.0),
+        duration = duration or 6,
+        secondsLeft = duration or 6,
         total = total,
         remain = total,
     }
@@ -208,15 +207,7 @@ end
 ---读取当前事件横幅数据（HUD 顶栏渲染用；过期/结束返回 nil）
 ---@return table|nil
 function Waves.getActiveEvent()
-    local ev = _activeEvent
-    if ev == nil then
-        return nil
-    end
-    if os.clock() >= ev.expireAt or (ev.total ~= nil and ev.total > 0 and ev.remain <= 0) then
-        _activeEvent = nil
-        return nil
-    end
-    return ev
+    return _activeEvent -- 本地 HUD 查询只读；生命周期只能由同步心跳/死亡事件推进
 end
 
 ------------------------------------------------------------------
@@ -364,6 +355,11 @@ end
 local function eliteTick()
     if Defense.state.isGameOver then
         return false
+    end
+    -- 波次随机事件是否占用窗口是共享状态，不能由某个客户端刷新 HUD 来清理。
+    if _activeEvent ~= nil then
+        _activeEvent.secondsLeft = math.max(0, _activeEvent.secondsLeft - 1)
+        if _activeEvent.secondsLeft == 0 then _activeEvent = nil end
     end
     -- 突袭事件期间追踪存活突袭兵实时坐标并周期闪烁小地图信号
     if _activeEvent ~= nil and _activeEvent.key == "raid" then
@@ -815,6 +811,7 @@ end
 ---@param dyingUnit unit
 ---@param killingUnit unit
 local function onUnitDeath(dyingUnit, killingUnit)
+    if Defense.state.isGameOver then return end
     -- 突袭单位（随机事件）：独立结算，不计清波
     local raidBounty = _raidUnits[dyingUnit]
     if raidBounty ~= nil then
@@ -829,6 +826,7 @@ local function onUnitDeath(dyingUnit, killingUnit)
         if _activeEvent ~= nil and _activeEvent.key == "raid" then
             _activeEvent.remain = _raidRemain
             if _raidRemain <= 0 then
+                _activeEvent = nil
                 Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【随机事件 · 敌方突袭】突袭部队已全歼！"), 5)
             end
         end
