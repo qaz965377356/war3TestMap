@@ -1,0 +1,2035 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>烈阳守望 · 对称地形设计器</title>
+<style>
+  :root { --bg: #0f131a; --panel: #171d27; --border: #2c374b; --gold: #f0c96b; --text: #e6ecf5; --muted: #93a1b8; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; background: var(--bg); color: var(--text); display: grid; grid-template-columns: 360px 1fr; height: 100vh; overflow: hidden; }
+  aside { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; padding: 14px; gap: 10px; overflow: hidden; }
+  h1 { margin: 0; font-size: 16px; color: var(--gold); letter-spacing: 0.5px; }
+  .sub { font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 12px; background: #11161f; padding: 8px; border-radius: 6px; border: 1px solid var(--border); }
+  .toggles label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { background: #263142; color: var(--text); border: 1px solid #3c4b66; border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+  button.primary { background: #6b5320; border-color: var(--gold); color: #fff5d6; }
+  textarea { flex: 1; width: 100%; background: #0c1016; color: #c7d4ea; border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; resize: none; }
+  main { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; background: radial-gradient(circle at center, #18202c 0%, #0d1016 100%); }
+  canvas { max-width: calc(100vh - 80px); max-height: calc(100vh - 80px); width: 100%; height: auto; aspect-ratio: 1 / 1; border: 1px solid #3a465c; border-radius: 8px; box-shadow: 0 18px 48px rgba(0,0,0,0.55); cursor: crosshair; }
+  .hud { margin-top: 10px; font-size: 12px; color: var(--gold); background: rgba(16, 20, 28, 0.85); border: 1px solid var(--border); padding: 6px 12px; border-radius: 999px; }
+  .err { color: #ff7a7a; font-size: 12px; min-height: 16px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>烈阳守望 · 对称地形设计器</h1>
+  <div class="sub">编辑下方蓝图 JSON 后点「应用预览」即可实时查看对称地貌、运河石桥、可建塔区与地标净空；导出 JSON 替换 <code>docs/terrain/blueprint_sunwatch_symmetric.json</code> 后运行 <code>python3 docs/py/terrain_designer.py --bake --preview</code> 烘焙。</div>
+  <div class="toggles">
+    <label><input type="checkbox" id="lyTerrain" checked /> 12 槽地砖</label>
+    <label><input type="checkbox" id="lyCanal" checked /> 运河与三桥</label>
+    <label><input type="checkbox" id="lyBlight" checked /> 北境荒芜</label>
+    <label><input type="checkbox" id="lyDoodads" checked /> 镜像装饰物</label>
+    <label><input type="checkbox" id="lyRegions" checked /> W3R 区域框</label>
+    <label><input type="checkbox" id="lyLandmarks" checked /> 玩法地标与净空</label>
+    <label><input type="checkbox" id="lyAxis" checked /> X=0 对称轴</label>
+  </div>
+  <div class="btns">
+    <button class="primary" id="btnApply">应用预览</button>
+    <button id="btnReset">重置蓝图</button>
+    <button id="btnDownload">导出 JSON</button>
+  </div>
+  <div class="err" id="errBox"></div>
+  <textarea id="jsonInput" spellcheck="false"></textarea>
+</aside>
+<main>
+  <canvas id="mapCanvas" width="832" height="832"></canvas>
+  <div class="hud" id="hoverHud">移动鼠标查看世界坐标、地砖、水体、悬崖与最近地标</div>
+</main>
+<script>
+const INITIAL_BP = {
+  "name": "烈阳守望 · 宏伟石砌对称要塞（方向 A）",
+  "version": 1,
+  "grid": {
+    "cells": 52,
+    "tile_size": 128,
+    "origin": [
+      -3328.0,
+      -3328.0
+    ],
+    "tileset": "L",
+    "ground_tiles": [
+      "Ldrt",
+      "Ldro",
+      "Lrok",
+      "Lgrs",
+      "Lgrd",
+      "Yhdg",
+      "Vcbp",
+      "Ybtl",
+      "Ysqd",
+      "Yrtl",
+      "Ywmb",
+      "Yblm"
+    ],
+    "cliff_tiles": [
+      "CLdi",
+      "CLgr"
+    ],
+    "base_z": 256.0,
+    "water_z": 192.0,
+    "riverbed_z": 96.0
+  },
+  "symmetry": {
+    "axis_x": 0.0,
+    "enforce_mirror": true
+  },
+  "shadows": {
+    "sun_dir_xy": [
+      -0.7071,
+      0.7071
+    ],
+    "cliff_cast_cells": 3,
+    "tree_shadow_radius": 115.0,
+    "tree_shadow_offset": [
+      55.0,
+      -55.0
+    ]
+  },
+  "cliffs": {
+    "perimeter_rings": 2,
+    "bastions": [
+      {
+        "name": "north_corner_bastion",
+        "x_abs_min": 2688.0,
+        "y_min": 2432.0,
+        "y_max": 3328.0,
+        "cliff_tex": 1
+      },
+      {
+        "name": "south_corner_bastion",
+        "x_abs_min": 2560.0,
+        "y_min": -3328.0,
+        "y_max": -2432.0,
+        "cliff_tex": 1
+      },
+      {
+        "name": "mid_flank_buttress",
+        "x_abs_min": 2816.0,
+        "y_min": 768.0,
+        "y_max": 1408.0,
+        "cliff_tex": 1
+      }
+    ]
+  },
+  "canal": {
+    "water_y_min": 832.0,
+    "water_y_max": 1344.0,
+    "bank_slope_pad": 192.0,
+    "bridges": [
+      {
+        "name": "center_royal_bridge",
+        "x_center": 0.0,
+        "half_width": 448.0,
+        "y_min": 704.0,
+        "y_max": 1472.0,
+        "arch_z": 18.0,
+        "deck_tile": "Ysqd",
+        "axis_tile": "Ywmb",
+        "axis_half_width": 128.0,
+        "curb_tile": "Ybtl",
+        "curb_width": 128.0,
+        "plaza_tile": "Yrtl"
+      },
+      {
+        "name": "flank_stone_bridge",
+        "x_center": 2112.0,
+        "mirror": true,
+        "half_width": 320.0,
+        "y_min": 704.0,
+        "y_max": 1472.0,
+        "arch_z": 16.0,
+        "deck_tile": "Ysqd",
+        "axis_tile": "Ywmb",
+        "axis_half_width": 96.0,
+        "curb_tile": "Ybtl",
+        "curb_width": 96.0,
+        "plaza_tile": "Yrtl"
+      }
+    ]
+  },
+  "blight": {
+    "y_full": 1920.0,
+    "y_edge": 1600.0,
+    "flank_x_abs_min": 1728.0,
+    "flank_y_min": 1536.0
+  },
+  "elevations": [
+    {
+      "name": "northern_undead_terrace",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 2592.0,
+      "hx": 1344.0,
+      "hy": 384.0,
+      "z_offset": 64.0,
+      "ramp_width": 256.0
+    },
+    {
+      "name": "flank_crypt_terrace",
+      "shape": "rect",
+      "cx": 2350.0,
+      "cy": 1824.0,
+      "hx": 384.0,
+      "hy": 288.0,
+      "mirror": true,
+      "z_offset": 28.0,
+      "ramp_width": 192.0
+    },
+    {
+      "name": "central_sun_citadel_dais",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -352.0,
+      "hx": 704.0,
+      "hy": 608.0,
+      "z_offset": 40.0,
+      "ramp_width": 256.0
+    },
+    {
+      "name": "flank_courtyard_dais",
+      "shape": "circle",
+      "cx": 1280.0,
+      "cy": -330.0,
+      "radius": 448.0,
+      "mirror": true,
+      "z_offset": 24.0,
+      "ramp_width": 192.0
+    },
+    {
+      "name": "south_ally_garrison_terrace",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -2350.0,
+      "hx": 1280.0,
+      "hy": 352.0,
+      "z_offset": 16.0,
+      "ramp_width": 192.0
+    }
+  ],
+  "tile_layers": [
+    {
+      "name": "base_meadow",
+      "shape": "full",
+      "tile": "Lgrs",
+      "var_mode": "noise"
+    },
+    {
+      "name": "park_dark_grass_outer",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 0.0,
+      "hx": 2944.0,
+      "hy": 2944.0,
+      "tile": "Lgrd",
+      "var_mode": "noise"
+    },
+    {
+      "name": "north_battlefield_meadow",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 1856.0,
+      "hx": 2816.0,
+      "hy": 384.0,
+      "tile": "Lgrs",
+      "var_mode": "noise"
+    },
+    {
+      "name": "south_meadow_lawns",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -1152.0,
+      "hx": 2688.0,
+      "hy": 1600.0,
+      "tile": "Lgrs",
+      "var_mode": "noise"
+    },
+    {
+      "name": "central_meadow_quadrants",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -256.0,
+      "hx": 2432.0,
+      "hy": 768.0,
+      "tile": "Lgrs",
+      "var_mode": "noise"
+    },
+    {
+      "name": "cliff_footing_rock",
+      "shape": "perimeter_band",
+      "inner_offset": 384.0,
+      "tile": "Lrok",
+      "var_mode": "noise"
+    },
+    {
+      "name": "undead_fort_dark_rim",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 2560.0,
+      "hx": 1408.0,
+      "hy": 448.0,
+      "tile": "Lrok",
+      "var_mode": "noise"
+    },
+    {
+      "name": "undead_fort_brick_frame",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 2560.0,
+      "hx": 1216.0,
+      "hy": 384.0,
+      "tile": "Ybtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "undead_fort_black_marble",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 2560.0,
+      "hx": 1088.0,
+      "hy": 320.0,
+      "tile": "Yblm",
+      "var_mode": "clean"
+    },
+    {
+      "name": "undead_fort_inner_trim",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 2592.0,
+      "hx": 320.0,
+      "hy": 288.0,
+      "tile": "Ybtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "undead_portal_sanctum",
+      "shape": "circle",
+      "cx": 0.0,
+      "cy": 2800.0,
+      "radius": 224.0,
+      "tile": "Yblm",
+      "var_mode": "clean"
+    },
+    {
+      "name": "lane_crypt_pad_mid_outer",
+      "shape": "octagon",
+      "cx": 0.0,
+      "cy": 1984.0,
+      "radius": 384.0,
+      "tile": "Ybtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "lane_crypt_pad_mid_inner",
+      "shape": "octagon",
+      "cx": 0.0,
+      "cy": 1984.0,
+      "radius": 256.0,
+      "tile": "Yblm",
+      "var_mode": "clean"
+    },
+    {
+      "name": "lane_crypt_pad_flank_outer",
+      "shape": "octagon",
+      "cx": 2350.0,
+      "cy": 1824.0,
+      "radius": 384.0,
+      "mirror": true,
+      "tile": "Ybtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "lane_crypt_pad_flank_inner",
+      "shape": "octagon",
+      "cx": 2350.0,
+      "cy": 1824.0,
+      "radius": 256.0,
+      "mirror": true,
+      "tile": "Yblm",
+      "var_mode": "clean"
+    },
+    {
+      "name": "ring_road_trim",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 416.0,
+      "hx": 2112.0,
+      "hy": 192.0,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "ring_road_cobble",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 416.0,
+      "hx": 2112.0,
+      "hy": 128.0,
+      "tile": "Vcbp",
+      "var_mode": "noise"
+    },
+    {
+      "name": "garden_pavilion_trim",
+      "shape": "circle",
+      "cx": 1920.0,
+      "cy": -1344.0,
+      "radius": 288.0,
+      "mirror": true,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "garden_pavilion_ring",
+      "shape": "circle",
+      "cx": 1920.0,
+      "cy": -1344.0,
+      "radius": 224.0,
+      "mirror": true,
+      "tile": "Yrtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "garden_pavilion_core",
+      "shape": "circle",
+      "cx": 1920.0,
+      "cy": -1344.0,
+      "radius": 112.0,
+      "mirror": true,
+      "tile": "Ywmb",
+      "var_mode": "clean"
+    },
+    {
+      "name": "center_avenue_trim",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 1152.0,
+      "hx": 512.0,
+      "hy": 1152.0,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "center_avenue_brick",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 1152.0,
+      "hx": 384.0,
+      "hy": 1152.0,
+      "tile": "Ybtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "center_avenue_core",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 1152.0,
+      "hx": 256.0,
+      "hy": 1152.0,
+      "tile": "Ysqd",
+      "var_mode": "clean"
+    },
+    {
+      "name": "center_avenue_axis",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 1152.0,
+      "hx": 96.0,
+      "hy": 1152.0,
+      "tile": "Ywmb",
+      "var_mode": "clean"
+    },
+    {
+      "name": "flank_north_trim",
+      "shape": "capsule",
+      "x1": 2350.0,
+      "y1": 1824.0,
+      "x2": 2112.0,
+      "y2": 1472.0,
+      "radius": 320.0,
+      "mirror": true,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "flank_north_brick",
+      "shape": "capsule",
+      "x1": 2350.0,
+      "y1": 1824.0,
+      "x2": 2112.0,
+      "y2": 1472.0,
+      "radius": 224.0,
+      "mirror": true,
+      "tile": "Ybtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "flank_south_diagonal_trim",
+      "shape": "capsule",
+      "x1": 2112.0,
+      "y1": 704.0,
+      "x2": 1280.0,
+      "y2": -330.0,
+      "radius": 320.0,
+      "mirror": true,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "flank_south_diagonal_brick",
+      "shape": "capsule",
+      "x1": 2112.0,
+      "y1": 704.0,
+      "x2": 1280.0,
+      "y2": -330.0,
+      "radius": 224.0,
+      "mirror": true,
+      "tile": "Ybtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "flank_south_diagonal_core",
+      "shape": "capsule",
+      "x1": 2112.0,
+      "y1": 704.0,
+      "x2": 1280.0,
+      "y2": -330.0,
+      "radius": 128.0,
+      "mirror": true,
+      "tile": "Ysqd",
+      "var_mode": "clean"
+    },
+    {
+      "name": "courtyard_causeway_trim",
+      "shape": "rect",
+      "cx": 960.0,
+      "cy": -352.0,
+      "hx": 448.0,
+      "hy": 224.0,
+      "mirror": true,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "courtyard_causeway_brick",
+      "shape": "rect",
+      "cx": 960.0,
+      "cy": -352.0,
+      "hx": 448.0,
+      "hy": 160.0,
+      "mirror": true,
+      "tile": "Ybtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "supply_center_trim",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -1600.0,
+      "hx": 320.0,
+      "hy": 768.0,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "supply_center_cobble",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -1600.0,
+      "hx": 192.0,
+      "hy": 768.0,
+      "tile": "Vcbp",
+      "var_mode": "noise"
+    },
+    {
+      "name": "supply_flank_trim",
+      "shape": "capsule",
+      "x1": 1280.0,
+      "y1": -330.0,
+      "x2": 960.0,
+      "y2": -2240.0,
+      "radius": 224.0,
+      "mirror": true,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "supply_flank_cobble",
+      "shape": "capsule",
+      "x1": 1280.0,
+      "y1": -330.0,
+      "x2": 960.0,
+      "y2": -2240.0,
+      "radius": 144.0,
+      "mirror": true,
+      "tile": "Vcbp",
+      "var_mode": "noise"
+    },
+    {
+      "name": "ally_garrison_trim",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -2350.0,
+      "hx": 1344.0,
+      "hy": 416.0,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "ally_garrison_cobble",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -2350.0,
+      "hx": 1216.0,
+      "hy": 352.0,
+      "tile": "Vcbp",
+      "var_mode": "noise"
+    },
+    {
+      "name": "ally_garrison_pad_center",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -2350.0,
+      "hx": 896.0,
+      "hy": 224.0,
+      "tile": "Ysqd",
+      "var_mode": "clean"
+    },
+    {
+      "name": "citadel_outer_trim",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -352.0,
+      "hx": 832.0,
+      "hy": 736.0,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "citadel_promenade_brick",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -352.0,
+      "hx": 704.0,
+      "hy": 640.0,
+      "tile": "Ybtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "citadel_square_plaza",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -352.0,
+      "hx": 576.0,
+      "hy": 512.0,
+      "tile": "Ysqd",
+      "var_mode": "clean"
+    },
+    {
+      "name": "citadel_sun_cross_ns",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -352.0,
+      "hx": 128.0,
+      "hy": 640.0,
+      "tile": "Ywmb",
+      "var_mode": "clean"
+    },
+    {
+      "name": "citadel_sun_cross_ew",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -352.0,
+      "hx": 704.0,
+      "hy": 128.0,
+      "tile": "Ywmb",
+      "var_mode": "clean"
+    },
+    {
+      "name": "citadel_castle_ring",
+      "shape": "circle",
+      "cx": 0.0,
+      "cy": -350.0,
+      "radius": 288.0,
+      "tile": "Yrtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "citadel_castle_core",
+      "shape": "circle",
+      "cx": 0.0,
+      "cy": -350.0,
+      "radius": 160.0,
+      "tile": "Ywmb",
+      "var_mode": "clean"
+    },
+    {
+      "name": "citadel_tower_plinth",
+      "shape": "circle",
+      "cx": 320.0,
+      "cy": -170.0,
+      "radius": 144.0,
+      "mirror": true,
+      "tile": "Ywmb",
+      "var_mode": "clean"
+    },
+    {
+      "name": "citadel_south_alcove_rim",
+      "shape": "circle",
+      "cx": 430.0,
+      "cy": -830.0,
+      "radius": 224.0,
+      "mirror": true,
+      "tile": "Yrtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "citadel_south_alcove_core",
+      "shape": "circle",
+      "cx": 430.0,
+      "cy": -830.0,
+      "radius": 128.0,
+      "mirror": true,
+      "tile": "Ywmb",
+      "var_mode": "clean"
+    },
+    {
+      "name": "courtyard_outer_trim",
+      "shape": "circle",
+      "cx": 1280.0,
+      "cy": -330.0,
+      "radius": 512.0,
+      "mirror": true,
+      "tile": "Yhdg",
+      "var_mode": "clean"
+    },
+    {
+      "name": "courtyard_brick_rim",
+      "shape": "circle",
+      "cx": 1280.0,
+      "cy": -330.0,
+      "radius": 416.0,
+      "mirror": true,
+      "tile": "Ybtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "courtyard_square_arena",
+      "shape": "circle",
+      "cx": 1280.0,
+      "cy": -330.0,
+      "radius": 320.0,
+      "mirror": true,
+      "tile": "Ysqd",
+      "var_mode": "clean"
+    },
+    {
+      "name": "courtyard_inner_ring",
+      "shape": "circle",
+      "cx": 1280.0,
+      "cy": -330.0,
+      "radius": 192.0,
+      "mirror": true,
+      "tile": "Yrtl",
+      "var_mode": "clean"
+    },
+    {
+      "name": "courtyard_medallion",
+      "shape": "circle",
+      "cx": 1280.0,
+      "cy": -330.0,
+      "radius": 96.0,
+      "mirror": true,
+      "tile": "Ywmb",
+      "var_mode": "clean"
+    },
+    {
+      "name": "canal_bank_dirt",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 1088.0,
+      "hx": 2944.0,
+      "hy": 320.0,
+      "tile": "Ldrt",
+      "var_mode": "noise",
+      "exclude_bridges": true
+    },
+    {
+      "name": "canal_bed_rough",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 1088.0,
+      "hx": 2944.0,
+      "hy": 224.0,
+      "tile": "Ldro",
+      "var_mode": "noise",
+      "exclude_bridges": true
+    }
+  ],
+  "unbuildable_zones": [
+    {
+      "name": "center_avenue",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 1344.0,
+      "hx": 352.0,
+      "hy": 896.0
+    },
+    {
+      "name": "flank_north_lanes",
+      "shape": "capsule",
+      "x1": 2350.0,
+      "y1": 1824.0,
+      "x2": 2112.0,
+      "y2": 1472.0,
+      "radius": 200.0,
+      "mirror": true
+    },
+    {
+      "name": "flank_south_lanes",
+      "shape": "capsule",
+      "x1": 2112.0,
+      "y1": 704.0,
+      "x2": 1280.0,
+      "y2": -330.0,
+      "radius": 160.0,
+      "mirror": true
+    },
+    {
+      "name": "south_ring_road",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 416.0,
+      "hx": 2112.0,
+      "hy": 96.0
+    },
+    {
+      "name": "castle_core_plinth",
+      "shape": "circle",
+      "cx": 0.0,
+      "cy": -350.0,
+      "radius": 224.0
+    },
+    {
+      "name": "fountain_shop_alcoves",
+      "shape": "circle",
+      "cx": 430.0,
+      "cy": -830.0,
+      "radius": 160.0,
+      "mirror": true
+    },
+    {
+      "name": "courtyard_arenas",
+      "shape": "circle",
+      "cx": 1280.0,
+      "cy": -330.0,
+      "radius": 256.0,
+      "mirror": true
+    },
+    {
+      "name": "supply_center_road",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -1600.0,
+      "hx": 128.0,
+      "hy": 704.0
+    }
+  ],
+  "doodad_groups": [
+    {
+      "name": "perimeter_cliff_trees",
+      "kind": "grid_ring",
+      "id": "LTlt",
+      "x_abs_min": 2880.0,
+      "x_abs_max": 3168.0,
+      "y_min": -3168.0,
+      "y_max": 3168.0,
+      "step_x": 160.0,
+      "step_y": 176.0,
+      "scale_min": 0.95,
+      "scale_max": 1.15,
+      "var_pool": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "name": "north_south_cliff_trees",
+      "kind": "grid_band",
+      "id": "LTlt",
+      "x_abs_min": 160.0,
+      "x_abs_max": 2880.0,
+      "y_bands": [
+        [
+          -3168.0,
+          -2960.0
+        ],
+        [
+          2960.0,
+          3168.0
+        ]
+      ],
+      "step_x": 192.0,
+      "step_y": 160.0,
+      "scale_min": 0.95,
+      "scale_max": 1.15,
+      "var_pool": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    },
+    {
+      "name": "corner_bastion_groves",
+      "kind": "grid_band",
+      "id": "LTlt",
+      "x_abs_min": 2656.0,
+      "x_abs_max": 2912.0,
+      "y_bands": [
+        [
+          -2880.0,
+          -2496.0
+        ],
+        [
+          2496.0,
+          2880.0
+        ]
+      ],
+      "step_x": 176.0,
+      "step_y": 176.0,
+      "scale_min": 0.92,
+      "scale_max": 1.12,
+      "var_pool": [
+        0,
+        2,
+        4,
+        6,
+        8
+      ]
+    },
+    {
+      "name": "corner_cliff_boulders",
+      "kind": "explicit_mirrored",
+      "id": "LRrk",
+      "points": [
+        {
+          "x": 2720.0,
+          "y": 2400.0,
+          "scale": 1.15,
+          "var": 0
+        },
+        {
+          "x": 2560.0,
+          "y": 2592.0,
+          "scale": 1.05,
+          "var": 2
+        },
+        {
+          "x": 2720.0,
+          "y": 1440.0,
+          "scale": 1.1,
+          "var": 4
+        },
+        {
+          "x": 2720.0,
+          "y": 736.0,
+          "scale": 1.1,
+          "var": 5
+        },
+        {
+          "x": 2752.0,
+          "y": 1312.0,
+          "scale": 1.2,
+          "var": 6
+        },
+        {
+          "x": 2752.0,
+          "y": 864.0,
+          "scale": 1.2,
+          "var": 7
+        },
+        {
+          "x": 2528.0,
+          "y": -2400.0,
+          "scale": 1.15,
+          "var": 1
+        },
+        {
+          "x": 2432.0,
+          "y": -2560.0,
+          "scale": 1.05,
+          "var": 3
+        }
+      ]
+    },
+    {
+      "name": "central_golden_boulevard_trees",
+      "kind": "explicit_mirrored",
+      "id": "YTft",
+      "points": [
+        {
+          "x": 640.0,
+          "y": 288.0,
+          "scale": 0.96,
+          "var": 0
+        },
+        {
+          "x": 832.0,
+          "y": 288.0,
+          "scale": 0.96,
+          "var": 1
+        },
+        {
+          "x": 640.0,
+          "y": -1088.0,
+          "scale": 0.96,
+          "var": 2
+        },
+        {
+          "x": 832.0,
+          "y": -1088.0,
+          "scale": 0.96,
+          "var": 3
+        },
+        {
+          "x": 1568.0,
+          "y": -928.0,
+          "scale": 0.98,
+          "var": 4
+        },
+        {
+          "x": 1824.0,
+          "y": -928.0,
+          "scale": 0.98,
+          "var": 5
+        },
+        {
+          "x": 2240.0,
+          "y": -640.0,
+          "scale": 1.02,
+          "var": 6
+        },
+        {
+          "x": 2464.0,
+          "y": -320.0,
+          "scale": 1.02,
+          "var": 7
+        },
+        {
+          "x": 2464.0,
+          "y": 0.0,
+          "scale": 1.02,
+          "var": 8
+        },
+        {
+          "x": 1600.0,
+          "y": -1856.0,
+          "scale": 1.0,
+          "var": 1
+        },
+        {
+          "x": 1856.0,
+          "y": -1856.0,
+          "scale": 1.0,
+          "var": 2
+        },
+        {
+          "x": 1600.0,
+          "y": -2368.0,
+          "scale": 1.0,
+          "var": 3
+        },
+        {
+          "x": 1856.0,
+          "y": -2368.0,
+          "scale": 1.0,
+          "var": 4
+        }
+      ]
+    },
+    {
+      "name": "orderly_park_groves",
+      "kind": "explicit_mirrored",
+      "id": "YTst",
+      "points": [
+        {
+          "x": 1152.0,
+          "y": 1760.0,
+          "scale": 0.96,
+          "var": 0
+        },
+        {
+          "x": 1408.0,
+          "y": 1760.0,
+          "scale": 0.96,
+          "var": 1
+        },
+        {
+          "x": 1152.0,
+          "y": 1984.0,
+          "scale": 0.96,
+          "var": 2
+        },
+        {
+          "x": 1408.0,
+          "y": 1984.0,
+          "scale": 0.96,
+          "var": 3
+        },
+        {
+          "x": 768.0,
+          "y": 1600.0,
+          "scale": 0.94,
+          "var": 4
+        },
+        {
+          "x": 1024.0,
+          "y": 1600.0,
+          "scale": 0.94,
+          "var": 5
+        },
+        {
+          "x": 1024.0,
+          "y": 128.0,
+          "scale": 0.95,
+          "var": 6
+        },
+        {
+          "x": 1280.0,
+          "y": 160.0,
+          "scale": 0.95,
+          "var": 7
+        },
+        {
+          "x": 2432.0,
+          "y": -1216.0,
+          "scale": 1.0,
+          "var": 0
+        },
+        {
+          "x": 2432.0,
+          "y": -1536.0,
+          "scale": 1.0,
+          "var": 1
+        },
+        {
+          "x": 2176.0,
+          "y": -1376.0,
+          "scale": 1.0,
+          "var": 2
+        },
+        {
+          "x": 2176.0,
+          "y": -1696.0,
+          "scale": 1.0,
+          "var": 3
+        },
+        {
+          "x": 2176.0,
+          "y": -2016.0,
+          "scale": 1.0,
+          "var": 4
+        },
+        {
+          "x": 1920.0,
+          "y": -2112.0,
+          "scale": 0.98,
+          "var": 5
+        },
+        {
+          "x": 512.0,
+          "y": -1472.0,
+          "scale": 0.96,
+          "var": 6
+        },
+        {
+          "x": 512.0,
+          "y": -1792.0,
+          "scale": 0.96,
+          "var": 7
+        }
+      ]
+    },
+    {
+      "name": "ceremonial_lantern_posts",
+      "kind": "explicit_mirrored",
+      "id": "YOlp",
+      "points": [
+        {
+          "x": 496.0,
+          "y": 1440.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 496.0,
+          "y": 736.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 1728.0,
+          "y": 1440.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 1728.0,
+          "y": 736.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 2496.0,
+          "y": 1440.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 2496.0,
+          "y": 736.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 464.0,
+          "y": 2112.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 464.0,
+          "y": 1760.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 480.0,
+          "y": 192.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 256.0,
+          "y": 256.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 736.0,
+          "y": -160.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 3.1416
+        },
+        {
+          "x": 736.0,
+          "y": -544.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 3.1416
+        },
+        {
+          "x": 256.0,
+          "y": -992.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 1.5708
+        },
+        {
+          "x": 672.0,
+          "y": -992.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 1.5708
+        },
+        {
+          "x": 992.0,
+          "y": -64.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 1568.0,
+          "y": -64.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 992.0,
+          "y": -596.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 1.5708
+        },
+        {
+          "x": 1568.0,
+          "y": -596.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 1.5708
+        },
+        {
+          "x": 288.0,
+          "y": -1984.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 1.5708
+        },
+        {
+          "x": 1152.0,
+          "y": -1984.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 1.5708
+        },
+        {
+          "x": 1920.0,
+          "y": -1152.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 1920.0,
+          "y": -1536.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 1.5708
+        },
+        {
+          "x": 1152.0,
+          "y": 2368.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 4.7124
+        },
+        {
+          "x": 448.0,
+          "y": 2560.0,
+          "scale": 1.0,
+          "var": 0,
+          "angle": 3.1416
+        }
+      ]
+    },
+    {
+      "name": "parterre_hedges",
+      "kind": "explicit_mirrored",
+      "id": "LOsh",
+      "points": [
+        {
+          "x": 640.0,
+          "y": 96.0,
+          "scale": 0.95,
+          "var": 0
+        },
+        {
+          "x": 640.0,
+          "y": -800.0,
+          "scale": 0.95,
+          "var": 1
+        },
+        {
+          "x": 192.0,
+          "y": -960.0,
+          "scale": 0.9,
+          "var": 2
+        },
+        {
+          "x": 768.0,
+          "y": -832.0,
+          "scale": 0.95,
+          "var": 3
+        },
+        {
+          "x": 928.0,
+          "y": -128.0,
+          "scale": 0.9,
+          "var": 4
+        },
+        {
+          "x": 1632.0,
+          "y": -128.0,
+          "scale": 0.9,
+          "var": 5
+        },
+        {
+          "x": 928.0,
+          "y": -544.0,
+          "scale": 0.9,
+          "var": 6
+        },
+        {
+          "x": 1632.0,
+          "y": -544.0,
+          "scale": 0.9,
+          "var": 7
+        },
+        {
+          "x": 416.0,
+          "y": -1280.0,
+          "scale": 0.95,
+          "var": 0
+        },
+        {
+          "x": 1344.0,
+          "y": -2048.0,
+          "scale": 0.95,
+          "var": 2
+        },
+        {
+          "x": 1344.0,
+          "y": -2656.0,
+          "scale": 0.95,
+          "var": 3
+        },
+        {
+          "x": 1728.0,
+          "y": -1152.0,
+          "scale": 0.95,
+          "var": 1
+        },
+        {
+          "x": 2112.0,
+          "y": -1152.0,
+          "scale": 0.95,
+          "var": 2
+        },
+        {
+          "x": 1728.0,
+          "y": -1536.0,
+          "scale": 0.95,
+          "var": 3
+        },
+        {
+          "x": 2112.0,
+          "y": -1536.0,
+          "scale": 0.95,
+          "var": 4
+        }
+      ]
+    },
+    {
+      "name": "parterre_flowers",
+      "kind": "explicit_mirrored",
+      "id": "LOfl",
+      "points": [
+        {
+          "x": 544.0,
+          "y": 144.0,
+          "scale": 0.95,
+          "var": 0
+        },
+        {
+          "x": 544.0,
+          "y": -736.0,
+          "scale": 0.95,
+          "var": 1
+        },
+        {
+          "x": 192.0,
+          "y": -864.0,
+          "scale": 0.95,
+          "var": 2
+        },
+        {
+          "x": 672.0,
+          "y": -896.0,
+          "scale": 0.95,
+          "var": 3
+        },
+        {
+          "x": 1056.0,
+          "y": -704.0,
+          "scale": 0.95,
+          "var": 4
+        },
+        {
+          "x": 1504.0,
+          "y": -704.0,
+          "scale": 0.95,
+          "var": 0
+        },
+        {
+          "x": 1056.0,
+          "y": 32.0,
+          "scale": 0.95,
+          "var": 1
+        },
+        {
+          "x": 1504.0,
+          "y": 32.0,
+          "scale": 0.95,
+          "var": 2
+        },
+        {
+          "x": 384.0,
+          "y": -1984.0,
+          "scale": 0.95,
+          "var": 3
+        },
+        {
+          "x": 960.0,
+          "y": -1984.0,
+          "scale": 0.95,
+          "var": 4
+        },
+        {
+          "x": 1792.0,
+          "y": -1216.0,
+          "scale": 0.95,
+          "var": 0
+        },
+        {
+          "x": 2048.0,
+          "y": -1216.0,
+          "scale": 0.95,
+          "var": 1
+        },
+        {
+          "x": 1792.0,
+          "y": -1472.0,
+          "scale": 0.95,
+          "var": 2
+        },
+        {
+          "x": 2048.0,
+          "y": -1472.0,
+          "scale": 0.95,
+          "var": 3
+        }
+      ]
+    },
+    {
+      "name": "canal_reeds",
+      "kind": "explicit_mirrored",
+      "id": "AOre",
+      "points": [
+        {
+          "x": 768.0,
+          "y": 1312.0,
+          "scale": 1.05,
+          "var": 0
+        },
+        {
+          "x": 1152.0,
+          "y": 1312.0,
+          "scale": 1.0,
+          "var": 1
+        },
+        {
+          "x": 1472.0,
+          "y": 1312.0,
+          "scale": 1.05,
+          "var": 2
+        },
+        {
+          "x": 768.0,
+          "y": 864.0,
+          "scale": 1.05,
+          "var": 1
+        },
+        {
+          "x": 1152.0,
+          "y": 864.0,
+          "scale": 1.0,
+          "var": 2
+        },
+        {
+          "x": 1472.0,
+          "y": 864.0,
+          "scale": 1.05,
+          "var": 0
+        },
+        {
+          "x": 2592.0,
+          "y": 1312.0,
+          "scale": 1.0,
+          "var": 0
+        },
+        {
+          "x": 2592.0,
+          "y": 864.0,
+          "scale": 1.0,
+          "var": 1
+        }
+      ]
+    }
+  ],
+  "regions": [
+    {
+      "name": "zone_core_base",
+      "bounds": [
+        -704.0,
+        -960.0,
+        704.0,
+        256.0
+      ],
+      "color": [
+        255,
+        200,
+        60,
+        255
+      ]
+    },
+    {
+      "name": "zone_enemy_fort",
+      "bounds": [
+        -1152.0,
+        2240.0,
+        1152.0,
+        2944.0
+      ],
+      "color": [
+        180,
+        60,
+        220,
+        255
+      ]
+    },
+    {
+      "name": "zone_lane_west",
+      "bounds": [
+        -2752.0,
+        1472.0,
+        -1920.0,
+        2176.0
+      ],
+      "color": [
+        220,
+        80,
+        80,
+        255
+      ]
+    },
+    {
+      "name": "zone_lane_mid",
+      "bounds": [
+        -448.0,
+        1536.0,
+        448.0,
+        2240.0
+      ],
+      "color": [
+        220,
+        80,
+        80,
+        255
+      ]
+    },
+    {
+      "name": "zone_lane_east",
+      "bounds": [
+        1920.0,
+        1472.0,
+        2752.0,
+        2176.0
+      ],
+      "color": [
+        220,
+        80,
+        80,
+        255
+      ]
+    },
+    {
+      "name": "zone_courtyard_west",
+      "bounds": [
+        -1664.0,
+        -768.0,
+        -768.0,
+        128.0
+      ],
+      "color": [
+        80,
+        190,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "zone_courtyard_east",
+      "bounds": [
+        768.0,
+        -768.0,
+        1664.0,
+        128.0
+      ],
+      "color": [
+        80,
+        190,
+        255,
+        255
+      ]
+    },
+    {
+      "name": "zone_ally_garrison",
+      "bounds": [
+        -1280.0,
+        -2688.0,
+        1280.0,
+        -1984.0
+      ],
+      "color": [
+        80,
+        220,
+        120,
+        255
+      ]
+    }
+  ],
+  "landmarks": [
+    {
+      "name": "烈阳城堡 (Castle)",
+      "x": 0.0,
+      "y": -350.0,
+      "clearance": 256.0,
+      "role": "hub"
+    },
+    {
+      "name": "北翼左箭塔",
+      "x": -320.0,
+      "y": -170.0,
+      "clearance": 140.0,
+      "role": "node"
+    },
+    {
+      "name": "北翼右箭塔",
+      "x": 320.0,
+      "y": -170.0,
+      "clearance": 140.0,
+      "role": "node"
+    },
+    {
+      "name": "英雄出生点",
+      "x": 0.0,
+      "y": 30.0,
+      "clearance": 160.0,
+      "role": "node"
+    },
+    {
+      "name": "生命之泉",
+      "x": -430.0,
+      "y": -820.0,
+      "clearance": 160.0,
+      "role": "node"
+    },
+    {
+      "name": "装备商店",
+      "x": 330.0,
+      "y": -830.0,
+      "clearance": 140.0,
+      "role": "node"
+    },
+    {
+      "name": "装备宠物 NPC",
+      "x": 560.0,
+      "y": -830.0,
+      "clearance": 120.0,
+      "role": "node"
+    },
+    {
+      "name": "魔法宝库 (挑战商店)",
+      "x": -800.0,
+      "y": -480.0,
+      "clearance": 140.0,
+      "role": "node"
+    },
+    {
+      "name": "西试炼演武场",
+      "x": -1230.0,
+      "y": -330.0,
+      "clearance": 260.0,
+      "role": "node"
+    },
+    {
+      "name": "烈阳东镜像庭院",
+      "x": 1230.0,
+      "y": -330.0,
+      "clearance": 260.0,
+      "role": "node"
+    },
+    {
+      "name": "左路刷怪点",
+      "x": -2350.0,
+      "y": 1700.0,
+      "clearance": 180.0,
+      "role": "node"
+    },
+    {
+      "name": "中路刷怪点",
+      "x": 0.0,
+      "y": 1850.0,
+      "clearance": 180.0,
+      "role": "node"
+    },
+    {
+      "name": "右路刷怪点",
+      "x": 2350.0,
+      "y": 1700.0,
+      "clearance": 180.0,
+      "role": "node"
+    },
+    {
+      "name": "左路地穴",
+      "x": -2450.0,
+      "y": 1850.0,
+      "clearance": 160.0,
+      "role": "node"
+    },
+    {
+      "name": "中路地穴",
+      "x": 0.0,
+      "y": 2050.0,
+      "clearance": 160.0,
+      "role": "node"
+    },
+    {
+      "name": "右路地穴",
+      "x": 2450.0,
+      "y": 1850.0,
+      "clearance": 160.0,
+      "role": "node"
+    },
+    {
+      "name": "亡灵主城 (Necropolis)",
+      "x": 0.0,
+      "y": 2720.0,
+      "clearance": 240.0,
+      "role": "node"
+    },
+    {
+      "name": "恶魔传送门",
+      "x": 0.0,
+      "y": 2880.0,
+      "clearance": 160.0,
+      "role": "decor"
+    },
+    {
+      "name": "盟友后勤中心 (1AI)",
+      "x": 0.0,
+      "y": -2350.0,
+      "clearance": 260.0,
+      "role": "node"
+    },
+    {
+      "name": "盟友后勤西基地 (2AI)",
+      "x": -525.0,
+      "y": -2350.0,
+      "clearance": 260.0,
+      "role": "node"
+    },
+    {
+      "name": "盟友后勤东基地 (2AI)",
+      "x": 525.0,
+      "y": -2350.0,
+      "clearance": 260.0,
+      "role": "node"
+    }
+  ]
+};
+const TILE_COLORS = {"Ldrt": [122, 96, 68], "Ldro": [94, 72, 52], "Ldrg": [96, 114, 62], "Lrok": [88, 92, 96], "Lgrs": [74, 126, 56], "Lgrd": [52, 94, 44], "Yhdg": [64, 134, 62], "Vcbp": [132, 124, 114], "Ybtl": [152, 116, 94], "Ysqd": [176, 174, 166], "Yrtl": [196, 188, 170], "Ywmb": [228, 226, 218], "Yblm": [58, 62, 74]};
+const canvas = document.getElementById('mapCanvas');
+const ctx = canvas.getContext('2d');
+const jsonInput = document.getElementById('jsonInput');
+const errBox = document.getElementById('errBox');
+const hoverHud = document.getElementById('hoverHud');
+let currentBp = structuredClone(INITIAL_BP);
+jsonInput.value = JSON.stringify(currentBp, null, 2);
+
+function distSeg(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1, dy = y2 - y1, l2 = dx*dx + dy*dy;
+  if (l2 < 1e-6) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1)*dx + (py - y1)*dy) / l2));
+  return Math.hypot(px - (x1 + t*dx), py - (y1 + t*dy));
+}
+function signedDist(s, x, y, grid) {
+  if (s.shape === 'full') return -9999;
+  if (s.shape === 'perimeter_band') return (grid.cells * grid.tile_size * 0.5 - s.inner_offset) - Math.max(Math.abs(x), Math.abs(y));
+  if (s.shape === 'rect') return Math.max(Math.abs(x - s.cx) - s.hx, Math.abs(y - s.cy) - s.hy);
+  if (s.shape === 'circle') return Math.hypot(x - s.cx, y - s.cy) - s.radius;
+  if (s.shape === 'octagon') { const dx = Math.abs(x - s.cx), dy = Math.abs(y - s.cy); return Math.max(dx, dy, (dx + dy) * 0.7071) - s.radius; }
+  if (s.shape === 'capsule') return distSeg(x, y, s.x1, s.y1, s.x2, s.y2) - s.radius;
+  return 9999;
+}
+function expandMirror(list) {
+  const out = [];
+  for (const s of list) {
+    out.push(s);
+    if (s.mirror) {
+      const m = Object.assign({}, s);
+      if ('cx' in m) m.cx = -m.cx;
+      if ('x1' in m) m.x1 = -m.x1;
+      if ('x2' in m) m.x2 = -m.x2;
+      out.push(m);
+    }
+  }
+  return out;
+}
+function bridgeAt(bp, x, y) {
+  for (const br of bp.canal.bridges) {
+    const cs = br.mirror && Math.abs(br.x_center) > 1e-6 ? [br.x_center, -br.x_center] : [br.x_center];
+    for (const cx of cs) {
+      if (Math.abs(x - cx) <= br.half_width && y >= br.y_min && y <= br.y_max) return br;
+    }
+  }
+  return null;
+}
+function render() {
+  const bp = currentBp, g = bp.grid, cells = g.cells, mx = cells + 1, ts = g.tile_size;
+  const ox = g.origin[0], oy = g.origin[1], span = cells * ts;
+  const layers = expandMirror(bp.tile_layers);
+  const step = canvas.width / cells;
+  ctx.fillStyle = '#0e1218';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  for (let iy = 0; iy < cells; iy++) {
+    const wy = oy + (iy + 0.5) * ts;
+    for (let ix = 0; ix < cells; ix++) {
+      const wx = ox + (ix + 0.5) * ts;
+      const inPerim = ix < bp.cliffs.perimeter_rings || ix >= cells - bp.cliffs.perimeter_rings || iy < bp.cliffs.perimeter_rings || iy >= cells - bp.cliffs.perimeter_rings;
+      const inBast = bp.cliffs.bastions.some(b => Math.abs(wx) >= b.x_abs_min && wy >= b.y_min && wy <= b.y_max);
+      const isCliff = inPerim || inBast;
+      const br = bridgeAt(bp, wx, wy);
+      let tile = g.ground_tiles[0];
+      if (document.getElementById('lyTerrain').checked) {
+        for (const lyr of layers) {
+          if (lyr.exclude_bridges && br) continue;
+          if (signedDist(lyr, wx, wy, g) <= 0) tile = lyr.tile;
+        }
+        if (br && document.getElementById('lyCanal').checked) {
+          const cs = br.mirror && Math.abs(br.x_center) > 1e-6 ? [br.x_center, -br.x_center] : [br.x_center];
+          const cx = cs.reduce((a, b) => Math.abs(wx - a) < Math.abs(wx - b) ? a : b);
+          const dx = Math.abs(wx - cx);
+          tile = dx <= br.axis_half_width ? br.axis_tile : (dx >= br.half_width - br.curb_width ? br.curb_tile : br.deck_tile);
+        }
+      }
+      let [r, gr, b] = TILE_COLORS[tile] || [80, 110, 70];
+      if (document.getElementById('lyBlight').checked && (wy >= bp.blight.y_full || (wy >= bp.blight.y_edge && Math.abs(wx) <= 768) || (wy >= bp.blight.flank_y_min && Math.abs(wx) >= bp.blight.flank_x_abs_min))) {
+        r = Math.round(r * 0.62 + 34); gr = Math.round(gr * 0.54 + 26); b = Math.round(b * 0.72 + 44);
+      }
+      if (document.getElementById('lyCanal').checked && !br && !isCliff && wy >= bp.canal.water_y_min && wy <= bp.canal.water_y_max) {
+        r = 36; gr = 98; b = 148;
+      }
+      if (isCliff) { r = Math.round(r * 0.68); gr = Math.round(gr * 0.66); b = Math.round(b * 0.70); }
+      ctx.fillStyle = `rgb(${r},${gr},${b})`;
+      ctx.fillRect(ix * step, canvas.height - (iy + 1) * step, step + 0.6, step + 0.6);
+    }
+  }
+  const toPx = (wx, wy) => [((wx - ox) / span) * canvas.width, (1 - (wy - oy) / span) * canvas.height];
+
+  if (document.getElementById('lyDoodads').checked) {
+    const pts = [];
+    for (const grp of bp.doodad_groups) {
+      if (grp.kind === 'explicit_mirrored') {
+        for (const p of grp.points) {
+          pts.push([grp.id, p.x, p.y]);
+          if (Math.abs(p.x) > 1) pts.push([grp.id, -p.x, p.y]);
+        }
+      }
+    }
+    for (const [id, x, y] of pts) {
+      const [px, py] = toPx(x, y);
+      ctx.beginPath();
+      ctx.arc(px, py, id === 'YOlp' ? 3 : 5, 0, Math.PI * 2);
+      ctx.fillStyle = id === 'YTft' ? '#e5a238' : id === 'YOlp' ? '#fff08a' : id === 'YTst' ? '#3f9c46' : id === 'LOfl' ? '#f5cf6e' : '#3a6e42';
+      ctx.fill();
+    }
+  }
+  if (document.getElementById('lyRegions').checked) {
+    for (const rg of bp.regions) {
+      const [l, b, ri, t] = rg.bounds;
+      const [x0, y0] = toPx(l, t), [x1, y1] = toPx(ri, b);
+      ctx.strokeStyle = `rgba(${rg.color[0]},${rg.color[1]},${rg.color[2]},0.75)`;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    }
+  }
+  if (document.getElementById('lyLandmarks').checked) {
+    ctx.font = '11px sans-serif';
+    for (const lm of bp.landmarks) {
+      const [px, py] = toPx(lm.x, lm.y);
+      const rp = (lm.clearance / span) * canvas.width;
+      ctx.beginPath(); ctx.arc(px, py, rp, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 224, 102, 0.55)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.beginPath(); ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffe373'; ctx.fill();
+      ctx.fillStyle = '#fff5cf'; ctx.fillText(lm.name, px + 6, py + 3);
+    }
+  }
+  if (document.getElementById('lyAxis').checked) {
+    ctx.beginPath(); ctx.moveTo(canvas.width / 2, 0); ctx.lineTo(canvas.width / 2, canvas.height);
+    ctx.strokeStyle = 'rgba(255, 230, 120, 0.45)'; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]);
+  }
+}
+canvas.addEventListener('mousemove', (ev) => {
+  const rect = canvas.getBoundingClientRect();
+  const g = currentBp.grid, span = g.cells * g.tile_size;
+  const wx = g.origin[0] + ((ev.clientX - rect.left) / rect.width) * span;
+  const wy = g.origin[1] + (1 - (ev.clientY - rect.top) / rect.height) * span;
+  let near = ''; let best = 1e9;
+  for (const lm of currentBp.landmarks) {
+    const d = Math.hypot(wx - lm.x, wy - lm.y);
+    if (d < best) { best = d; near = `${lm.name} (${Math.round(d)}码)`; }
+  }
+  hoverHud.textContent = `世界坐标 X=${Math.round(wx)}, Y=${Math.round(wy)} | 最近地标: ${near}`;
+});
+document.querySelectorAll('.toggles input').forEach(el => el.addEventListener('change', render));
+document.getElementById('btnApply').addEventListener('click', () => {
+  try { currentBp = JSON.parse(jsonInput.value); errBox.textContent = ''; render(); }
+  catch (e) { errBox.textContent = 'JSON 解析失败: ' + e.message; }
+});
+document.getElementById('btnReset').addEventListener('click', () => {
+  currentBp = structuredClone(INITIAL_BP);
+  jsonInput.value = JSON.stringify(currentBp, null, 2);
+  errBox.textContent = ''; render();
+});
+document.getElementById('btnDownload').addEventListener('click', () => {
+  const blob = new Blob([jsonInput.value], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'blueprint_sunwatch_symmetric.json';
+  a.click();
+});
+render();
+</script>
+</body>
+</html>

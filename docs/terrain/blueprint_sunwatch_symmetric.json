@@ -1,0 +1,443 @@
+{
+  "name": "烈阳守望 · 宏伟石砌对称要塞（方向 A）",
+  "version": 1,
+  "grid": {
+    "cells": 52,
+    "tile_size": 128,
+    "origin": [-3328.0, -3328.0],
+    "tileset": "L",
+    "ground_tiles": [
+      "Ldrt",
+      "Ldro",
+      "Lrok",
+      "Lgrs",
+      "Lgrd",
+      "Yhdg",
+      "Vcbp",
+      "Ybtl",
+      "Ysqd",
+      "Yrtl",
+      "Ywmb",
+      "Yblm"
+    ],
+    "cliff_tiles": ["CLdi", "CLgr"],
+    "base_z": 256.0,
+    "water_z": 192.0,
+    "riverbed_z": 96.0
+  },
+  "symmetry": {
+    "axis_x": 0.0,
+    "enforce_mirror": true
+  },
+  "shadows": {
+    "sun_dir_xy": [-0.7071, 0.7071],
+    "cliff_cast_cells": 3,
+    "tree_shadow_radius": 115.0,
+    "tree_shadow_offset": [55.0, -55.0]
+  },
+  "cliffs": {
+    "perimeter_rings": 2,
+    "bastions": [
+      { "name": "north_corner_bastion", "x_abs_min": 2688.0, "y_min": 2432.0, "y_max": 3328.0, "cliff_tex": 1 },
+      { "name": "south_corner_bastion", "x_abs_min": 2560.0, "y_min": -3328.0, "y_max": -2432.0, "cliff_tex": 1 },
+      { "name": "mid_flank_buttress", "x_abs_min": 2816.0, "y_min": 768.0, "y_max": 1408.0, "cliff_tex": 1 }
+    ]
+  },
+  "canal": {
+    "water_y_min": 832.0,
+    "water_y_max": 1344.0,
+    "bank_slope_pad": 192.0,
+    "bridges": [
+      {
+        "name": "center_royal_bridge",
+        "x_center": 0.0,
+        "half_width": 448.0,
+        "y_min": 704.0,
+        "y_max": 1472.0,
+        "arch_z": 18.0,
+        "deck_tile": "Ysqd",
+        "axis_tile": "Ywmb",
+        "axis_half_width": 128.0,
+        "curb_tile": "Ybtl",
+        "curb_width": 128.0,
+        "plaza_tile": "Yrtl"
+      },
+      {
+        "name": "flank_stone_bridge",
+        "x_center": 2112.0,
+        "mirror": true,
+        "half_width": 320.0,
+        "y_min": 704.0,
+        "y_max": 1472.0,
+        "arch_z": 16.0,
+        "deck_tile": "Ysqd",
+        "axis_tile": "Ywmb",
+        "axis_half_width": 96.0,
+        "curb_tile": "Ybtl",
+        "curb_width": 96.0,
+        "plaza_tile": "Yrtl"
+      }
+    ]
+  },
+  "blight": {
+    "y_full": 1920.0,
+    "y_edge": 1600.0,
+    "flank_x_abs_min": 1728.0,
+    "flank_y_min": 1536.0
+  },
+  "elevations": [
+    {
+      "name": "northern_undead_terrace",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": 2592.0,
+      "hx": 1344.0,
+      "hy": 384.0,
+      "z_offset": 64.0,
+      "ramp_width": 256.0
+    },
+    {
+      "name": "flank_crypt_terrace",
+      "shape": "rect",
+      "cx": 2350.0,
+      "cy": 1824.0,
+      "hx": 384.0,
+      "hy": 288.0,
+      "mirror": true,
+      "z_offset": 28.0,
+      "ramp_width": 192.0
+    },
+    {
+      "name": "central_sun_citadel_dais",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -352.0,
+      "hx": 704.0,
+      "hy": 608.0,
+      "z_offset": 40.0,
+      "ramp_width": 256.0
+    },
+    {
+      "name": "flank_courtyard_dais",
+      "shape": "circle",
+      "cx": 1280.0,
+      "cy": -330.0,
+      "radius": 448.0,
+      "mirror": true,
+      "z_offset": 24.0,
+      "ramp_width": 192.0
+    },
+    {
+      "name": "south_ally_garrison_terrace",
+      "shape": "rect",
+      "cx": 0.0,
+      "cy": -2350.0,
+      "hx": 1280.0,
+      "hy": 352.0,
+      "z_offset": 16.0,
+      "ramp_width": 192.0
+    }
+  ],
+  "tile_layers": [
+    { "name": "base_meadow", "shape": "full", "tile": "Lgrs", "var_mode": "noise" },
+    { "name": "park_dark_grass_outer", "shape": "rect", "cx": 0.0, "cy": 0.0, "hx": 2944.0, "hy": 2944.0, "tile": "Lgrd", "var_mode": "noise" },
+    { "name": "north_battlefield_meadow", "shape": "rect", "cx": 0.0, "cy": 1856.0, "hx": 2816.0, "hy": 384.0, "tile": "Lgrs", "var_mode": "noise" },
+    { "name": "south_meadow_lawns", "shape": "rect", "cx": 0.0, "cy": -1152.0, "hx": 2688.0, "hy": 1600.0, "tile": "Lgrs", "var_mode": "noise" },
+    { "name": "central_meadow_quadrants", "shape": "rect", "cx": 0.0, "cy": -256.0, "hx": 2432.0, "hy": 768.0, "tile": "Lgrs", "var_mode": "noise" },
+    { "name": "cliff_footing_rock", "shape": "perimeter_band", "inner_offset": 384.0, "tile": "Lrok", "var_mode": "noise" },
+
+    { "name": "undead_fort_dark_rim", "shape": "rect", "cx": 0.0, "cy": 2560.0, "hx": 1408.0, "hy": 448.0, "tile": "Lrok", "var_mode": "noise" },
+    { "name": "undead_fort_brick_frame", "shape": "rect", "cx": 0.0, "cy": 2560.0, "hx": 1216.0, "hy": 384.0, "tile": "Ybtl", "var_mode": "clean" },
+    { "name": "undead_fort_black_marble", "shape": "rect", "cx": 0.0, "cy": 2560.0, "hx": 1088.0, "hy": 320.0, "tile": "Yblm", "var_mode": "clean" },
+    { "name": "undead_fort_inner_trim", "shape": "rect", "cx": 0.0, "cy": 2592.0, "hx": 320.0, "hy": 288.0, "tile": "Ybtl", "var_mode": "clean" },
+    { "name": "undead_portal_sanctum", "shape": "circle", "cx": 0.0, "cy": 2800.0, "radius": 224.0, "tile": "Yblm", "var_mode": "clean" },
+
+    { "name": "lane_crypt_pad_mid_outer", "shape": "octagon", "cx": 0.0, "cy": 1984.0, "radius": 384.0, "tile": "Ybtl", "var_mode": "clean" },
+    { "name": "lane_crypt_pad_mid_inner", "shape": "octagon", "cx": 0.0, "cy": 1984.0, "radius": 256.0, "tile": "Yblm", "var_mode": "clean" },
+    { "name": "lane_crypt_pad_flank_outer", "shape": "octagon", "cx": 2350.0, "cy": 1824.0, "radius": 384.0, "mirror": true, "tile": "Ybtl", "var_mode": "clean" },
+    { "name": "lane_crypt_pad_flank_inner", "shape": "octagon", "cx": 2350.0, "cy": 1824.0, "radius": 256.0, "mirror": true, "tile": "Yblm", "var_mode": "clean" },
+
+    { "name": "ring_road_trim", "shape": "rect", "cx": 0.0, "cy": 416.0, "hx": 2112.0, "hy": 192.0, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "ring_road_cobble", "shape": "rect", "cx": 0.0, "cy": 416.0, "hx": 2112.0, "hy": 128.0, "tile": "Vcbp", "var_mode": "noise" },
+
+    { "name": "garden_pavilion_trim", "shape": "circle", "cx": 1920.0, "cy": -1344.0, "radius": 288.0, "mirror": true, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "garden_pavilion_ring", "shape": "circle", "cx": 1920.0, "cy": -1344.0, "radius": 224.0, "mirror": true, "tile": "Yrtl", "var_mode": "clean" },
+    { "name": "garden_pavilion_core", "shape": "circle", "cx": 1920.0, "cy": -1344.0, "radius": 112.0, "mirror": true, "tile": "Ywmb", "var_mode": "clean" },
+
+    { "name": "center_avenue_trim", "shape": "rect", "cx": 0.0, "cy": 1152.0, "hx": 512.0, "hy": 1152.0, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "center_avenue_brick", "shape": "rect", "cx": 0.0, "cy": 1152.0, "hx": 384.0, "hy": 1152.0, "tile": "Ybtl", "var_mode": "clean" },
+    { "name": "center_avenue_core", "shape": "rect", "cx": 0.0, "cy": 1152.0, "hx": 256.0, "hy": 1152.0, "tile": "Ysqd", "var_mode": "clean" },
+    { "name": "center_avenue_axis", "shape": "rect", "cx": 0.0, "cy": 1152.0, "hx": 96.0, "hy": 1152.0, "tile": "Ywmb", "var_mode": "clean" },
+
+    { "name": "flank_north_trim", "shape": "capsule", "x1": 2350.0, "y1": 1824.0, "x2": 2112.0, "y2": 1472.0, "radius": 320.0, "mirror": true, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "flank_north_brick", "shape": "capsule", "x1": 2350.0, "y1": 1824.0, "x2": 2112.0, "y2": 1472.0, "radius": 224.0, "mirror": true, "tile": "Ybtl", "var_mode": "clean" },
+
+    { "name": "flank_south_diagonal_trim", "shape": "capsule", "x1": 2112.0, "y1": 704.0, "x2": 1280.0, "y2": -330.0, "radius": 320.0, "mirror": true, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "flank_south_diagonal_brick", "shape": "capsule", "x1": 2112.0, "y1": 704.0, "x2": 1280.0, "y2": -330.0, "radius": 224.0, "mirror": true, "tile": "Ybtl", "var_mode": "clean" },
+    { "name": "flank_south_diagonal_core", "shape": "capsule", "x1": 2112.0, "y1": 704.0, "x2": 1280.0, "y2": -330.0, "radius": 128.0, "mirror": true, "tile": "Ysqd", "var_mode": "clean" },
+
+    { "name": "courtyard_causeway_trim", "shape": "rect", "cx": 960.0, "cy": -352.0, "hx": 448.0, "hy": 224.0, "mirror": true, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "courtyard_causeway_brick", "shape": "rect", "cx": 960.0, "cy": -352.0, "hx": 448.0, "hy": 160.0, "mirror": true, "tile": "Ybtl", "var_mode": "clean" },
+
+    { "name": "supply_center_trim", "shape": "rect", "cx": 0.0, "cy": -1600.0, "hx": 320.0, "hy": 768.0, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "supply_center_cobble", "shape": "rect", "cx": 0.0, "cy": -1600.0, "hx": 192.0, "hy": 768.0, "tile": "Vcbp", "var_mode": "noise" },
+    { "name": "supply_flank_trim", "shape": "capsule", "x1": 1280.0, "y1": -330.0, "x2": 960.0, "y2": -2240.0, "radius": 224.0, "mirror": true, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "supply_flank_cobble", "shape": "capsule", "x1": 1280.0, "y1": -330.0, "x2": 960.0, "y2": -2240.0, "radius": 144.0, "mirror": true, "tile": "Vcbp", "var_mode": "noise" },
+
+    { "name": "ally_garrison_trim", "shape": "rect", "cx": 0.0, "cy": -2350.0, "hx": 1344.0, "hy": 416.0, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "ally_garrison_cobble", "shape": "rect", "cx": 0.0, "cy": -2350.0, "hx": 1216.0, "hy": 352.0, "tile": "Vcbp", "var_mode": "noise" },
+    { "name": "ally_garrison_pad_center", "shape": "rect", "cx": 0.0, "cy": -2350.0, "hx": 896.0, "hy": 224.0, "tile": "Ysqd", "var_mode": "clean" },
+
+    { "name": "citadel_outer_trim", "shape": "rect", "cx": 0.0, "cy": -352.0, "hx": 832.0, "hy": 736.0, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "citadel_promenade_brick", "shape": "rect", "cx": 0.0, "cy": -352.0, "hx": 704.0, "hy": 640.0, "tile": "Ybtl", "var_mode": "clean" },
+    { "name": "citadel_square_plaza", "shape": "rect", "cx": 0.0, "cy": -352.0, "hx": 576.0, "hy": 512.0, "tile": "Ysqd", "var_mode": "clean" },
+    { "name": "citadel_sun_cross_ns", "shape": "rect", "cx": 0.0, "cy": -352.0, "hx": 128.0, "hy": 640.0, "tile": "Ywmb", "var_mode": "clean" },
+    { "name": "citadel_sun_cross_ew", "shape": "rect", "cx": 0.0, "cy": -352.0, "hx": 704.0, "hy": 128.0, "tile": "Ywmb", "var_mode": "clean" },
+    { "name": "citadel_castle_ring", "shape": "circle", "cx": 0.0, "cy": -350.0, "radius": 288.0, "tile": "Yrtl", "var_mode": "clean" },
+    { "name": "citadel_castle_core", "shape": "circle", "cx": 0.0, "cy": -350.0, "radius": 160.0, "tile": "Ywmb", "var_mode": "clean" },
+    { "name": "citadel_tower_plinth", "shape": "circle", "cx": 320.0, "cy": -170.0, "radius": 144.0, "mirror": true, "tile": "Ywmb", "var_mode": "clean" },
+    { "name": "citadel_south_alcove_rim", "shape": "circle", "cx": 430.0, "cy": -830.0, "radius": 224.0, "mirror": true, "tile": "Yrtl", "var_mode": "clean" },
+    { "name": "citadel_south_alcove_core", "shape": "circle", "cx": 430.0, "cy": -830.0, "radius": 128.0, "mirror": true, "tile": "Ywmb", "var_mode": "clean" },
+
+    { "name": "courtyard_outer_trim", "shape": "circle", "cx": 1280.0, "cy": -330.0, "radius": 512.0, "mirror": true, "tile": "Yhdg", "var_mode": "clean" },
+    { "name": "courtyard_brick_rim", "shape": "circle", "cx": 1280.0, "cy": -330.0, "radius": 416.0, "mirror": true, "tile": "Ybtl", "var_mode": "clean" },
+    { "name": "courtyard_square_arena", "shape": "circle", "cx": 1280.0, "cy": -330.0, "radius": 320.0, "mirror": true, "tile": "Ysqd", "var_mode": "clean" },
+    { "name": "courtyard_inner_ring", "shape": "circle", "cx": 1280.0, "cy": -330.0, "radius": 192.0, "mirror": true, "tile": "Yrtl", "var_mode": "clean" },
+    { "name": "courtyard_medallion", "shape": "circle", "cx": 1280.0, "cy": -330.0, "radius": 96.0, "mirror": true, "tile": "Ywmb", "var_mode": "clean" },
+
+    { "name": "canal_bank_dirt", "shape": "rect", "cx": 0.0, "cy": 1088.0, "hx": 2944.0, "hy": 320.0, "tile": "Ldrt", "var_mode": "noise", "exclude_bridges": true },
+    { "name": "canal_bed_rough", "shape": "rect", "cx": 0.0, "cy": 1088.0, "hx": 2944.0, "hy": 224.0, "tile": "Ldro", "var_mode": "noise", "exclude_bridges": true }
+  ],
+  "unbuildable_zones": [
+    { "name": "center_avenue", "shape": "rect", "cx": 0.0, "cy": 1344.0, "hx": 352.0, "hy": 896.0 },
+    { "name": "flank_north_lanes", "shape": "capsule", "x1": 2350.0, "y1": 1824.0, "x2": 2112.0, "y2": 1472.0, "radius": 200.0, "mirror": true },
+    { "name": "flank_south_lanes", "shape": "capsule", "x1": 2112.0, "y1": 704.0, "x2": 1280.0, "y2": -330.0, "radius": 160.0, "mirror": true },
+    { "name": "south_ring_road", "shape": "rect", "cx": 0.0, "cy": 416.0, "hx": 2112.0, "hy": 96.0 },
+    { "name": "castle_core_plinth", "shape": "circle", "cx": 0.0, "cy": -350.0, "radius": 224.0 },
+    { "name": "fountain_shop_alcoves", "shape": "circle", "cx": 430.0, "cy": -830.0, "radius": 160.0, "mirror": true },
+    { "name": "courtyard_arenas", "shape": "circle", "cx": 1280.0, "cy": -330.0, "radius": 256.0, "mirror": true },
+    { "name": "supply_center_road", "shape": "rect", "cx": 0.0, "cy": -1600.0, "hx": 128.0, "hy": 704.0 }
+  ],
+  "doodad_groups": [
+    {
+      "name": "perimeter_cliff_trees",
+      "kind": "grid_ring",
+      "id": "LTlt",
+      "x_abs_min": 2880.0,
+      "x_abs_max": 3168.0,
+      "y_min": -3168.0,
+      "y_max": 3168.0,
+      "step_x": 160.0,
+      "step_y": 176.0,
+      "scale_min": 0.95,
+      "scale_max": 1.15,
+      "var_pool": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    },
+    {
+      "name": "north_south_cliff_trees",
+      "kind": "grid_band",
+      "id": "LTlt",
+      "x_abs_min": 160.0,
+      "x_abs_max": 2880.0,
+      "y_bands": [[-3168.0, -2960.0], [2960.0, 3168.0]],
+      "step_x": 192.0,
+      "step_y": 160.0,
+      "scale_min": 0.95,
+      "scale_max": 1.15,
+      "var_pool": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    },
+    {
+      "name": "corner_bastion_groves",
+      "kind": "grid_band",
+      "id": "LTlt",
+      "x_abs_min": 2656.0,
+      "x_abs_max": 2912.0,
+      "y_bands": [[-2880.0, -2496.0], [2496.0, 2880.0]],
+      "step_x": 176.0,
+      "step_y": 176.0,
+      "scale_min": 0.92,
+      "scale_max": 1.12,
+      "var_pool": [0, 2, 4, 6, 8]
+    },
+    {
+      "name": "corner_cliff_boulders",
+      "kind": "explicit_mirrored",
+      "id": "LRrk",
+      "points": [
+        { "x": 2720.0, "y": 2400.0, "scale": 1.15, "var": 0 },
+        { "x": 2560.0, "y": 2592.0, "scale": 1.05, "var": 2 },
+        { "x": 2720.0, "y": 1440.0, "scale": 1.10, "var": 4 },
+        { "x": 2720.0, "y": 736.0, "scale": 1.10, "var": 5 },
+        { "x": 2752.0, "y": 1312.0, "scale": 1.20, "var": 6 },
+        { "x": 2752.0, "y": 864.0, "scale": 1.20, "var": 7 },
+        { "x": 2528.0, "y": -2400.0, "scale": 1.15, "var": 1 },
+        { "x": 2432.0, "y": -2560.0, "scale": 1.05, "var": 3 }
+      ]
+    },
+    {
+      "name": "central_golden_boulevard_trees",
+      "kind": "explicit_mirrored",
+      "id": "YTft",
+      "points": [
+        { "x": 640.0, "y": 288.0, "scale": 0.96, "var": 0 },
+        { "x": 832.0, "y": 288.0, "scale": 0.96, "var": 1 },
+        { "x": 640.0, "y": -1088.0, "scale": 0.96, "var": 2 },
+        { "x": 832.0, "y": -1088.0, "scale": 0.96, "var": 3 },
+        { "x": 1568.0, "y": -928.0, "scale": 0.98, "var": 4 },
+        { "x": 1824.0, "y": -928.0, "scale": 0.98, "var": 5 },
+        { "x": 2240.0, "y": -640.0, "scale": 1.02, "var": 6 },
+        { "x": 2464.0, "y": -320.0, "scale": 1.02, "var": 7 },
+        { "x": 2464.0, "y": 0.0, "scale": 1.02, "var": 8 },
+        { "x": 1600.0, "y": -1856.0, "scale": 1.00, "var": 1 },
+        { "x": 1856.0, "y": -1856.0, "scale": 1.00, "var": 2 },
+        { "x": 1600.0, "y": -2368.0, "scale": 1.00, "var": 3 },
+        { "x": 1856.0, "y": -2368.0, "scale": 1.00, "var": 4 }
+      ]
+    },
+    {
+      "name": "orderly_park_groves",
+      "kind": "explicit_mirrored",
+      "id": "YTst",
+      "points": [
+        { "x": 1152.0, "y": 1760.0, "scale": 0.96, "var": 0 },
+        { "x": 1408.0, "y": 1760.0, "scale": 0.96, "var": 1 },
+        { "x": 1152.0, "y": 1984.0, "scale": 0.96, "var": 2 },
+        { "x": 1408.0, "y": 1984.0, "scale": 0.96, "var": 3 },
+        { "x": 768.0, "y": 1600.0, "scale": 0.94, "var": 4 },
+        { "x": 1024.0, "y": 1600.0, "scale": 0.94, "var": 5 },
+        { "x": 1024.0, "y": 128.0, "scale": 0.95, "var": 6 },
+        { "x": 1280.0, "y": 160.0, "scale": 0.95, "var": 7 },
+        { "x": 2432.0, "y": -1216.0, "scale": 1.00, "var": 0 },
+        { "x": 2432.0, "y": -1536.0, "scale": 1.00, "var": 1 },
+        { "x": 2176.0, "y": -1376.0, "scale": 1.00, "var": 2 },
+        { "x": 2176.0, "y": -1696.0, "scale": 1.00, "var": 3 },
+        { "x": 2176.0, "y": -2016.0, "scale": 1.00, "var": 4 },
+        { "x": 1920.0, "y": -2112.0, "scale": 0.98, "var": 5 },
+        { "x": 512.0, "y": -1472.0, "scale": 0.96, "var": 6 },
+        { "x": 512.0, "y": -1792.0, "scale": 0.96, "var": 7 }
+      ]
+    },
+    {
+      "name": "ceremonial_lantern_posts",
+      "kind": "explicit_mirrored",
+      "id": "YOlp",
+      "points": [
+        { "x": 496.0, "y": 1440.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 496.0, "y": 736.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 1728.0, "y": 1440.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 1728.0, "y": 736.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 2496.0, "y": 1440.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 2496.0, "y": 736.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 464.0, "y": 2112.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 464.0, "y": 1760.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 480.0, "y": 192.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 256.0, "y": 256.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 736.0, "y": -160.0, "scale": 1.0, "var": 0, "angle": 3.1416 },
+        { "x": 736.0, "y": -544.0, "scale": 1.0, "var": 0, "angle": 3.1416 },
+        { "x": 256.0, "y": -992.0, "scale": 1.0, "var": 0, "angle": 1.5708 },
+        { "x": 672.0, "y": -992.0, "scale": 1.0, "var": 0, "angle": 1.5708 },
+        { "x": 992.0, "y": -64.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 1568.0, "y": -64.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 992.0, "y": -596.0, "scale": 1.0, "var": 0, "angle": 1.5708 },
+        { "x": 1568.0, "y": -596.0, "scale": 1.0, "var": 0, "angle": 1.5708 },
+        { "x": 288.0, "y": -1984.0, "scale": 1.0, "var": 0, "angle": 1.5708 },
+        { "x": 1152.0, "y": -1984.0, "scale": 1.0, "var": 0, "angle": 1.5708 },
+        { "x": 1920.0, "y": -1152.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 1920.0, "y": -1536.0, "scale": 1.0, "var": 0, "angle": 1.5708 },
+        { "x": 1152.0, "y": 2368.0, "scale": 1.0, "var": 0, "angle": 4.7124 },
+        { "x": 448.0, "y": 2560.0, "scale": 1.0, "var": 0, "angle": 3.1416 }
+      ]
+    },
+    {
+      "name": "parterre_hedges",
+      "kind": "explicit_mirrored",
+      "id": "LOsh",
+      "points": [
+        { "x": 640.0, "y": 96.0, "scale": 0.95, "var": 0 },
+        { "x": 640.0, "y": -800.0, "scale": 0.95, "var": 1 },
+        { "x": 192.0, "y": -960.0, "scale": 0.90, "var": 2 },
+        { "x": 768.0, "y": -832.0, "scale": 0.95, "var": 3 },
+        { "x": 928.0, "y": -128.0, "scale": 0.90, "var": 4 },
+        { "x": 1632.0, "y": -128.0, "scale": 0.90, "var": 5 },
+        { "x": 928.0, "y": -544.0, "scale": 0.90, "var": 6 },
+        { "x": 1632.0, "y": -544.0, "scale": 0.90, "var": 7 },
+        { "x": 416.0, "y": -1280.0, "scale": 0.95, "var": 0 },
+        { "x": 1344.0, "y": -2048.0, "scale": 0.95, "var": 2 },
+        { "x": 1344.0, "y": -2656.0, "scale": 0.95, "var": 3 },
+        { "x": 1728.0, "y": -1152.0, "scale": 0.95, "var": 1 },
+        { "x": 2112.0, "y": -1152.0, "scale": 0.95, "var": 2 },
+        { "x": 1728.0, "y": -1536.0, "scale": 0.95, "var": 3 },
+        { "x": 2112.0, "y": -1536.0, "scale": 0.95, "var": 4 }
+      ]
+    },
+    {
+      "name": "parterre_flowers",
+      "kind": "explicit_mirrored",
+      "id": "LOfl",
+      "points": [
+        { "x": 544.0, "y": 144.0, "scale": 0.95, "var": 0 },
+        { "x": 544.0, "y": -736.0, "scale": 0.95, "var": 1 },
+        { "x": 192.0, "y": -864.0, "scale": 0.95, "var": 2 },
+        { "x": 672.0, "y": -896.0, "scale": 0.95, "var": 3 },
+        { "x": 1056.0, "y": -704.0, "scale": 0.95, "var": 4 },
+        { "x": 1504.0, "y": -704.0, "scale": 0.95, "var": 0 },
+        { "x": 1056.0, "y": 32.0, "scale": 0.95, "var": 1 },
+        { "x": 1504.0, "y": 32.0, "scale": 0.95, "var": 2 },
+        { "x": 384.0, "y": -1984.0, "scale": 0.95, "var": 3 },
+        { "x": 960.0, "y": -1984.0, "scale": 0.95, "var": 4 },
+        { "x": 1792.0, "y": -1216.0, "scale": 0.95, "var": 0 },
+        { "x": 2048.0, "y": -1216.0, "scale": 0.95, "var": 1 },
+        { "x": 1792.0, "y": -1472.0, "scale": 0.95, "var": 2 },
+        { "x": 2048.0, "y": -1472.0, "scale": 0.95, "var": 3 }
+      ]
+    },
+    {
+      "name": "canal_reeds",
+      "kind": "explicit_mirrored",
+      "id": "AOre",
+      "points": [
+        { "x": 768.0, "y": 1312.0, "scale": 1.05, "var": 0 },
+        { "x": 1152.0, "y": 1312.0, "scale": 1.00, "var": 1 },
+        { "x": 1472.0, "y": 1312.0, "scale": 1.05, "var": 2 },
+        { "x": 768.0, "y": 864.0, "scale": 1.05, "var": 1 },
+        { "x": 1152.0, "y": 864.0, "scale": 1.00, "var": 2 },
+        { "x": 1472.0, "y": 864.0, "scale": 1.05, "var": 0 },
+        { "x": 2592.0, "y": 1312.0, "scale": 1.00, "var": 0 },
+        { "x": 2592.0, "y": 864.0, "scale": 1.00, "var": 1 }
+      ]
+    }
+  ],
+  "regions": [
+    { "name": "zone_core_base", "bounds": [-704.0, -960.0, 704.0, 256.0], "color": [255, 200, 60, 255] },
+    { "name": "zone_enemy_fort", "bounds": [-1152.0, 2240.0, 1152.0, 2944.0], "color": [180, 60, 220, 255] },
+    { "name": "zone_lane_west", "bounds": [-2752.0, 1472.0, -1920.0, 2176.0], "color": [220, 80, 80, 255] },
+    { "name": "zone_lane_mid", "bounds": [-448.0, 1536.0, 448.0, 2240.0], "color": [220, 80, 80, 255] },
+    { "name": "zone_lane_east", "bounds": [1920.0, 1472.0, 2752.0, 2176.0], "color": [220, 80, 80, 255] },
+    { "name": "zone_courtyard_west", "bounds": [-1664.0, -768.0, -768.0, 128.0], "color": [80, 190, 255, 255] },
+    { "name": "zone_courtyard_east", "bounds": [768.0, -768.0, 1664.0, 128.0], "color": [80, 190, 255, 255] },
+    { "name": "zone_ally_garrison", "bounds": [-1280.0, -2688.0, 1280.0, -1984.0], "color": [80, 220, 120, 255] }
+  ],
+  "landmarks": [
+    { "name": "烈阳城堡 (Castle)", "x": 0.0, "y": -350.0, "clearance": 256.0, "role": "hub" },
+    { "name": "北翼左箭塔", "x": -320.0, "y": -170.0, "clearance": 140.0, "role": "node" },
+    { "name": "北翼右箭塔", "x": 320.0, "y": -170.0, "clearance": 140.0, "role": "node" },
+    { "name": "英雄出生点", "x": 0.0, "y": 30.0, "clearance": 160.0, "role": "node" },
+    { "name": "生命之泉", "x": -430.0, "y": -820.0, "clearance": 160.0, "role": "node" },
+    { "name": "装备商店", "x": 330.0, "y": -830.0, "clearance": 140.0, "role": "node" },
+    { "name": "装备宠物 NPC", "x": 560.0, "y": -830.0, "clearance": 120.0, "role": "node" },
+    { "name": "魔法宝库 (挑战商店)", "x": -800.0, "y": -480.0, "clearance": 140.0, "role": "node" },
+    { "name": "西试炼演武场", "x": -1230.0, "y": -330.0, "clearance": 260.0, "role": "node" },
+    { "name": "烈阳东镜像庭院", "x": 1230.0, "y": -330.0, "clearance": 260.0, "role": "node" },
+    { "name": "左路刷怪点", "x": -2350.0, "y": 1700.0, "clearance": 180.0, "role": "node" },
+    { "name": "中路刷怪点", "x": 0.0, "y": 1850.0, "clearance": 180.0, "role": "node" },
+    { "name": "右路刷怪点", "x": 2350.0, "y": 1700.0, "clearance": 180.0, "role": "node" },
+    { "name": "左路地穴", "x": -2450.0, "y": 1850.0, "clearance": 160.0, "role": "node" },
+    { "name": "中路地穴", "x": 0.0, "y": 2050.0, "clearance": 160.0, "role": "node" },
+    { "name": "右路地穴", "x": 2450.0, "y": 1850.0, "clearance": 160.0, "role": "node" },
+    { "name": "亡灵主城 (Necropolis)", "x": 0.0, "y": 2720.0, "clearance": 240.0, "role": "node" },
+    { "name": "恶魔传送门", "x": 0.0, "y": 2880.0, "clearance": 160.0, "role": "decor" },
+    { "name": "盟友后勤中心 (1AI)", "x": 0.0, "y": -2350.0, "clearance": 260.0, "role": "node" },
+    { "name": "盟友后勤西基地 (2AI)", "x": -525.0, "y": -2350.0, "clearance": 260.0, "role": "node" },
+    { "name": "盟友后勤东基地 (2AI)", "x": 525.0, "y": -2350.0, "clearance": 260.0, "role": "node" }
+  ]
+}
