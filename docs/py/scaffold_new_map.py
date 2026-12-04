@@ -321,7 +321,7 @@ def render_project_agents_md(mode_id: str, genre: str) -> str:
 | 层级与目录 | 责任 / 严格禁区 |
 |---|---|
 | `L0` `scripts/xg/` | KKWE 1.27a 原生 Lua 5.3.6 底层适配；禁止导入上层与 `config`。 |
-| `L0.5` `scripts/bridge/` | KKWE 白名单门面（`engine_bridge.lua`）；只引 `xg`，禁止直接用 `jass.*` 或 XM 接口。 |
+| `L0.5` `scripts/bridge/` | KKWE 白名单门面（`engine_bridge.lua`）；只引 `xg`，禁止业务层直接用 `jass.*`。 |
 | `L1` `scripts/core/` | 玩法无关微内核（`entity / team / procedure / projectile / attr_manager / stat_applier / combat_native / archive / event_bus / match_state / damage_pipeline / element_system / buff_manager / cdr_manager / ui_sync / hot_reload / unit_marker`）；禁止导入 `systems`、`ui_core`、`modules`、`modes`、`ui`、`config`。 |
 | `L2` `scripts/systems/`、`scripts/ui_core/` | 可插拔系统与纯净 UI 组件；禁止导入 `modules`、`modes`、`ui`。 |
 | `L3` `scripts/modes/`、`scripts/modules/`、`scripts/ui/` | 本图具体玩法与面板；`modes/<x>` 禁止导入其他 `modes.<y>`；支持 `Mode.start()` 自主入口。 |

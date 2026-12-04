@@ -24,25 +24,13 @@ logs/
 *.tmp
 *.w3g
 
-# Large tools, external caches & legacy XM archives
+# Large tools & external caches
 tools/
 w3data/
 thirdparty/
 screenshot/
-_legacy_xm/
-xm-mcp-fw.exe
-xm.cfg
 configs/
 
 # Docs: only retain the KKWE framework guide, python helpers & JASS reference
 docs/插件/
 docs/配置/
-docs/main.lua
-docs/AI命令.md
-docs/目录说明.md
-docs/说明.md
-docs/rules/02-xmapi.md
-docs/rules/03-lapi.md
-docs/rules/05-基础框架.md
-docs/rules/06-扩展框架.md
-docs/rules/07-Cocos2d引擎集成.md

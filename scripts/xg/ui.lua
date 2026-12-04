@@ -1,5 +1,5 @@
 ---KKWE 原生 DzFrame UI 封装模块
----不依赖 XM 插件或自定义 FDF，采用固定事件分发器防止 Lua 闭包被 GC 回收
+---不依赖自定义 FDF，采用固定事件分发器防止 Lua 闭包被 GC 回收
 
 local japi = require "jass.japi"
 local Log = require "xg.log"

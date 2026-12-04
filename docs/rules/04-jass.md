@@ -19,7 +19,7 @@ jass是魔兽争霸III原生JASS函数的Lua封装,提供:
 - 常量定义(玩家颜色、种族、攻击类型等)
 - 底层游戏操作接口
 
-jass是最底层API,优先使用xmapi或lapi
+jass 是最底层 API，业务代码优先通过 scripts/bridge/engine_bridge.lua 与 scripts/xg/ 封装调用
 
 ## 类型约定
 
@@ -1237,25 +1237,6 @@ local lifeState = jass.ConvertUnitState(jass.UNIT_STATE_LIFE)
 - 整数: integer
 
 返回: playercolor
-
-示例:
-```
--- 来源: engine\xmapi.lua
-  ---设置模型默认颜色
-  xmapi.XMEffectDefaultColor = jass.ConvertPlayerColor(15)
-  ---特效
--- 来源: quick\mounts\mounts.lua
-local mountsEffect = jass.AddSpecialEffect("", 0, 0)
-    xmapi.XMSetEffectModelEx(mountsEffect, model, true, true, true, jass.ConvertPlayerColor(playerid))
-
-    xmapi.XMObjectBindObject(mountsEffect, attach, unit)
--- 来源: quick\unit\unit.lua
-data.fixheight = fixheight
-    data.startTime = lapi.GetTime()
-    data.color = jass.ConvertPlayerColor(xmapi.XMGetPlayerId(xmapi.XMGetOwningPlayer(self._unit)))
-
-    local index = 0
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -3261,15 +3242,6 @@ end)
 
 返回: 无
 
-示例:
-```
--- 来源: game\skills.lua
-  if timerCount >= 5 then
-              jass.PauseTimer(strikeTimer)
-              jass.DestroyTimer(strikeTimer)
-          end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### ResumeTimer
@@ -3298,27 +3270,6 @@ end)
 签名: jass.GetExpiredTimer() -> timer
 
 返回: timer
-
-示例:
-```
--- 来源: main.lua
-  --延迟初始化可以调试Init函数
-      jass.TimerStart(jass.CreateTimer(), 1, false, function()
-          jass.DestroyTimer(jass.GetExpiredTimer())
-          require "game.main"
-      end)
--- 来源: framework\platform.lua
---     local str = japi.EXNetGetTime()
-    --     _start_time = lapi.timestamp_UTC(str)
-    --     jass.DestroyTimer(jass.GetExpiredTimer())
-    -- end)
--- 来源: quick\init.lua
---local jass = require "jass.common"
--- jass.TimerStart(jass.CreateTimer(), 2, false, function()
---     jass.DestroyTimer(jass.GetExpiredTimer())
-
--- end)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -3388,16 +3339,6 @@ end)
 - 单位: unit
 
 返回: boolean
-
-示例:
-```
--- 来源: engine\xmapi.lua
-  while u ~= nil do
-          table.insert(t, u)
-          jass.GroupRemoveUnit(_group, u)
-          u = jass.FirstOfGroup(_group)
-      end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -4121,15 +4062,6 @@ end)
 
 返回: 无
 
-示例:
-```
--- 来源: framework\jass_helper.lua
-  ---@param radius number 半径
-  function JassHelper.SetRectFromCircle(r, x, y, radius)
-      return jass.SetRect(r, x - radius, y - radius, x + radius, y + radius)
-  end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### SetRectFromLoc
@@ -4538,16 +4470,6 @@ X 坐标
 
 返回: number
 
-示例:
-```
--- 来源: engine\xmapi.lua
-  ---@type fun(loc1:location,loc2:location,offset:number):number,number
-  xmapi.XMLerpLoc = function(loc1, loc2, offset)
-      return xmapi.XMLerp(jass.GetLocationX(loc1), jass.GetLocationY(loc1), jass.GetLocationX(loc2), jass.GetLocationY(loc2),
-          offset)
-  end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetLocationY
@@ -4560,16 +4482,6 @@ Y 坐标
 - 位置: location
 
 返回: number
-
-示例:
-```
--- 来源: engine\xmapi.lua
-  ---@type fun(loc1:location,loc2:location,offset:number):number,number
-  xmapi.XMLerpLoc = function(loc1, loc2, offset)
-      return xmapi.XMLerp(jass.GetLocationX(loc1), jass.GetLocationY(loc1), jass.GetLocationX(loc2), jass.GetLocationY(loc2),
-          offset)
-  end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -4827,16 +4739,6 @@ Y 坐标
 
 返回: unit
 
-示例:
-```
--- 来源: framework\jass_helper.lua
-  self.group = jass.CreateGroup()
-      self.filter = jass.Filter(function()
-          self.callback(jass.GetFilterUnit())
-          return false
-      end)
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetEnumUnit
@@ -5031,16 +4933,6 @@ Y 坐标
 - 函数名: string
 
 返回: 无
-
-示例:
-```
--- 来源: framework\jass_ext.lua
-  Command.Add("xmfw", function(player, data)
-          _sync_data = data
-          jass.ExecuteFunc(data._trig)
-          _sync_data = nil
-      end)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -5691,25 +5583,6 @@ Y 坐标
 
 返回: event
 
-示例:
-```
--- 来源: framework\unit_event_callback.lua
-  jass.TriggerAddAction(trig, unitSelfEvent)
-  PlayerHelper.AllPlayerDo(function (playerid,player)
-      jass.TriggerRegisterPlayerUnitEvent(trig, player, jass.EVENT_PLAYER_UNIT_ISSUED_ORDER, nil)
-  end)
--- 来源: framework\unit_event_callback.lua
-jass.TriggerAddAction(trig, unitPointEvent)
-PlayerHelper.AllPlayerDo(function (playerid,player)
-    jass.TriggerRegisterPlayerUnitEvent(trig, player, jass.EVENT_PLAYER_UNIT_ISSUED_POINT_ORDER, nil)
-end)
--- 来源: framework\unit_event_callback.lua
-jass.TriggerAddAction(trig, unitTargetEvent)
-PlayerHelper.AllPlayerDo(function (playerid,player)
-    jass.TriggerRegisterPlayerUnitEvent(trig, player, jass.EVENT_PLAYER_UNIT_ISSUED_TARGET_ORDER, nil)
-end)
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetLevelingUnit
@@ -6280,16 +6153,6 @@ end)
 
 返回: location
 
-示例:
-```
--- 来源: framework\unit_event_callback.lua
-  local unit = lapi.GetTriggerUnit()
-      local order = jass.GetIssuedOrderId()
-      local p = jass.GetOrderPointLoc()
-      print(string.format('点事件:0x%x',order))
-      jass.RemoveLocation(p)
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetOrderTarget
@@ -6380,16 +6243,6 @@ end)
 
 返回: integer
 
-示例:
-```
--- 来源: game\skills.lua
-  local player = jass.GetOwningPlayer(caster)
-      local playerId = jass.GetPlayerId(player)
-      local abilityId = jass.GetSpellAbilityId()
-      local target = jass.GetSpellTargetUnit()
-      local targetX = jass.GetSpellTargetX()
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetSpellAbility
@@ -6432,15 +6285,6 @@ end)
 
 返回: number
 
-示例:
-```
--- 来源: game\skills.lua
-  local abilityId = jass.GetSpellAbilityId()
-      local target = jass.GetSpellTargetUnit()
-      local targetX = jass.GetSpellTargetX()
-      local targetY = jass.GetSpellTargetY()
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetSpellTargetY
@@ -6450,16 +6294,6 @@ end)
 签名: jass.GetSpellTargetY() -> number
 
 返回: number
-
-示例:
-```
--- 来源: game\skills.lua
-  local target = jass.GetSpellTargetUnit()
-      local targetX = jass.GetSpellTargetX()
-      local targetY = jass.GetSpellTargetY()
-      
-      local skill = SkillSystem.FindSkillByAbilityId(abilityId)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -6502,16 +6336,6 @@ end)
 签名: jass.GetSpellTargetUnit() -> unit
 
 返回: unit
-
-示例:
-```
--- 来源: game\skills.lua
-  local playerId = jass.GetPlayerId(player)
-      local abilityId = jass.GetSpellAbilityId()
-      local target = jass.GetSpellTargetUnit()
-      local targetX = jass.GetSpellTargetX()
-      local targetY = jass.GetSpellTargetY()
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -6732,20 +6556,6 @@ end)
 签名: jass.GetEventDamage() -> number
 
 返回: number
-
-示例:
-```
--- 来源: quick\unit_event\damageper_event.lua
-  ---@return number 伤害值
-  function DamagePerEvent.GetEventDamage()
-      return jass.GetEventDamage()
-  end
--- 来源: quick\unit_event\damage_event.lua
----@return number 伤害值
-function DamageEvent.GetEventDamage()
-    return jass.GetEventDamage()
-end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -7760,27 +7570,6 @@ end
 
 返回: integer
 
-示例:
-```
--- 来源: engine\dzapi.lua
-  ---@param value item 物品
-  function dzapi.DzAPI_Map_Ladder_SubmitItemData(whichPlayer, key, value)
-      dzapi.DzAPI_Map_Ladder_SubmitItemIdData(whichPlayer, key, jass.GetItemTypeId(value))
-  end
--- 来源: quick\attribute\attribute_preread.lua
--- local function _pickupItem(unit, item)
---     unit = UnitManage.Get(unit)
---     local itemid = jass.GetItemTypeId(item)
---     local attr
---     for i = 1, AttributeItemConfig.GetAttributeCount(itemid) do
--- 来源: quick\attribute\attribute_preread.lua
--- local function _dropItem(unit, item)
---     unit = UnitManage.Get(unit)
---     local itemid = jass.GetItemTypeId(item)
---     local attr
---     for i = 1, AttributeItemConfig.GetAttributeCount(itemid) do
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetItemX
@@ -7974,15 +7763,6 @@ end
 
 返回: 无
 
-示例:
-```
--- 来源: quick\item\item.lua
-  ---@param b boolean 是否可见
-  function QItem:SetVisible(b)
-      jass.SetItemVisible(self._item, b)
-  end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### IsItemVisible
@@ -7995,15 +7775,6 @@ end
 - 物品: item
 
 返回: boolean
-
-示例:
-```
--- 来源: quick\item\item.lua
-  ---@return boolean 是否可见
-  function QItem:IsVisible()
-      return jass.IsItemVisible(self._item)
-  end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -8331,16 +8102,6 @@ end
 
 返回: unit
 
-示例:
-```
--- 来源: quick\select_character\module.lua
-  local x = jass.GetRectCenterX(rect)
-      local y = jass.GetRectCenterY(rect)
-      local unit = jass.CreateUnit(jass.Player(jass.PLAYER_NEUTRAL_PASSIVE), id, x, y, face)
-      jass.SetUnitAnimation(unit, "stand")
-      jass.UnitAddAbility(unit, JassHelper.SToId('Avul'))
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### CreateUnitByName
@@ -8510,12 +8271,6 @@ end
   jass.SetUnitState(unit, jass.UNIT_STATE_LIFE, 100)
 -- 设置单位最大生命值
 jass.SetUnitState(unit, jass.UNIT_STATE_MAX_LIFE, 500)
--- 来源: game\player_system.lua
-playerHeroes[playerId] = hero
-        
-        jass.SetUnitState(hero, jass.UNIT_STATE_MAX_LIFE, 500)
-        jass.SetUnitState(hero, jass.UNIT_STATE_LIFE, 500)
-        jass.SetUnitState(hero, jass.UNIT_STATE_MAX_MANA, 200)
 ```
 
 源码: thirdparty/jass/common.lua
@@ -8532,16 +8287,6 @@ playerHeroes[playerId] = hero
 
 返回: 无
 
-示例:
-```
--- 来源: framework\unit_helper.lua
-  ---@param y number y坐标
-  function UnitHelper.SetPosition(unit, x, y)
-      jass.SetUnitX(unit, x)
-      jass.SetUnitY(unit, y)
-  end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### SetUnitY
@@ -8555,15 +8300,6 @@ playerHeroes[playerId] = hero
 - 新Y: number
 
 返回: 无
-
-示例:
-```
--- 来源: framework\unit_helper.lua
-  function UnitHelper.SetPosition(unit, x, y)
-      jass.SetUnitX(unit, x)
-      jass.SetUnitY(unit, y)
-  end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -8579,16 +8315,6 @@ playerHeroes[playerId] = hero
 - 新Y: number
 
 返回: 无
-
-示例:
-```
--- 来源: framework\unit_pool\unit_pool.lua
-  xmapi.DzSetUnitID(unit, s2id(id))
-          jass.SetUnitUseFood(unit, false)
-          jass.SetUnitPosition(unit, x, y)
-          jass.SetUnitFacing(unit, face)
-          xmapi.EXSetUnitFacing(unit, face)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -8623,16 +8349,6 @@ playerHeroes[playerId] = hero
 - 面向角度: number
 
 返回: 无
-
-示例:
-```
--- 来源: framework\unit_pool\unit_pool.lua
-  jass.SetUnitUseFood(unit, false)
-          jass.SetUnitPosition(unit, x, y)
-          jass.SetUnitFacing(unit, face)
-          xmapi.EXSetUnitFacing(unit, face)
-          --jass.UnitRemoveAbility(unit, _aloc)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -8709,22 +8425,6 @@ playerHeroes[playerId] = hero
 - 新转向速度: number
 
 返回: 无
-
-示例:
-```
--- 来源: quick\mounts\mounts.lua
-  xmapi.XMSetUnitAttrInteger(unit, lapi.UNIT_DATA_INTEGER.DISABLE_MOVE_ANIMATE, 1)
-      xmapi.XMSetWidgetAnimate(unit, "stand")
-      jass.SetUnitTurnSpeed(mounts, jass.GetUnitTurnSpeed(unit))
-      jass.SetUnitMoveSpeed(mounts, jass.GetUnitMoveSpeed(unit))
-      local face = xmapi.XMGetUnitFacing(mounts)
--- 来源: quick\mounts\mounts.lua
-xmapi.XMSetUnitCollisionType(mounts, false, 0xFFFFFFFF)
-        xmapi.XMSetUnitCollisionType(mounts, true, data.CollisionType)
-        jass.SetUnitTurnSpeed(mounts, data.TurnSpeed)
-        jass.SetUnitMoveSpeed(mounts, data.MoveSpeed)
-        UnitDestroyEvent.UnregisterTrigger(mounts, "_MOUNTS")
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -8952,16 +8652,6 @@ xmapi.XMSetUnitCollisionType(mounts, false, 0xFFFFFFFF)
 - 是否改变颜色: boolean
 
 返回: 无
-
-示例:
-```
--- 来源: framework\unit_pool\unit_pool.lua
-  jass.SetUnitInvulnerable(unit, false)
-          --改变所有
-          jass.SetUnitOwner(unit, player, true)
-          --解除暂停
-          jass.PauseUnit(unit, false)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -9269,15 +8959,6 @@ xmapi.XMSetUnitCollisionType(mounts, false, 0xFFFFFFFF)
 
 返回: 无
 
-示例:
-```
--- 来源: framework\unit_helper.lua
-  ---@param value integer 数值
-  function UnitHelper.SetHeroStr(unit, value)
-      jass.SetHeroStr(unit, math.floor(value), true)
-  end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### SetHeroAgi
@@ -9292,15 +8973,6 @@ xmapi.XMSetUnitCollisionType(mounts, false, 0xFFFFFFFF)
 - 是否永久: boolean
 
 返回: 无
-
-示例:
-```
--- 来源: framework\unit_helper.lua
-  ---@param value number 数值
-  function UnitHelper.SetHeroAgi(unit, value)
-      jass.SetHeroAgi(unit, math.floor(value), true)
-  end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -9317,15 +8989,6 @@ xmapi.XMSetUnitCollisionType(mounts, false, 0xFFFFFFFF)
 
 返回: 无
 
-示例:
-```
--- 来源: framework\unit_helper.lua
-  ---@param value number 数值
-  function UnitHelper.SetHeroInt(unit, value)
-      jass.SetHeroInt(unit, math.floor(value), true)
-  end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetHeroStr
@@ -9339,15 +9002,6 @@ xmapi.XMSetUnitCollisionType(mounts, false, 0xFFFFFFFF)
 - 包含加成: boolean
 
 返回: integer
-
-示例:
-```
--- 来源: framework\unit_helper.lua
-  ---@return integer 力量值
-  function UnitHelper.GetHeroStr(unit)
-      return jass.GetHeroStr(unit, false)
-  end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -9363,15 +9017,6 @@ xmapi.XMSetUnitCollisionType(mounts, false, 0xFFFFFFFF)
 
 返回: integer
 
-示例:
-```
--- 来源: framework\unit_helper.lua
-  ---@return integer 敏捷值
-  function UnitHelper.GetHeroAgi(unit)
-      return jass.GetHeroAgi(unit, false)
-  end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetHeroInt
@@ -9385,15 +9030,6 @@ xmapi.XMSetUnitCollisionType(mounts, false, 0xFFFFFFFF)
 - 包含加成: boolean
 
 返回: integer
-
-示例:
-```
--- 来源: framework\unit_helper.lua
-  ---@return integer 智力值
-  function UnitHelper.GetHeroInt(unit)
-      return jass.GetHeroInt(unit, false)
-  end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -9810,27 +9446,6 @@ xmapi.XMSetUnitCollisionType(mounts, false, 0xFFFFFFFF)
 
 返回: 无
 
-示例:
-```
--- 来源: quick\mounts\mounts.lua
-  xmapi.XMUnitSetFlag1(mounts, xmapi.UnitFlag1.AUTOATTACK_DISABLE, true)
-      --lapi.SetUnitAcquireRange(unit, data.AcquireRange)
-      jass.SetUnitInvulnerable(mounts, true)
-      xmapi.XMWidgetSetTargetable(mounts, false)
-      jass.UnitAddAbility(mounts, JassHelper.SToId('AImx'))
--- 来源: quick\mounts\mounts.lua
-xmapi.XMUnitSetFlag1(mounts, xmapi.UnitFlag1.AUTOATTACK_DISABLE, true)
-    --lapi.SetUnitAcquireRange(mounts, data.AcquireRange)
-    jass.SetUnitInvulnerable(mounts, true)
-    jass.UnitAddAbility(mounts, JassHelper.SToId('AImx'))
-    jass.UnitAddAbility(mounts, JassHelper.SToId('Aloc'))
--- 来源: quick\mounts\mounts.lua
-xmapi.XMSetUnitAttrInteger(mounts, lapi.UNIT_DATA_INTEGER.DISABLE_MOVE_MAT, 0)
-        if data.Invulnerable == false then
-            jass.SetUnitInvulnerable(mounts, false)
-        end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### PauseUnit
@@ -9844,22 +9459,6 @@ xmapi.XMSetUnitAttrInteger(mounts, lapi.UNIT_DATA_INTEGER.DISABLE_MOVE_MAT, 0)
 - 标志: boolean
 
 返回: 无
-
-示例:
-```
--- 来源: framework\unit_pool\unit_pool.lua
-  jass.SetUnitInvulnerable(unit, true)
-      --暂停
-      jass.PauseUnit(unit, true)
-      --标记死亡
-      xmapi.XMUnitSetFlag2(unit, lapi.UnitFlag2.DEAD, true)
--- 来源: framework\unit_pool\unit_pool.lua
-jass.SetUnitOwner(unit, player, true)
-        --解除暂停
-        jass.PauseUnit(unit, false)
-        --显示单位
-        jass.ShowUnit(unit, true)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -9930,21 +9529,6 @@ jass.SetUnitOwner(unit, player, true)
 
 返回: 无
 
-示例:
-```
--- 来源: quick\mounts\mounts.lua
-  local player = xmapi.XMGetLocalPlayer()
-      if jass.IsUnitSelected(mounts, player) then
-          jass.SelectUnit(mounts, false)
-          jass.SelectUnit(unit, true)
-      end
--- 来源: quick\mounts\mounts.lua
-if jass.IsUnitSelected(mounts, player) then
-        jass.SelectUnit(mounts, false)
-        jass.SelectUnit(unit, true)
-    end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetUnitPointValue
@@ -9996,16 +9580,6 @@ if jass.IsUnitSelected(mounts, player) then
 - 物品: item
 
 返回: boolean
-
-示例:
-```
--- 来源: quick\grid\GridDataWar3.lua
-  item = new_item:GetItem()
-      self._isMove = true
-      jass.UnitAddItem(unit, item)
-      self._isMove = false
-      jass.UnitDropItemSlot(unit, item, pos)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -10287,15 +9861,6 @@ if jass.IsUnitSelected(mounts, player) then
 
 返回: number
 
-示例:
-```
--- 来源: engine\xmapi.lua
-  ---@type fun(u1:unit,u2:unit,offset:number):number,number
-  xmapi.XMLerpUnit = function(u1, u2, offset)
-      return xmapi.XMLerp(jass.GetUnitX(u1), jass.GetUnitY(u1), jass.GetUnitX(u2), jass.GetUnitY(u2), offset)
-  end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetUnitY
@@ -10308,15 +9873,6 @@ if jass.IsUnitSelected(mounts, player) then
 - 单位: unit
 
 返回: number
-
-示例:
-```
--- 来源: engine\xmapi.lua
-  ---@type fun(u1:unit,u2:unit,offset:number):number,number
-  xmapi.XMLerpUnit = function(u1, u2, offset)
-      return xmapi.XMLerp(jass.GetUnitX(u1), jass.GetUnitY(u1), jass.GetUnitX(u2), jass.GetUnitY(u2), offset)
-  end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -11203,13 +10759,7 @@ if jass.IsUnitSelected(mounts, player) then
 -- 添加单位技能
   jass.UnitAddAbility(unit, s2id('AHbz'))
 -- 添加蝗虫技能
-jass.UnitAddAbility(unit, JassHelper.SToId('Aloc'))
--- 来源: quick\mounts\mounts.lua
-jass.SetUnitInvulnerable(mounts, true)
-    xmapi.XMWidgetSetTargetable(mounts, false)
-    jass.UnitAddAbility(mounts, JassHelper.SToId('AImx'))
-    jass.UnitAddAbility(mounts, JassHelper.SToId('Aloc'))
-    xmapi.XMSetUnitAttrInteger(mounts, lapi.UNIT_DATA_INTEGER.DISABLE_MOVE_MAT, 1)
+jass.UnitAddAbility(unit, s2id('Aloc'))
 ```
 
 源码: thirdparty/jass/common.lua
@@ -11231,12 +10781,7 @@ jass.SetUnitInvulnerable(mounts, true)
 -- 删除单位技能
   jass.UnitRemoveAbility(unit, s2id('AHbz'))
 -- 删除蝗虫技能
-jass.UnitRemoveAbility(unit, JassHelper.SToId('Aloc'))
--- 来源: quick\mounts\mounts.lua
-jass.UnitRemoveAbility(mounts, JassHelper.SToId('AImx'))
-        jass.UnitRemoveAbility(mounts, JassHelper.SToId('Aloc'))
-        xmapi.XMUnitSetCanSelect(mounts, true)
-        xmapi.XMWidgetSetTargetable(mounts, true)
+jass.UnitRemoveAbility(unit, s2id('Aloc'))
 ```
 
 源码: thirdparty/jass/common.lua
@@ -11744,15 +11289,6 @@ jass.UnitRemoveAbility(mounts, JassHelper.SToId('AImx'))
 - Y坐标: number
 
 返回: boolean
-
-示例:
-```
--- 来源: game\waves.lua
-  local baseRegion = MapManager.GetBaseRegion()
-          jass.IssuePointOrder(unit, "attack", baseRegion.centerX, baseRegion.centerY)
-          
-          aliveMonsters = aliveMonsters + 1
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -12612,25 +12148,6 @@ jass.UnitRemoveAbility(mounts, JassHelper.SToId('AImx'))
 
 返回: player
 
-示例:
-```
--- 来源: engine\dzapi.lua
-  ---@return string 存储的字符串
-  function dzapi.DzAPI_Map_Global_GetStoreString(key)
-      return dzapi.RequestExtraStringData(36, jass.GetLocalPlayer(), key, nil, false, 0, 0, 0)
-  end
--- 来源: engine\dzapi.lua
----@param value string 值
-function dzapi.DzAPI_Map_Global_StoreString(key, value)
-    dzapi.RequestExtraBooleanData(37, jass.GetLocalPlayer(), key, value, false, 0, 0, 0)
-end
--- 来源: engine\dzapi.lua
----@param value string 游戏模式
-function dzapi.DzAPI_Map_GameResult_CommitGameMode(value)
-    dzapi.DzAPI_Map_GameResult_CommitData(jass.GetLocalPlayer(), "InnerGameMode", value)
-end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### IsPlayerAlly
@@ -12946,20 +12463,6 @@ end
 - whichPlayerState: playerstate
 
 返回: integer
-
-示例:
-```
--- 来源: framework\player_helper.lua
-  ---@return integer
-  function PlayerHelper.GetGold(player)
-      return jass.GetPlayerState(player, jass.PLAYER_STATE_RESOURCE_GOLD)
-  end
--- 来源: framework\player_helper.lua
----@return integer
-function PlayerHelper.GetLumber(player)
-    return jass.GetPlayerState(player, jass.PLAYER_STATE_RESOURCE_LUMBER)
-end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -13281,26 +12784,6 @@ end
 - 值: integer
 
 返回: 无
-
-示例:
-```
--- 来源: framework\player_helper.lua
-  ---@param v integer
-  function PlayerHelper.SetGold(player, v)
-      jass.SetPlayerState(player, jass.PLAYER_STATE_RESOURCE_GOLD, v)
-  end
--- 来源: framework\player_helper.lua
-function PlayerHelper.AddGold(player, v)
-    v = PlayerHelper.GetGold(player) + v
-    jass.SetPlayerState(player, jass.PLAYER_STATE_RESOURCE_GOLD, v)
-    return v
-end
--- 来源: framework\player_helper.lua
----@param v integer
-function PlayerHelper.SetLumber(player, v)
-    jass.SetPlayerState(player, jass.PLAYER_STATE_RESOURCE_LUMBER, v)
-end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -18417,15 +17900,6 @@ status: deprecated
 
 返回: texttag
 
-示例:
-```
--- 来源: game\map_manager.lua
-  -- 创建漂浮文字标记
-      local texttag = jass.CreateTextTag()
-      jass.SetTextTagText(texttag, name, 0.023)
-      jass.SetTextTagPos(texttag, x, y, 100)
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### DestroyTextTag
@@ -18460,16 +17934,6 @@ status: deprecated
 
 返回: 无
 
-示例:
-```
--- 来源: game\map_manager.lua
-  -- 创建漂浮文字标记
-      local texttag = jass.CreateTextTag()
-      jass.SetTextTagText(texttag, name, 0.023)
-      jass.SetTextTagPos(texttag, x, y, 100)
-      jass.SetTextTagColor(texttag, 255, 255, 0, 255)
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### SetTextTagPos
@@ -18485,16 +17949,6 @@ status: deprecated
 - 高度偏移: number
 
 返回: 无
-
-示例:
-```
--- 来源: game\map_manager.lua
-  local texttag = jass.CreateTextTag()
-      jass.SetTextTagText(texttag, name, 0.023)
-      jass.SetTextTagPos(texttag, x, y, 100)
-      jass.SetTextTagColor(texttag, 255, 255, 0, 255)
-      jass.SetTextTagVelocity(texttag, 0, 0.03)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -18534,16 +17988,6 @@ status: deprecated
 
 返回: 无
 
-示例:
-```
--- 来源: game\map_manager.lua
-  jass.SetTextTagText(texttag, name, 0.023)
-      jass.SetTextTagPos(texttag, x, y, 100)
-      jass.SetTextTagColor(texttag, 255, 255, 0, 255)
-      jass.SetTextTagVelocity(texttag, 0, 0.03)
-      jass.SetTextTagLifespan(texttag, 60)
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### SetTextTagVelocity
@@ -18558,16 +18002,6 @@ status: deprecated
 - Y速度: number
 
 返回: 无
-
-示例:
-```
--- 来源: game\map_manager.lua
-  jass.SetTextTagPos(texttag, x, y, 100)
-      jass.SetTextTagColor(texttag, 255, 255, 0, 255)
-      jass.SetTextTagVelocity(texttag, 0, 0.03)
-      jass.SetTextTagLifespan(texttag, 60)
-      jass.SetTextTagFadepoint(texttag, 55)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -20898,16 +20332,6 @@ status: deprecated
 
 返回: 无
 
-示例:
-```
--- 来源: game\player_system.lua
-  jass.SetUnitState(hero, jass.UNIT_STATE_MANA, 200)
-          
-          jass.SetCameraTargetController(player, hero, 0, 0, false)
-          
-          jass.PanCameraToTimedForPlayer(player, x, y, 0)
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### SetCameraOrientController
@@ -21537,15 +20961,6 @@ status: deprecated
 
 返回: number
 
-示例:
-```
--- 来源: quick\console\minimap_detail.lua
-  ---修补移动后点击小地图不正确
-      local minX = jass.GetCameraBoundMinX()
-      local minY = jass.GetCameraBoundMinY()
-      local maxX = jass.GetCameraBoundMaxX()
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetCameraBoundMinY
@@ -21556,16 +20971,6 @@ status: deprecated
 
 返回: number
 
-示例:
-```
--- 来源: quick\console\minimap_detail.lua
-  ---修补移动后点击小地图不正确
-      local minX = jass.GetCameraBoundMinX()
-      local minY = jass.GetCameraBoundMinY()
-      local maxX = jass.GetCameraBoundMaxX()
-      local maxY = jass.GetCameraBoundMaxY()
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### GetCameraBoundMaxX
@@ -21575,16 +20980,6 @@ status: deprecated
 签名: jass.GetCameraBoundMaxX() -> number
 
 返回: number
-
-示例:
-```
--- 来源: quick\console\minimap_detail.lua
-  local minX = jass.GetCameraBoundMinX()
-      local minY = jass.GetCameraBoundMinY()
-      local maxX = jass.GetCameraBoundMaxX()
-      local maxY = jass.GetCameraBoundMaxY()
-      jass.SetCameraBounds(minX, minY, minX, maxY, maxX, maxY, maxX, minY)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -21787,15 +21182,6 @@ status: deprecated
 
 返回: sound
 
-示例:
-```
--- 来源: quick\sound\soundex.lua
-  ---@param is3D boolean 是否为3D音效
-  function SoundEx:ctor(path, is3D)
-      self.id = jass.CreateSound(path, false, is3D, false, 10, 10, "DefaultEAXON")
-  end
-```
-
 源码: thirdparty/jass/common.lua
 
 ##### CreateSoundFilenameWithLabel
@@ -21899,16 +21285,6 @@ status: deprecated
 - 截止距离: number
 
 返回: 无
-
-示例:
-```
--- 来源: quick\sound\sound.lua
-  jass.SetSoundPitch(sound, 1.0)
-              jass.SetSoundDistances(sound, mode.minDist, mode.maxDist)
-              jass.SetSoundDistanceCutoff(sound, mode.cutoff)
-              jass.SetSoundConeAngles(sound, 0.0, 0.0, 127)
-              jass.SetSoundConeOrientation(sound, 0.0, 0.0, 0.0)
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -22171,16 +21547,6 @@ status: deprecated
 - 声音句柄: sound
 
 返回: 无
-
-示例:
-```
--- 来源: quick\sound\soundex.lua
-  ---删除音效
-  function SoundEx:Remove()
-      jass.KillSoundWhenDone(self.id)
-      self = nil
-  end
-```
 
 源码: thirdparty/jass/common.lua
 
@@ -22634,14 +22000,6 @@ status: deprecated
 - 是否启用: boolean
 
 返回: 无
-
-示例:
-```
--- 来源: game\map_manager.lua
-  if weatherEffect then
-              jass.EnableWeatherEffect(weatherEffect, true)
-          end
-```
 
 源码: thirdparty/jass/common.lua
 

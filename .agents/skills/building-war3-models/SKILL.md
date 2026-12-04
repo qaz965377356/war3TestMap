@@ -29,7 +29,7 @@ Blender 3.4.1 + tw1lac/mdl-exporter 3.4
 - 在 Lua 中通过 `Bridge.Effect` 与 `Bridge.PlaySoundAt` 挂载、缩放、朝向旋转或回收特效与音效。
 - 遇到动画串台、第 0 帧缩放烘焙/闪现、模型不可见、贴图发灰亮块、地形穿模、绿色方块或多人不同步。
 
-不适用于纯图标制作（使用 `building-war3-icons`）或只修改现成物编字段（使用 `modifySlk`）。
+不适用于纯图标制作（使用 `building-war3-icons`）或只修改现成物编字段（直接维护 `物编.xlsx` 并导出）。
 
 ## 必须遵守
 

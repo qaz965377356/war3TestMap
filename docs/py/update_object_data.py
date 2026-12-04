@@ -1063,7 +1063,7 @@ SKILL_RECORDS = [
 
 
 # 挑战令物品（魔法宝库 NPC 用原生商店售卖；购买即触发对应挑战，金币由商店按 goldcost 自动扣除）
-# goldcost 与 scripts/game/challenge.lua 中 CHALLENGES[kind].cost 保持一致
+# goldcost 与 scripts/config/challenges_cfg.lua 中 CHALLENGES[kind].cost 保持一致
 ITEM_RECORDS = [
     {
         "customId": "I000",

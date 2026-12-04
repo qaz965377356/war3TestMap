@@ -11,7 +11,7 @@
 ## Spec 与工作文档索引
 
 - **当前玩法/框架契约及实机对照表：** [英雄主导的防守与模式入口](docs/superpowers/specs/2026-12-03-hero-led-defense-design.md)。验收编号 `H1 / E4 / F4 / B5 / T1 / M1–M4` 可用于任务、评审和交接。
-- **引擎 API：** [通用框架规范与新图工作流](docs/通用框架规范与新图工作流.md)、[框架手册](docs/新框架说明.md)、[JASS 声明索引](docs/rules/04-jass.md)。调用前以 `scripts/bridge/engine_bridge.lua` 的真实封装/白名单为准；旧文档中的 `scripts/game/`、旧 XM 与旧装备流程不是当前入口。
+- **引擎 API：** [通用框架规范与新图工作流](docs/通用框架规范与新图工作流.md)、[框架手册](docs/新框架说明.md)、[JASS 声明索引](docs/rules/04-jass.md)。调用前以 `scripts/bridge/engine_bridge.lua` 的真实封装/白名单为准。
 - **几何工具契约：** [可复用几何工具设计](docs/superpowers/specs/2026-12-03-geometry-utilities-design.md)。验收编号 `U1`。
 - **资源门禁契约：** [模型资源引用门禁设计](docs/superpowers/specs/2026-12-03-resource-import-gate-design.md)。验收编号 `R1`。
 - **装备路线 A 与操作/手感契约：** [路线 A 原生六格装备与操作便捷度设计](docs/superpowers/specs/2026-12-04-equipment-route-a-and-ux-design.md)。验收编号 `EQ1–EQ7 / UX1–UX8 / TW1 / GL1`（原生 6 格+备用背包+吞噬图鉴、安全热键、防御塔波次/军团成长与寒霜齐射、满格拾取、剑圣重制与悬浮窗防粘滞）。
@@ -29,7 +29,7 @@
 | 层级与位置 | 责任 / 严格禁区 |
 |---|---|
 | `L0` `scripts/xg/` | KKWE 1.27a 原生 Lua 5.3.6 底层适配。禁止导入 `bridge`、`core`、`systems`、`ui_core`、`modules`、`modes`、`ui`、`config`。 |
-| `L0.5` `scripts/bridge/` | KKWE 适配与白名单（`engine_bridge.lua`）。缺接口先核实再集中封装；只准引 `xg`，严禁在业务里直接 `require 'jass.common'`、`jass.japi` 或恢复 XM 依赖。 |
+| `L0.5` `scripts/bridge/` | KKWE 适配与白名单（`engine_bridge.lua`）。缺接口先核实再集中封装；只准引 `xg`，严禁在业务里直接 `require 'jass.common'` 或 `'jass.japi'`。 |
 | `L1` `scripts/core/` | 玩法无关微内核（`event_bus`、`entity`、`team`、`procedure`、`projectile`、`attr_manager`、`stat_applier`、`combat_native`、`buff_manager`、`cdr_manager`、`ui_sync`、`archive`、`damage_pipeline`、`element_system`、`hot_reload`、`match_state`、`unit_marker`）。禁止导入 `systems/`、`ui_core/`、`modules/`、`modes/`、`ui/` 或任何 `config.*`（含函数内延迟 `require`）。 |
 | `L2` `scripts/systems/`、`scripts/ui_core/` | 可插拔通用积木（`hero_registry`、`meta_progression`、`draft_system`、`relic_system`、`arena_spawner`、`element_plugin`）与纯净 UI 基座（`ui_style`、`ui_pool`、`ui_kit`、`panel_draft`、`panel_hero_status`、`panel_meta`）。禁止导入 `modules/`、`modes/`、`ui/`（`ui_core` 允许读取 `config.ui_layout_cfg`）。 |
 | `scripts/config/` | 技能、波次、半径、经济、局外规则（`meta_cfg.lua`）等纯数据表；无计时器、事件注册、造单位等副作用。只在明确注册进 `HotReload.registerList` 的路径承诺热重载。 |

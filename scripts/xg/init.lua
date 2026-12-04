@@ -1,5 +1,5 @@
 ---KKWE 原生 Lua 框架总入口
----不依赖 XM 插件，基于 yd_lua_engine / yd_jass_api / kkapi 构建
+---基于 yd_lua_engine / yd_jass_api / kkapi 构建
 
 local jass = require "jass.common"
 local japi = require "jass.japi"
