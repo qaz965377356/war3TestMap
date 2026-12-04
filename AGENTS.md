@@ -22,6 +22,7 @@
 - **对称地形设计器与方向 A 要塞风契约：** [对称地形设计器与方向 A 精致要塞风设计](docs/superpowers/specs/2026-12-04-symmetrical-terrain-designer-design.md)。验收编号 `TR1–TR6`（仓库内蓝图与 Python/HTML 地形设计器、12 槽石砌要塞、严苛左右镜像、WPM 连通与地标净空、`war3mapMap.blp` 同步及门禁校验）。
 - **敌方要塞纵深防御与魔神护盾契约：** [敌方要塞前哨防线、产线复仇 BOSS 与主城半血魔神锁血设计](docs/superpowers/specs/2026-12-04-enemy-fortress-defense-and-bosses-design.md)。验收编号 `EF1–EF3`（6 座高攻前哨塔+2 座后翼塔与多人缩放、8 座生产建筑被毁触发专属复仇 BOSS、主城 50% 无敌护盾召唤深渊魔王 `Nplh` 防秒杀锁血与破盾决战）。
 - **通用五层框架与存档/局外成长契约：** [通用五层魔兽框架架构、存档与局外成长设计](docs/superpowers/specs/2026-12-04-generic-framework-architecture-design.md)。验收编号 `FW1–FW6`（五层单向门禁、`Entity / Team / Procedure / Projectile / StatApplier / CombatNative`、Hero/Skill 零防守依赖、64B 分片联机存档与局外成长、纯净 `ui_core` 与 L2 `systems`、肉鸽爬塔/生存/PvP 验证及脚手架，开新图指南见 [通用框架规范与新图工作流](docs/通用框架规范与新图工作流.md)）。
+- **便捷性二期与玩法深度二期契约：** [便捷性二期（UX9–UX14）与玩法深度二期（GP1–GP6）设计](docs/superpowers/specs/2026-12-04-gameplay-ux-phase2-design.md)。验收编号 `UX9–UX14 / GP1–GP6`（洗炼对比保留、一键满星/连续合成、`G` 键与自动吸装、背包提升/套装角标与智能换装、要塞进度与视距切换、选人预览/随机与多人互赠/战报；N1–N4 难度阶梯、局外里程碑/英雄图鉴、英雄专属金卡、塔模组/AI 分路、动态悬赏与连波/无尽波次）。
 - **有新美术时：** [英雄视觉资源流程](docs/自定义英雄视觉资源制作流程.md)；**改静态地形时：** [地形设计器与重烘焙流程](docs/地形设计器与重烘焙流程.md)。不因改 Lua 逻辑而重建全部资源。
 
 ## 代码应放在哪一层（五层单向门禁）
