@@ -363,6 +363,35 @@ function unitExt.setAnimation(u, animName)
     end
 end
 
+---设置单位动画播放速度倍率（1.0 为正常速度，0.06 可做蓄力顶点悬停）
+function unitExt.setTimeScale(u, scale)
+    if u ~= nil and u ~= 0 and scale ~= nil and type(jass.SetUnitTimeScale) == "function" then
+        jass.SetUnitTimeScale(u, scale)
+    end
+end
+
+local _flyEnabledByHandle = {}
+local _AMRF_ID = nil
+
+---通过临时添加并移除风暴之鸦形态(Amrf)使地面单位响应飞行高度（每句柄仅执行一次）
+function unitExt.enableFly(u)
+    if u == nil or u == 0 then
+        return
+    end
+    local hid = type(jass.GetHandleId) == "function" and jass.GetHandleId(u) or u
+    if _flyEnabledByHandle[hid] then
+        return
+    end
+    _flyEnabledByHandle[hid] = true
+    if _AMRF_ID == nil and type(Bridge.Util) == "table" and type(Bridge.Util.s2id) == "function" then
+        _AMRF_ID = Bridge.Util.s2id("Amrf")
+    end
+    if _AMRF_ID ~= nil and type(jass.UnitAddAbility) == "function" and type(jass.UnitRemoveAbility) == "function" then
+        jass.UnitAddAbility(u, _AMRF_ID)
+        jass.UnitRemoveAbility(u, _AMRF_ID)
+    end
+end
+
 ---设置单位面向角度（度）
 function unitExt.setFacing(u, deg)
     if u ~= nil and u ~= 0 and deg ~= nil and type(jass.SetUnitFacing) == "function" then
@@ -1385,6 +1414,13 @@ function Bridge.Effect.timed(modelPath, x, y, duration, optsScale, opts)
         _fxAuditCreated = (_fxAuditCreated or 0) + 1
     end
     return XG.Effect.timed(modelPath, x, y, duration, optsScale)
+end
+
+---动态调整已有特效的缩放倍数（蓄力预览随蓄力长度实时伸展用）
+function Bridge.Effect.setScale(e, scale)
+    if e ~= nil and scale ~= nil and japi ~= nil and type(japi.EXSetEffectSize) == "function" then
+        pcall(japi.EXSetEffectSize, e, scale)
+    end
 end
 
 ------------------------------------------------------------------

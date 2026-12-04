@@ -46,9 +46,9 @@ UNIT_RECORDS = [
     },
     {
         "customId": "H001",
-        "baseId": "Hmkg",
+        "baseId": "Ogrh",
         "Name": "斗神·破军",
-        "Propernames": "破军·苍岚",
+        "Propernames": "破军·断岳",
         "nameCount": 1,
         "Levels": 30,
         "Primary": "STR",
@@ -68,13 +68,13 @@ UNIT_RECORDS = [
         "dmgplus1": 20,
         "dice1": 2,
         "sides1": 6,
-        "cool1": 1.50,
+        "cool1": 1.45,
         "rangeN1": 128,
         "Requires": "_",
         "Requires1": "_",
         "Requires2": "_",
         "heroAbilList": "_",
-        "abilList": "AInv,A005,A006,A007,A008",
+        "abilList": "AInv,A005,A006,A007,A008,A022",
     },
     {
         "customId": "H002",
@@ -285,14 +285,14 @@ SKILL_RECORDS = [
     {
         "customId": "A005",
         "baseId": "ANcl",
-        "Name": "斗神旋风斩",
-        "Animnames": "spell",
+        "Name": "断岳蓄力斩",
+        "Animnames": "attack slam",
         "hero": 0,
         "item": 0,
         "levels": 1,
         "Buttonpos": 0,
         "Buttonpos1": 2,
-        "Art": r"ReplaceableTextures\CommandButtons\BTNCleavingAttack.blp",
+        "Art": r"warlord\icons\BTNWarlordChargeCleave.blp",
         "CasterArt": "_",
         "TargetArt": "_",
         "SpecialArt": "_",
@@ -303,33 +303,33 @@ SKILL_RECORDS = [
         "Hotkey": "Q",
         "Order": "thunderclap",
         "Cool1": 8,
-        "Cost1": 40,
-        "Area1": 300,
-        "Rng1": 0,
-        "DataA1": 0.15,
-        "DataB1": 0,
-        "DataC1": 1,
-        "DataD1": 0.2,
+        "Cost1": 35,
+        "Area1": 170,
+        "Rng1": 650,
+        "DataA1": 1.80,
+        "DataB1": 2,
+        "DataC1": 3,
+        "DataD1": 0.20,
         "DataE1": 0,
         "DataF1": "thunderclap",
-        "Tip1": "斗神旋风斩 [|cffffcc00Q|r]",
+        "Tip1": "断岳蓄力斩 [|cffffcc00Q|r]",
         "Ubertip1": (
-            "斗神旋转巨刃掀起三波剑气风暴，切割周围敌人并减速。"
-            "|n|cff66ccff每波伤害：|r70 + 英雄等级×15 + 力量×1.5（共 3 波）"
-            "|n|n|cffffcc00冷却：8秒  耗蓝：40|r"
+            "锁定方向举斧蓄力（最长 1.8 秒，燃血战体缩短至 1.33 秒），期间移动、按 S 或施放其他技能可随时提前斩出。"
+            "|n|cff66ccff三档跃升：|r伤害 1.0~2.4 倍，斩距 340~640 码；满蓄附带 0.6 秒停步与熔岩余震。"
+            "|n|cffff66cc命中【碎甲裂痕】额外引爆 +35% 伤害|r|n|n|cffffcc00冷却：8秒  耗蓝：35|r"
         ),
     },
     {
         "customId": "A006",
         "baseId": "ANcl",
-        "Name": "斗神冲锋",
-        "Animnames": "spell",
+        "Name": "破阵跃击",
+        "Animnames": "attack",
         "hero": 0,
         "item": 0,
         "levels": 1,
         "Buttonpos": 1,
         "Buttonpos1": 2,
-        "Art": r"ReplaceableTextures\CommandButtons\BTNStaffOfTeleportation.blp",
+        "Art": r"warlord\icons\BTNWarlordLeapSlam.blp",
         "CasterArt": "_",
         "TargetArt": "_",
         "SpecialArt": "_",
@@ -341,7 +341,7 @@ SKILL_RECORDS = [
         "Order": "shockwave",
         "Cool1": 10,
         "Cost1": 45,
-        "Area1": 200,
+        "Area1": 280,
         "Rng1": 650,
         "DataA1": 0.15,
         "DataB1": 2,
@@ -349,25 +349,24 @@ SKILL_RECORDS = [
         "DataD1": 0.2,
         "DataE1": 0,
         "DataF1": "shockwave",
-        "Tip1": "斗神冲锋 [|cffffcc00W|r]",
+        "Tip1": "破阵跃击 [|cffffcc00W|r]",
         "Ubertip1": (
-            "向目标点发起势不可挡的冲锋，沿途切割敌人，抵达时引爆剑气冲击并减速。"
-            "|n|cff66ccff沿途伤害：|r每步 45 + 英雄等级×9 + 力量×0.8"
-            "|n|cff66ccff冲撞爆发：|r90 + 英雄等级×18 + 力量×1.8"
+            "抛物线腾空跃向目标点，重砸 280 码敌人造成物理伤害、震退小兵并减速 30%。"
+            "|n|cff66ccff碎甲裂痕：|r为命中敌人刻下 5 秒破甲印记，被 Q 或 R 终段命中引爆 +35% 伤害。"
             "|n|n|cffffcc00冷却：10秒  耗蓝：45|r"
         ),
     },
     {
         "customId": "A007",
         "baseId": "ANcl",
-        "Name": "斗神战吼",
-        "Animnames": "spell",
+        "Name": "燃血战体",
+        "Animnames": "stand victory",
         "hero": 0,
         "item": 0,
         "levels": 1,
         "Buttonpos": 2,
         "Buttonpos1": 2,
-        "Art": r"ReplaceableTextures\CommandButtons\BTNOrcBattleStandard.blp",
+        "Art": r"warlord\icons\BTNWarlordBloodStance.blp",
         "CasterArt": "_",
         "TargetArt": "_",
         "SpecialArt": "_",
@@ -378,7 +377,7 @@ SKILL_RECORDS = [
         "Hotkey": "E",
         "Order": "healingwave",
         "Cool1": 12,
-        "Cost1": 40,
+        "Cost1": 30,
         "Area1": 0,
         "Rng1": 0,
         "DataA1": 0.15,
@@ -387,24 +386,24 @@ SKILL_RECORDS = [
         "DataD1": 0.2,
         "DataE1": 0,
         "DataF1": "healingwave",
-        "Tip1": "斗神战吼 [|cffffcc00E|r]",
+        "Tip1": "燃血战体 [|cffffcc00E|r]",
         "Ubertip1": (
-            "发出震慑战吼，立即回复生命并获得 +8 护甲与 +20% 移速（持续 6 秒）。"
-            "|n|cff66ff66立即治疗：|r120 + 英雄等级×22 + 力量×3"
-            "|n|n|cffffcc00冷却：12秒  耗蓝：40|r"
+            "消耗 15% 当前生命（至少保留 1 血）转化为 6 秒高额血燃护盾，进入狂战形态。"
+            "|n|cff66ff66战体增益：|r+8 护甲、+14% 吸血、+45 移速、体型增大且 Q 蓄力速度加快 35%。"
+            "|n|n|cffffcc00冷却：12秒  耗蓝：30|r"
         ),
     },
     {
         "customId": "A008",
         "baseId": "ANcl",
-        "Name": "斗神裂地猛击",
+        "Name": "斗神灭阵·天崩斩",
         "Animnames": "spell",
         "hero": 0,
         "item": 0,
         "levels": 1,
         "Buttonpos": 3,
         "Buttonpos1": 2,
-        "Art": r"ReplaceableTextures\CommandButtons\BTNEarthquake.blp",
+        "Art": r"warlord\icons\BTNWarlordCataclysm.blp",
         "CasterArt": "_",
         "TargetArt": "_",
         "SpecialArt": "_",
@@ -415,21 +414,20 @@ SKILL_RECORDS = [
         "Hotkey": "R",
         "Order": "rainoffire",
         "Cool1": 24,
-        "Cost1": 90,
-        "Area1": 380,
-        "Rng1": 700,
+        "Cost1": 85,
+        "Area1": 360,
+        "Rng1": 560,
         "DataA1": 0.15,
         "DataB1": 2,
         "DataC1": 3,
         "DataD1": 0.2,
         "DataE1": 0,
         "DataF1": "rainoffire",
-        "Tip1": "斗神裂地猛击 [|cffffcc00R|r]",
+        "Tip1": "斗神灭阵·天崩斩 [|cffffcc00R|r]",
         "Ubertip1": (
-            "【终极技能】三连裂地猛击撕碎大地，冲击波逐波扩大并大幅减速敌人。"
-            "|n|cff66ccff三连伤害：|r90/125/165 + 英雄等级×18/25/32 + 力量×1.5/2.0/2.5"
-            "|n|cffff66cc每波附带 40% 减速 2 秒|r"
-            "|n|n|cffffcc00冷却：24秒  耗蓝：90|r"
+            "【终极技能】沿指定方向近战推进连劈三记巨斧重斩，终段爆发 360 码烈焰天崩并停步 0.7 秒。"
+            "|n|cff66ccff绝境斩杀：|r自身损血越多终段伤害越高（最高 +60%），且引爆【碎甲裂痕】加伤 35%。"
+            "|n|n|cffffcc00冷却：24秒  耗蓝：85|r"
         ),
     },
     {

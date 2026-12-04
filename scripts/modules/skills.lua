@@ -40,51 +40,9 @@ local VFX = {
     frostOrb = [[Abilities\Weapons\FrostWyrm\FrostWyrmMissile.mdl]],
 }
 
--- 护甲技能组合表（{数值, 技能ID}，与装备系统同池；降序贪心可表示 0..30 全部整数）
-local ARMOR_ABILITY_SET = {
-    { 8, "AId8" },
-    { 7, "AId7" },
-    { 5, "AId5" },
-    { 4, "AId4" },
-    { 3, "AId3" },
-    { 2, "AId2" },
-    { 1, "AId1" },
-}
-
----按数值为英雄临时添加护甲技能，返回实际添加的技能ID列表（到期由调用方移除）
----@param caster unit
----@param total integer 护甲加值
----@return integer[]
-local function addArmorValue(caster, total)
-    local added = {}
-    local remaining = total
-    for i = 1, #ARMOR_ABILITY_SET do
-        local value = ARMOR_ABILITY_SET[i][1]
-        if remaining >= value then
-            remaining = remaining - value
-            local abilId = ARMOR_ABILITY_SET[i][2]
-            local numId = Bridge.Util.s2id(abilId)
-            if Bridge.Unit.getAbilityLevel(caster, numId) <= 0 then
-                Bridge.Unit.addAbility(caster, abilId, 1)
-                if Bridge.Unit.getAbilityLevel(caster, numId) > 0 then
-                    added[#added + 1] = numId
-                end
-            end
-        end
-    end
-    return added
-end
-
--- 注意：MPQ 验证确认 FireLordDeathExplode/Phoenix_Missile 等，以下按 MPQ 实测后缀统一（Phoenix_Missile 为 .mdx）
-VFX.phoenixOrb = [[Abilities\Weapons\PhoenixMissile\Phoenix_Missile.mdx]]
-
 -- Buff key：技能减速 / 圣炎灵盾（生命周期承载于 core.buff_manager，死亡自动回收）
 local KEY_SLOW = "skill_slow"
 local KEY_HOLY_SHIELD = "skill_holy_shield"
--- 展示用 Buff key：特效由各自技能逻辑负责，此处只为状态栏提供图标与倒计时（见 config/buff_vfx_cfg）
-local KEY_WAR_ROAR = "skill_war_roar"
-local KEY_GALE_STANCE = "skill_gale_stance"
-local KEY_BLADE_STORM = "skill_blade_storm"
 
 ---读取英雄当前等级与总智力（含绿字属性）
 ---@param caster unit
@@ -93,24 +51,6 @@ local function getHeroPower(caster)
     local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
     local intVal = math.max(0, Bridge.Hero.getInt(caster, true) or 0)
     return lv, intVal
-end
-
----读取英雄当前等级与总力量（斗神系技能用）
----@param caster unit
----@return integer level, number strVal
-local function getMeleePower(caster)
-    local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
-    local strVal = math.max(0, Bridge.Hero.getStr(caster, true) or 0)
-    return lv, strVal
-end
-
----读取英雄当前等级与总敏捷（疾风系技能用）
----@param caster unit
----@return integer level, number agiVal
-local function getSwiftPower(caster)
-    local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
-    local agiVal = math.max(0, Bridge.Hero.getAgi(caster, true) or 0)
-    return lv, agiVal
 end
 
 -- 圣炎灵盾临时护甲改用原生物品护甲技能：AId5(+5) + AId1(+1)
@@ -585,174 +525,8 @@ local function castAstralJudgment(caster, tx, ty)
     end)
 end
 
----Q 斗神旋风斩（无目标）：化身剑刃风暴，三波剑气向外切割并减速
----@param caster unit
-local function castWhirlwindBlade(caster)
-    local owner = Bridge.Player.owner(caster)
-    local lv, strVal = getMeleePower(caster)
-    local critMult = Equipment.rollSpellCrit(caster)
-    local waveDmg = 70 + lv * 15 + strVal * 1.5
-
-    -- 剑刃风暴主体：旋风缠绕 + 起手尘土
-    pcall(Bridge.Unit.setAnimation, caster, "attack")
-    Bridge.Effect.onUnit(VFX.whirlwind, caster, "origin", 1.4)
-    local hx0, hy0 = Bridge.Unit.getXY(caster)
-    Bridge.Effect.timed(VFX.warStomp, hx0, hy0, 0.85, 1.25, { core = true })
-    Bridge.Effect.floatText("斗神旋风斩!", hx0, hy0, { r = 255, g = 140, b = 60, size = 0.025, z = 60 })
-    for wave = 1, 3 do
-        Bridge.Timer.after((wave - 1) * 0.4, function()
-            if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
-                return
-            end
-            local cx, cy = Bridge.Unit.getXY(caster)
-            Bridge.Effect.timed(VFX.thunderClap, cx, cy, 0.9, 1.25, { core = true })
-            -- 方向性剑气：随波次旋转的放射冲击波（朝外发散）
-            radialDirectionalRing(cx, cy, 190, 10, VFX.shockwave, {
-                angleOffset = wave * 22, duration = 0.65, scale = 0.9,
-            })
-            damageEnemiesInRange(caster, owner, cx, cy, 300, waveDmg, function(target)
-                applySlow(target, 0.25, 2.0)
-            end, critMult, "fire")
-        end)
-    end
-end
-
----W 斗神冲锋（点目标）：沿路径冲刺切割敌人，冲撞点引爆剑气
----@param caster unit
----@param tx number
----@param ty number
-local function castCharge(caster, tx, ty)
-    local owner = Bridge.Player.owner(caster)
-    local lv, strVal = getMeleePower(caster)
-    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
-    local hx, hy = Bridge.Unit.getXY(caster)
-    local dist = math.min(650, Bridge.Util.distance(hx, hy, tx, ty))
-    local deg = Bridge.Util.angleBetween(hx, hy, tx, ty)
-    local steps = 6
-    local stepDist = dist / steps
-
-    pcall(Bridge.Unit.setAnimation, caster, "attack")
-    Bridge.Effect.onUnit(VFX.innerFire, caster, "origin", 0.6)
-    Bridge.Effect.floatText("斗神冲锋!", hx, hy, { r = 255, g = 190, b = 70, size = 0.024, z = 58 })
-
-    -- 延迟到通魔跟随时间结束后再位移：SPELL_EFFECT 内直接移动会被引擎判定施法中断并退还 CD
-    Bridge.Timer.after(0.20, function()
-        if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
-            return
-        end
-        for step = 1, steps do
-            Bridge.Timer.after(step * 0.05, function()
-                if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
-                    return
-                end
-                local nx, ny = Bridge.Util.polarOffset(hx, hy, stepDist * step, deg)
-                Bridge.Unit.setXY(caster, nx, ny)
-                -- 冲锋刃光沿冲刺方向（yaw 修正，不再是固定朝向）
-                Bridge.Effect.timed(VFX.shockwave, nx, ny, 0.4, { scale = 0.95, yawDeg = deg }, { core = true })
-                damageEnemiesInRange(caster, owner, nx, ny, 180, 45 + lv * 9 + strVal * 0.8, nil, critMult)
-            end)
-        end
-
-        -- 冲撞爆发
-        Bridge.Timer.after(steps * 0.05 + 0.1, function()
-            if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
-                return
-            end
-            local cx, cy = Bridge.Unit.getXY(caster)
-            Bridge.Effect.timed(VFX.thunderClap, cx, cy, 1.0, 1.45, { core = true })
-            Bridge.Effect.timed(VFX.fireExplode, cx, cy, 0.9, 1.35, { core = true })
-            -- 冲撞点向外爆发的放射刃光
-            radialDirectionalRing(cx, cy, 190, 8, VFX.shockwave, { duration = 0.6, scale = 0.9 })
-            damageEnemiesInRange(caster, owner, cx, cy, 220, 90 + lv * 18 + strVal * 1.8, function(target)
-                applySlow(target, 0.30, 2.0)
-            end, critMult)
-        end)
-    end)
-end
-
----E 斗神战吼（无目标）：回血 + 护甲 + 移速
----@param caster unit
-local function castWarRoar(caster)
-    local lv, strVal = getMeleePower(caster)
-    local healAmount = 120 + lv * 22 + strVal * 3
-    local duration = 6.0
-
-    local hx, hy = Bridge.Unit.getXY(caster)
-    pcall(Bridge.Unit.setAnimation, caster, "spell")
-    Bridge.Unit.heal(caster, healAmount)
-    -- 战吼：震地尘土 + 金色战意燃烧（更有力量系气势）
-    Bridge.Effect.timed(VFX.warStomp, hx, hy, 0.9, 1.45, { core = true })
-    Bridge.Effect.onUnit(VFX.holyBolt, caster, "origin", 1.0)
-    Bridge.Effect.onUnit(VFX.innerFire, caster, "origin", duration)
-    Bridge.Effect.onUnit(VFX.divineShield, caster, "origin", duration)
-    Bridge.Effect.floatText(string.format("斗神战吼 +%d!", math.floor(healAmount)), hx, hy, {
-        r = 110, g = 255, b = 140, size = 0.025, z = 62,
-    })
-    -- 状态栏展示用 Buff（图标 + 倒计时；特效已在上方挂载，登记表不重复挂）
-    BuffManager.apply(caster, { key = KEY_WAR_ROAR, duration = duration })
-
-    -- 临时 +8 护甲经原生物品护甲技能实现，到期移除并通知装备系统重新断言
-    local added = addArmorValue(caster, 8)
-    local baseSpeed = Bridge.Unit.getMoveSpeed(caster)
-    Bridge.Unit.setMoveSpeed(caster, baseSpeed * 1.20)
-
-    Bridge.Timer.after(duration, function()
-        BuffManager.remove(caster, KEY_WAR_ROAR)
-        if Bridge.Unit.isAlive(caster) then
-            Bridge.Unit.setMoveSpeed(caster, baseSpeed)
-        end
-        for i = 1, #added do
-            Bridge.Unit.removeAbility(caster, added[i])
-        end
-        Bridge.Event.emit("eq_armor_restore", caster)
-    end)
-end
-
----R 斗神裂地猛击（点目标）：三连扩大冲击波 + 大幅减速
----@param caster unit
----@param tx number
----@param ty number
-local function castGroundSlam(caster, tx, ty)
-    local owner = Bridge.Player.owner(caster)
-    local lv, strVal = getMeleePower(caster)
-    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
-    local slams = {
-        { delay = 0.0,  radius = 260, dmg = 90 + lv * 18 + strVal * 1.5 },
-        { delay = 0.5,  radius = 320, dmg = 125 + lv * 25 + strVal * 2.0 },
-        { delay = 1.0,  radius = 380, dmg = 165 + lv * 32 + strVal * 2.5 },
-    }
-
-    pcall(Bridge.Unit.setAnimation, caster, "spell")
-    Bridge.Effect.onUnit(VFX.markChaos, caster, "origin", 1.0)
-    Bridge.Effect.timed(VFX.markChaos, tx, ty, 1.4, 1.55, { core = true })
-    Bridge.Effect.floatText("裂地猛击!", tx, ty, { r = 255, g = 180, b = 70, size = 0.027, z = 64 })
-    for _, slam in ipairs(slams) do
-        Bridge.Timer.after(slam.delay, function()
-            if Defense.state.isGameOver then
-                return
-            end
-            Bridge.Effect.timed(VFX.warStomp, tx, ty, 1.0, 1.55, { core = true })
-            -- 裂地冲击波：从震击中心向外发散（yaw 修正，波纹朝外而非固定朝向）
-            radialDirectionalRing(tx, ty, slam.radius, 10, VFX.shockwave, {
-                duration = 0.7, scale = 1.0,
-            })
-            damageEnemiesInRange(caster, owner, tx, ty, slam.radius, slam.dmg, function(target)
-                applySlow(target, 0.40, 2.0)
-            end, critMult, "frost")
-        end)
-    end
-
-    -- 终焉爆裂
-    Bridge.Timer.after(1.3, function()
-        if Defense.state.isGameOver then
-            return
-        end
-        Bridge.Effect.timed(VFX.doomDeath, tx, ty, 1.2, 1.85, { core = true })
-        damageEnemiesInRange(caster, owner, tx, ty, 400, 60 + lv * 10 + strVal * 1.0, nil, critMult, "frost")
-    end)
-end
-
--- ============ 疾风·千刃技能组（A009~A012，已拆分至 modules/skills/hero_gale.lua） ============
+-- 注意：MPQ 验证确认 FireLordDeathExplode/Phoenix_Missile 等，以下按 MPQ 实测后缀统一（Phoenix_Missile 为 .mdx）
+VFX.phoenixOrb = [[Abilities\Weapons\PhoenixMissile\Phoenix_Missile.mdx]]
 
 ---初始化自定义技能事件及单位死亡清理
 function Skills.init()
@@ -761,6 +535,8 @@ function Skills.init()
     mountain.init()
     local gale = require "modules.skills.hero_gale"
     gale.init()
+    local warlord = require "modules.skills.hero_warlord"
+    warlord.init()
     Bridge.Event.onSpellEffect(Config.skills.q, function(caster, _, tx, ty)
         -- 共用通魔槽和冷却，只在山丘之王自己的施法事件上替换陨星。
         if Bridge.Unit.typeId(caster) == mountainType then
@@ -777,21 +553,8 @@ function Skills.init()
     Bridge.Event.onSpellEffect(Config.skills.r, function(caster, _, tx, ty)
         castAstralJudgment(caster, tx, ty)
     end)
-    -- 斗神·破军技能组（A005~A008）
-    Bridge.Event.onSpellEffect("A005", function(caster)
-        castWhirlwindBlade(caster)
-    end)
-    Bridge.Event.onSpellEffect("A006", function(caster, _, tx, ty)
-        castCharge(caster, tx, ty)
-    end)
-    Bridge.Event.onSpellEffect("A007", function(caster)
-        castWarRoar(caster)
-    end)
-    Bridge.Event.onSpellEffect("A008", function(caster, _, tx, ty)
-        castGroundSlam(caster, tx, ty)
-    end)
 
-    Bridge.Log.info("[Skills] 已注册 12 个自定义英雄技能（3 英雄 × Q/W/E/R，疾风·千刃由 hero_gale 接管）")
+    Bridge.Log.info("[Skills] 已注册 12 个自定义英雄技能（烈阳/山丘、破军 hero_warlord、疾风 hero_gale）")
 end
 
 return Skills

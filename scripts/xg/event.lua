@@ -112,6 +112,37 @@ function Event.onSpellEffect(abilityIdOrNil, fn)
     end)
 end
 
+---监听单位施法结束/提前打断事件（引导类 ANcl 蓄力释放用）
+---@param abilityIdOrNil integer|string|nil 指定技能ID；为 nil 时监听所有技能
+---@param fn fun(caster:unit, abilityId:integer)
+---@return fun() 取消监听函数
+function Event.onSpellEndCast(abilityIdOrNil, fn)
+    local evEndCast = jass.EVENT_PLAYER_UNIT_SPELL_ENDCAST
+    if evEndCast == nil and type(jass.ConvertPlayerUnitEvent) == "function" then
+        -- common.j：EVENT_PLAYER_UNIT_SPELL_ENDCAST = 275
+        evEndCast = jass.ConvertPlayerUnitEvent(275)
+    end
+    if evEndCast == nil then
+        return function() end
+    end
+    ensurePlayerUnitTrigger("native.spell_endcast", evEndCast, function()
+        Event.emit(
+            "native.spell_endcast",
+            jass.GetSpellAbilityUnit(),
+            jass.GetSpellAbilityId()
+        )
+    end)
+    if abilityIdOrNil == nil then
+        return Event.on("native.spell_endcast", fn)
+    end
+    local targetAbilId = Util.s2id(abilityIdOrNil)
+    return Event.on("native.spell_endcast", function(caster, abilId)
+        if abilId == targetAbilId then
+            fn(caster, abilId)
+        end
+    end)
+end
+
 ---监听单位拾取物品事件
 ---@param fn fun(unit:unit, item:item, itemId:integer)
 ---@return fun() 取消监听函数

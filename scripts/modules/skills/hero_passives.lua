@@ -20,7 +20,6 @@ local HeroPassives = {}
 
 local _inited = false
 local _galeHits = {} -- pid -> 0..3
-local _warlordTiers = {} -- pid -> integer
 local _shieldFxByHero = {} -- unit -> effect handle
 
 local function setPassiveHud(pid, title, ratio, text, icon)
@@ -64,9 +63,6 @@ function HeroPassives.setupForPlayer(pid, option)
 
     if key == "solar" then
         setPassiveHud(pid, "星炎炽核 0/5", 0, "施法叠层 +6%法爆/+5%法伤，满5层引爆", icon)
-    elseif key == "warlord" then
-        _warlordTiers[pid] = nil
-        setPassiveHud(pid, "破军战意 0层", 0, "低血增伤暴击 (+4%暴/+5攻/10%损血) 击杀+4%血", icon)
     elseif key == "gale" then
         _galeHits[pid] = 0
         setPassiveHud(pid, "疾影连锋 0/4", 0, "第4次命中触发光刃追击 (220码光系AOE)", icon)
@@ -312,21 +308,7 @@ function HeroPassives.init()
         end
     end)
 
-    -- 3) 斗神击杀回复 4% 最大生命
-    EventBus.on("ON_UNIT_KILL", function(ctx)
-        if ctx.killer == nil then
-            return
-        end
-        local pid = Equipment.getHeroPid(ctx.killer)
-        if pid == nil or passiveKeyOf(pid) ~= "warlord" or not Bridge.Unit.isAlive(ctx.killer) then
-            return
-        end
-        local heal = math.max(1, Bridge.Unit.getMaxHp(ctx.killer) * 0.04)
-        Bridge.Unit.heal(ctx.killer, heal)
-        Bridge.Effect.onUnit([[Abilities\Spells\Human\InnerFire\InnerFireTarget.mdl]], ctx.killer, "origin", 0.7)
-    end)
-
-    -- 4) 大法师元素反应回蓝 + 4s 法爆伤加成
+    -- 3) 大法师元素反应回蓝 + 4s 法爆伤加成（斗神被动已收编至 modules/skills/hero_warlord.lua）
     EventBus.on("ON_ELEMENT_REACT", function()
         local HeroReg = require "modules.hero_system"
         for pid = 0, 3 do
@@ -370,30 +352,12 @@ function HeroPassives.init()
         local HeroReg = require "modules.hero_system"
         for pid = 0, 3 do
             local key = passiveKeyOf(pid)
-            if key ~= nil and key ~= "vela" and key ~= "hawke" then
+            if key ~= nil and key ~= "vela" and key ~= "hawke" and key ~= "warlord" then
                 local hero = HeroReg.get(Bridge.Player.get(pid))
                 local opt = heroOptionOf(pid)
                 local icon = opt ~= nil and opt.passiveIcon or nil
                 if hero ~= nil and Bridge.Unit.isAlive(hero) then
-                    if key == "warlord" then
-                        local hp = Bridge.Unit.getHp(hero)
-                        local maxHp = math.max(1, Bridge.Unit.getMaxHp(hero))
-                        local missingPct = math.max(0, math.floor((1 - hp / maxHp) * 100))
-                        local tiers = math.min(8, math.floor(missingPct / 10))
-                        if _warlordTiers[pid] ~= tiers then
-                            _warlordTiers[pid] = tiers
-                            AttrManager.setSource(pid, "passive_warlord", { crit = tiers * 4, dmg = tiers * 5 })
-                            Equipment.applyHeroStats(pid)
-                        end
-                        -- 战意层数 > 0：身上常驻战意燃烧（状态栏图标 + 特效）；回到 0 层立即消失
-                        if tiers > 0 then
-                            BuffManager.apply(hero, { key = "passive_warlord_tier", duration = 2.0 })
-                        elseif BuffManager.get(hero, "passive_warlord_tier") ~= nil then
-                            BuffManager.remove(hero, "passive_warlord_tier")
-                        end
-                        setPassiveHud(pid, string.format("破军战意 %d层", tiers), tiers / 8,
-                            string.format("+%d%%暴击 +%d攻击 | 击杀回4%%生命", tiers * 4, tiers * 5), icon)
-                    elseif key == "paladin" then
+                    if key == "paladin" then
                         local hp = Bridge.Unit.getHp(hero)
                         local maxHp = math.max(1, Bridge.Unit.getMaxHp(hero))
                         if tickSec % 3 == 0 then

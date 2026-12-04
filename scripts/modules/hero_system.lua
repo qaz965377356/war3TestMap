@@ -220,6 +220,8 @@ function Hero.createForPlayer(p, option)
         Defense.state.hawkePresence = true
         require("modules.skills.hero_hawke").getState(pid)
         require("modules.ally_ai").refreshAllFighters()
+    elseif option.specWidget == "warlord" then
+        require("modules.skills.hero_warlord").setupForPlayer(pid, hero)
     else
         require("modules.skills.hero_passives").setupForPlayer(pid, option)
     end
@@ -265,6 +267,8 @@ function Hero.init()
             Equipment.onHeroRevived(owner)
             if Defense.state.heroSpecWidget ~= nil and Defense.state.heroSpecWidget[pid] == "vela" then
                 require("modules.skills.hero_vela").syncOrb(dyingUnit)
+            elseif Defense.state.heroSpecWidget ~= nil and Defense.state.heroSpecWidget[pid] == "warlord" then
+                require("modules.skills.hero_warlord").setupForPlayer(pid, dyingUnit)
             end
             Bridge.Player.panCamera(owner, rx, ry, 0.3)
             Bridge.Player.selectUnit(owner, dyingUnit)

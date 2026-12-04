@@ -347,6 +347,20 @@ function BuffManager.list(target)
     return out
 end
 
+---查询单位当前是否正被 Buff 层或原生暂停控制（供蓄力等读条状态做硬控中断检查）
+---@param target unit
+---@return boolean
+function BuffManager.isPaused(target)
+    if target == nil or target == 0 then
+        return false
+    end
+    local held = pausesByUnit[target]
+    if held ~= nil and held.count > 0 then
+        return true
+    end
+    return Bridge.Unit.isPaused(target) == true
+end
+
 ---移除目标身上全部 Buff（死亡/移除单位时调用）
 ---@param target unit
 function BuffManager.removeAll(target)

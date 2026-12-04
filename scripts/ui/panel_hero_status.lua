@@ -30,6 +30,8 @@ local NAME_VELA = {
 }
 local ICON_HAWKE_IDLE  = [[ReplaceableTextures\PassiveButtons\PASBTNDevotion.blp]]
 local ICON_HAWKE_RALLY = [[ReplaceableTextures\CommandButtons\BTNInnerFire.blp]]
+local ICON_WARLORD_BLOOD  = [[warlord\icons\WarlordBloodHud.blp]]
+local ICON_WARLORD_CHARGE = [[warlord\icons\WarlordChargeHud.blp]]
 local ICON_PRISM       = [[vela\icons\VelaPrism.blp]]
 local ICON_DEFAULT     = [[ReplaceableTextures\PassiveButtons\PASBTNEvasion.blp]]
 
@@ -364,6 +366,37 @@ local function renderSpec(d)
         Bridge.UI.setText(_specText,
             ct("ffd166", "圣盾 " .. fmt(remain) .. "/" .. fmt(maxV))
             .. "  " .. ct("38bdf8", string.format("+%d甲/+%d攻", st.armorBonus or 0, st.dmgBonus or 0)))
+    elseif widgetType == "warlord" then
+        local st = spec ~= nil and spec.warlord or {}
+        if st.charging then
+            local ratio = math.max(0, math.min(1, st.chargeRatio or 0))
+            local tier = st.chargeTier or 1
+            local tierTag = tier >= 3 and "满蓄断岳!" or (tier == 2 and "二档重劈" or "蓄力起手")
+            Bridge.UI.setTexture(_specIcon, ICON_WARLORD_CHARGE)
+            _specBar.setFillTex(UiLayoutCfg.tex.barFlame)
+            _specBar.setRatio(ratio)
+            setShow(_specBar.root, true)
+            setPips(false, 0)
+            Bridge.UI.setText(_tagText, ct(tier >= 3 and "ffd166" or "fb923c", "[" .. tierTag .. "]"))
+            Bridge.UI.setText(_specText,
+                ct("ffd166", string.format("断岳蓄力 %.0f%%", ratio * 100))
+                .. "  " .. ct("c5d0e0", "移动或放技能可提前斩出"))
+        else
+            local tiers = st.tiers or 0
+            local shieldRemain = st.shieldRemain or 0
+            Bridge.UI.setTexture(_specIcon, ICON_WARLORD_BLOOD)
+            _specBar.setFillTex(st.stanceActive and UiLayoutCfg.tex.barFlame or UiLayoutCfg.tex.barGold)
+            _specBar.setRatio(tiers / 8)
+            setShow(_specBar.root, true)
+            setPips(false, 0)
+            Bridge.UI.setText(_tagText, st.stanceActive
+                and ct("f87171", string.format("[燃血 %d/8]", tiers))
+                or ct("ffd166", string.format("[血铠 %d/8]", tiers)))
+            local shPart = shieldRemain > 0 and ("  " .. ct("38bdf8", "血盾 " .. fmt(shieldRemain))) or ""
+            Bridge.UI.setText(_specText,
+                ct("ffd166", string.format("减伤%d%% 增伤+%d%%", st.drPct or 0, st.ampPct or 0))
+                .. shPart)
+        end
     else
         _specBar.setFillTex(UiLayoutCfg.tex.barGold)
         _specBar.setRatio(passiveSpec ~= nil and passiveSpec.ratio or 1.0)

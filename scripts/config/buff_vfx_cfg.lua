@@ -57,12 +57,7 @@ BuffVfxCfg.visuals = {
         icon = [[ReplaceableTextures\CommandButtons\BTNHolyBolt.blp]],
         tip = "+6护甲 +20%移速，环绕火球灼烧周围敌人",
     },
-    -- 斗神战吼 / 疾风之势 / 剑刃风暴：展示用 Buff（特效由原技能逻辑负责，此处只提供状态栏图标与倒计时）
-    skill_war_roar = {
-        name = "斗神战吼", kind = "buff",
-        icon = [[ReplaceableTextures\CommandButtons\BTNHornOfDoom.blp]],
-        tip = "+8护甲 +20%移速",
-    },
+    -- 疾风之势 / 剑刃风暴：展示用 Buff（特效由原技能逻辑负责，此处只提供状态栏图标与倒计时）
     skill_gale_stance = {
         name = "疾风剑意", kind = "buff", managed = true,
         icon = [[ReplaceableTextures\CommandButtons\BTNWhirlwind.blp]],
@@ -72,6 +67,36 @@ BuffVfxCfg.visuals = {
         name = "寒岚剑刃风暴", kind = "buff", managed = true,
         icon = [[ReplaceableTextures\CommandButtons\BTNFrostBolt.blp]],
         tip = "+50移速，高频寒刃切割周围敌人，每3跳释放外圈寒岚裂斩",
+    },
+
+    ------------------------------------------------------------------
+    -- 斗神·破军（方案 A：血燃巨斧·断岳狂战）
+    ------------------------------------------------------------------
+    warlord_blood_armor = {
+        name = "破军血铠", kind = "buff", noCountdown = true,
+        icon = [[warlord\icons\PASBTNWarlordBloodArmor.blp]],
+        model = [[Abilities\Spells\Human\InnerFire\InnerFireTarget.mdl]], point = "origin",
+        tip = "低血量触发血燃护体：按损血层数获得全伤减免、攻击/暴击与主动增伤",
+    },
+    warlord_blood_stance = {
+        name = "燃血战体", kind = "buff", managed = true,
+        icon = [[warlord\icons\BTNWarlordBloodStance.blp]],
+        tip = "+8护甲 +14%吸血 +45移速，体型增大且 Q 蓄力速度加快 35%",
+    },
+    warlord_blood_shield = {
+        name = "血燃护盾", kind = "buff", managed = true,
+        icon = [[warlord\icons\BTNWarlordBloodStance.blp]],
+        tip = "燃血转化护盾，吸收所受物理与技能伤害",
+    },
+    warlord_sunder = {
+        name = "碎甲裂痕", kind = "debuff", managed = true,
+        icon = [[warlord\icons\BTNWarlordLeapSlam.blp]],
+        tip = "护甲崩裂：被破军 Q 或 R 终段命中将引爆 +35% 额外伤害",
+    },
+    warlord_stagger = {
+        name = "断岳震慑", kind = "debuff", managed = true,
+        icon = [[warlord\icons\BTNWarlordChargeCleave.blp]],
+        tip = "被重斧蓄力/灭阵终段震慑，暂时无法行动",
     },
 
     ------------------------------------------------------------------
@@ -127,13 +152,6 @@ BuffVfxCfg.visuals = {
         icon = [[ReplaceableTextures\PassiveButtons\PASBTNBrilliance.blp]],
         model = [[Abilities\Spells\Human\Brilliance\Brilliance.mdl]], point = "origin",
         tip = "元素反应触发：+25%法爆伤害",
-    },
-    -- 破军战意：按损血层数刷新的展示 Buff（层数 >0 时存在）
-    passive_warlord_tier = {
-        name = "破军战意", kind = "buff", noCountdown = true,
-        icon = [[ReplaceableTextures\PassiveButtons\PASBTNCriticalStrike.blp]],
-        model = [[Abilities\Spells\Human\InnerFire\InnerFireTarget.mdl]], point = "origin",
-        tip = "损失生命提升暴击与攻击",
     },
     passive_pal_shield = {
         name = "圣光护盾", kind = "buff", managed = true,
