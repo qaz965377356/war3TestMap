@@ -912,5 +912,280 @@ spec("UX8: native item tooltip auto-hides on focus leave, modal open, deselect, 
     eq(ItemTip.isVisible(), false, "slot click hid tooltip")
 end)
 
+spec("UX-HUD: battleCard clears native TimerDialog and sysRibbon buttons avoid text wrap", function()
+    local UiLayoutCfg = require("config.ui_layout_cfg")
+    local bc = UiLayoutCfg.hud.battleCard
+    assert(bc.top <= 0.530, "battleCard.top must sit below native TimerDialog (y~0.538..0.572)")
+    assert(bc.top - bc.fullH >= 0.280, "battleCard bottom stays well above command card")
+
+    local rc = UiLayoutCfg.hud.sysRibbon
+    local btnW = (rc.w - 5 * 0.002) / 6
+    local textW = btnW - 0.013 - 0.0025 - 0.003
+    assert(textW >= 0.032, "sysRibbon 6-button text width must fit '装备F3' on single line without wrap")
+end)
+
+spec("UX8-1based: native item tooltip binds 1..6 (including bottom-right slot 6) even when index 0 is non-nil, and uses absPos", function()
+    local w = makeWorld({ 0 })
+    local btnEvents = {}
+    local absCalls, relCalls = 0, 0
+    local boxVisible = false
+    local lastTitle = ""
+    -- 模拟 KKWE 1 基返回：0 号位返回占位/父句柄，1..6 为 6 个真实物品格按钮
+    local invBtns = {
+        [0] = "dummy_header",
+        [1] = "inv_1", [2] = "inv_2", [3] = "inv_3", [4] = "inv_4", [5] = "inv_5", [6] = "inv_6",
+    }
+
+    w.B.UI = {
+        Anchor = { TOP = 1, BOTTOM = 2, LEFT = 3, RIGHT = 4, TOP_LEFT = 5, BOTTOM_LEFT = 6 },
+        Align = { LEFT = 1, LEFT_TOP = 2 },
+        Event = { ENTER = "enter", LEAVE = "leave", CLICK = "click" },
+        isAvailable = function() return true end,
+        getGameUI = function() return "game_ui" end,
+        createBackdrop = function(n) return n end,
+        createText = function(n) return n end,
+        setText = function(f, t) if f == "native_item_tip_title" then lastTitle = t end end,
+        setSize = noop,
+        setAlpha = noop,
+        setAbsPos = function() absCalls = absCalls + 1 end,
+        setRelPos = function(f, _, rel)
+            if rel == "inv_6" or rel == "inv_1" then relCalls = relCalls + 1 end
+        end,
+        setIgnoreTrackEvents = noop,
+        setVisible = noop,
+        getInventoryBarButton = function(idx) return invBtns[idx] end,
+        getFrameRect = function() return nil end,
+        getMouseFocusFrame = function() return "inv_6", true end,
+        isWindowActive = function() return true end,
+        onEvent = function(btn, ev, fn)
+            btnEvents[btn] = btnEvents[btn] or {}
+            btnEvents[btn][ev] = fn
+        end,
+    }
+    w.modules["ui.ui_kit"] = {
+        CreateBox = function()
+            return {
+                root = "tip_root",
+                setVisible = function(v) boxVisible = v == true end,
+                setSize = noop,
+            }
+        end,
+    }
+
+    local Equipment = w.load("modules.equip_system")
+    local Hero = w.load("modules.hero_system")
+    Equipment.init()
+    local h0 = Hero.createForPlayer(0, { id = "H000", name = "Test", primary = "str", stats = { maxHp = 1000 } })
+    -- 填满 6 格，第 6 格（右下角，0 基 slot=5）放 w8 斗神战刃
+    for _ = 1, 5 do Equipment.acquireNative(0, "w1") end
+    Equipment.acquireNative(0, "w8")
+    w.selectedUnit = h0
+
+    local ItemTip = w.load("ui.native_item_tip")
+    ItemTip.init()
+    for i = 1, #w.delays do w.delays[i][2]() end
+
+    assert(btnEvents["inv_6"] ~= nil and btnEvents["inv_6"].enter ~= nil, "bottom-right slot 6 (index 6) must be bound")
+    assert(btnEvents["dummy_header"] == nil, "dummy index 0 must not steal slot 0")
+    btnEvents["inv_6"].enter()
+    eq(boxVisible, true, "slot 6 tooltip shown")
+    assert(string.find(lastTitle, "斗神战刃", 1, true) ~= nil, "slot 6 shows 6th item (w8)")
+    assert(absCalls >= 1 and relCalls == 0, "tooltip uses setAbsPos instead of anchoring to native SimpleButton")
+end)
+
+spec("F10-Safety: Bridge.onUnitDamaged uses single shared trigger and never calls DestroyTrigger synchronously on death", function()
+    local trigCreated, trigDestroyed, trigDisabled = 0, 0, 0
+    local deathCb = nil
+    local afterQueue = {}
+    local fakeXG = {
+        jass = {
+            EVENT_UNIT_DAMAGED = 52,
+            GetHandleId = function(u) return u.hid end,
+            CreateTrigger = function() trigCreated = trigCreated + 1; return { id = trigCreated } end,
+            TriggerRegisterUnitEvent = noop,
+            TriggerAddAction = noop,
+            DisableTrigger = function() trigDisabled = trigDisabled + 1 end,
+            TriggerClearActions = noop,
+            DestroyTrigger = function() trigDestroyed = trigDestroyed + 1 end,
+        },
+        japi = {},
+        Timer = {
+            every = noop,
+            after = function(dt, fn) afterQueue[#afterQueue + 1] = { dt = dt, fn = fn } end,
+        },
+        Board = {}, Sync = {}, UI = { Anchor = {} },
+        Util = require("xg.util"),
+        Log = { info = noop, warn = noop, error = noop, errorHandle = noop },
+        Event = {
+            onUnitDeath = function(fn) deathCb = fn end,
+        },
+        Player = {},
+        Unit = {
+            isHero = function(u) return u.isHero == true end,
+            isAlive = function(u) return u.alive ~= false end,
+        },
+        Effect = {},
+    }
+    local env = setmetatable({}, { __index = _G })
+    env.require = function(name)
+        if name == "xg.init" then return fakeXG end
+        return require(name)
+    end
+    local B = assert(loadfile("scripts/bridge/engine_bridge.lua", "t", env))()
+
+    -- 注册 210 个普通怪并逐一死亡：全程只建 1 个触发器，死亡回调内 DestroyTrigger 次数严格为 0
+    for i = 1, 210 do
+        local u = { hid = 1000 + i, alive = true }
+        B.onUnitDamaged(u, noop)
+        u.alive = false
+        deathCb(u)
+    end
+    eq(trigCreated, 1, "only 1 shared trigger created for 210 units")
+    eq(trigDestroyed, 0, "never calls DestroyTrigger synchronously inside death/damage stack")
+    assert(#afterQueue == 1, "scheduled deferred recycle once threshold reached")
+
+    -- 执行延迟重建 + 5 秒延迟销毁，此时才安全销毁旧触发器
+    afterQueue[1].fn()
+    eq(trigCreated, 2, "recycled into fresh shared trigger")
+    eq(trigDisabled, 1, "old trigger disabled first")
+    eq(trigDestroyed, 0, "old trigger waits 5s before DestroyTrigger")
+    afterQueue[2].fn()
+    eq(trigDestroyed, 1, "old trigger safely destroyed asynchronously")
+end)
+
+spec("WarlordSet-Cleave: 3-piece warlord set cleaves nearby enemies with timed directional VFX even when crit kills primary", function()
+    local w = makeWorld({ 0 })
+    local damagedCbs = {}
+    local timedFx = {}
+    local fireHits = {}
+    w.B.onUnitDamaged = function(u, fn) damagedCbs[u] = fn; return noop end
+    w.B.Effect.timed = function(model, x, y, dur, opts)
+        timedFx[#timedFx + 1] = { model = model, x = x, y = y, dur = dur, opts = opts }
+    end
+    w.B.Effect.burst = noop
+    w.B.Effect.floatText = noop
+    w.B.Util.angleBetween = function(x1, y1, x2, y2) return math.deg(math.atan(y2 - y1, x2 - x1)) end
+    w.B.Unit.enumInRange = function(x, y, r, filterFn)
+        local out = {}
+        for i = 1, #w.units do
+            local u = w.units[i]
+            local dx, dy = (u.x or 0) - x, (u.y or 0) - y
+            if dx * dx + dy * dy <= r * r and (filterFn == nil or filterFn(u)) then
+                out[#out + 1] = u
+            end
+        end
+        return out
+    end
+    w.modules["core.damage_pipeline"] = {
+        TYPE_PHYSICAL = "physical",
+        TYPE_MAGIC = "magic",
+        configure = noop,
+        bind = noop,
+        applyLifesteal = noop,
+        rollPhysicalCrit = function() return true, 2.0 end,
+        pickNearestEnemies = function() return {} end,
+        fire = function(o)
+            fireHits[#fireHits + 1] = o
+            o.target.hp = math.max(0, (o.target.hp or 100) - o.amount)
+            return o.amount
+        end,
+    }
+    w.modules["core.element_system"] = { beforeDamage = function() return 1 end, afterDamage = noop, getEnchantFx = noop }
+
+    local Equipment = w.load("modules.equip_system")
+    Equipment.init()
+    local h0 = w.B.Unit.create(0, "H001", 0, 0)
+    Equipment.registerHero(0, h0)
+    Equipment.acquireNative(0, "w8")
+    Equipment.acquireNative(0, "h7")
+    Equipment.acquireNative(0, "o5")
+
+    local primary = w.B.Unit.create(12, "ugho", 120, 0)
+    primary.hp = 50 -- 暴击直接击杀主目标
+    local side = w.B.Unit.create(12, "ugho", 220, 30)
+    side.hp = 1000
+    Equipment.watchUnit(primary)
+
+    damagedCbs[primary](100, h0, primary)
+    assert(primary.hp == 0, "primary killed by crit")
+    assert(side.hp < 1000, "nearby enemy took warlord 3-piece cleave damage")
+    assert(#timedFx >= 1 and timedFx[1].opts and timedFx[1].opts.yawDeg ~= nil,
+        "cleave plays timed directional VfxSlashHorizontal instead of burst")
+end)
+
+spec("SplitBow: w14 split arrows hit up to 3 nearest enemies with core directional VFX even when crit kills primary", function()
+    local w = makeWorld({ 0 })
+    local damagedCbs = {}
+    local timedFx = {}
+    w.B.onUnitDamaged = function(u, fn) damagedCbs[u] = fn; return noop end
+    w.B.Effect.timed = function(model, x, y, dur, opts, meta)
+        timedFx[#timedFx + 1] = { model = model, x = x, y = y, dur = dur, opts = opts, meta = meta }
+    end
+    w.B.Effect.burst = noop
+    w.B.Effect.floatText = noop
+    w.B.Util.angleBetween = function(x1, y1, x2, y2) return math.deg(math.atan(y2 - y1, x2 - x1)) end
+    w.B.Unit.enumInRange = function(x, y, r, filterFn)
+        local out = {}
+        for i = 1, #w.units do
+            local u = w.units[i]
+            local dx, dy = (u.x or 0) - x, (u.y or 0) - y
+            if dx * dx + dy * dy <= r * r and (filterFn == nil or filterFn(u)) then
+                out[#out + 1] = u
+            end
+        end
+        return out
+    end
+    w.modules["core.damage_pipeline"] = {
+        TYPE_PHYSICAL = "physical",
+        TYPE_MAGIC = "magic",
+        configure = noop,
+        bind = noop,
+        applyLifesteal = noop,
+        rollPhysicalCrit = function() return true, 1.5 end,
+        pickNearestEnemies = function(x, y, r, cnt, owner, excl)
+            local out = {}
+            for i = 1, #w.units do
+                local u = w.units[i]
+                if u ~= excl and u.owner ~= owner and (u.hp or 0) > 0 then
+                    local dx, dy = (u.x or 0) - x, (u.y or 0) - y
+                    if dx * dx + dy * dy <= r * r then out[#out + 1] = u end
+                end
+            end
+            while #out > cnt do out[#out] = nil end
+            return out
+        end,
+        fire = function(o)
+            o.target.hp = math.max(0, (o.target.hp or 100) - o.amount)
+            return o.amount
+        end,
+    }
+    w.modules["core.element_system"] = { beforeDamage = function() return 1 end, afterDamage = noop, getEnchantFx = noop }
+
+    local Equipment = w.load("modules.equip_system")
+    Equipment.init()
+    local h0 = w.B.Unit.create(0, "H003", 0, 0)
+    Equipment.registerHero(0, h0)
+    Equipment.acquireNative(0, "w14") -- 鹰神长弓 split=3
+
+    local primary = w.B.Unit.create(12, "ugho", 300, 0)
+    primary.hp = 40
+    local e1 = w.B.Unit.create(12, "ugho", 360, 40); e1.hp = 1000
+    local e2 = w.B.Unit.create(12, "ugho", 380, -40); e2.hp = 1000
+    local e3 = w.B.Unit.create(12, "ugho", 400, 20); e3.hp = 1000
+    Equipment.watchUnit(primary)
+
+    timedFx = {}
+    damagedCbs[primary](100, h0, primary)
+    assert(primary.hp == 0, "primary killed by crit")
+    assert(e1.hp < 1000 and e2.hp < 1000 and e3.hp < 1000, "all 3 split arrow targets damaged")
+    local splitCoreFx = 0
+    for i = 1, #timedFx do
+        if timedFx[i].meta and timedFx[i].meta.core and timedFx[i].opts and timedFx[i].opts.yawDeg ~= nil then
+            splitCoreFx = splitCoreFx + 1
+        end
+    end
+    assert(splitCoreFx >= 3, "split arrow plays core directional VFX for all 3 split targets")
+end)
+
 print(string.format("equipment_ux_spec: %d passed, %d failed", passed, failed))
 if failed ~= 0 then os.exit(1) end

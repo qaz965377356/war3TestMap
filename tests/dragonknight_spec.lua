@@ -214,29 +214,15 @@ local function makeWorld()
         return string.char(id, b, c, d)
     end
 
+    local RealUtil = require "xg.util"
+
     local Bridge = {
         CONST = {
             UNIT_STATE_MANA = 2,
             UNIT_STATE_MAX_MANA = 3,
         },
         now = function() return w.now end,
-        Util = {
-            s2id = toId,
-            id2s = toStr,
-            colorText = function(_, s) return s end,
-            safePairs = pairs,
-            angleDeg = function(x1, y1, x2, y2) return math.deg(math.atan(y2 - y1, x2 - x1)) end,
-            safeDirection = function(ox, oy, tx, ty)
-                local dx, dy = (tx or ox) - ox, (ty or oy) - oy
-                local len = math.sqrt(dx * dx + dy * dy)
-                if len < 1e-6 then return 1, 0, 0 end
-                return dx / len, dy / len, math.deg(math.atan(dy, dx))
-            end,
-            corridorProjection = function(ox, oy, dx, dy, px, py)
-                local vx, vy = px - ox, py - oy
-                return vx * dx + vy * dy, vx * (-dy) + vy * dx
-            end,
-        },
+        Util = RealUtil,
         Log = { info = noop, warn = noop, error = noop },
         Player = {
             owner = function(u) return u and u.owner or 0 end,
@@ -249,7 +235,6 @@ local function makeWorld()
             isAlive = function(u) return u ~= nil and u ~= 0 and u.hp > 0 end,
             isStructure = function(u) return u ~= nil and u.structure == true end,
             isHero = function(u) return u ~= nil and u.isHero == true end,
-            isBoss = function(u) return u ~= nil and u.isBoss == true end,
             isEnemy = function(u, p) return u ~= nil and u.owner ~= p end,
             typeId = function(u) return u and toId(u.typeId) or 0 end,
             handleId = function(u) return u and u.handle or 0 end,
@@ -317,9 +302,9 @@ local function makeWorld()
             every = function(dt, fn) return addTimer(dt, true, fn) end,
         },
         Effect = {
-            YAW_OFFSET_DEG = -270,
-            timed = function(model, x, y, dur)
-                local fx = { kind = "timed", model = model, x = x, y = y, dur = dur, destroyed = false }
+            YAW_OFFSET_DEG = 0,
+            timed = function(model, x, y, dur, optsScale)
+                local fx = { kind = "timed", model = model, x = x, y = y, dur = dur, opts = optsScale, destroyed = false }
                 w.fx[#w.fx + 1] = fx
                 return fx
             end,
@@ -411,7 +396,14 @@ local function makeWorld()
 
     local Match = { isOver = function() return w.matchOver or w.state.isGameOver end }
     local CdrManager = { getHeroCdr = function() return w.cdr end }
+    local _entityTags = {}
     local Entity = {
+        register = function(u, opts)
+            _entityTags[u] = (opts and opts.tags) or {}
+        end,
+        hasTag = function(u, tag)
+            return _entityTags[u] ~= nil and _entityTags[u][tag] == true
+        end,
         getHeroPid = function(u) return u and u.owner or nil end,
         getHero = function(pid)
             for i = 1, #w.units do
@@ -432,6 +424,7 @@ local function makeWorld()
             return w.state.heroSpec[pid][key]
         end,
     }
+    w.Entity = Entity
 
     for _, mod in ipairs({
         "bridge.engine_bridge",
@@ -788,6 +781,46 @@ spec("Config: heroes_cfg, skills_cfg, buff_vfx_cfg register H005/H006 and A029~A
     }) do
         assertTrue(BuffVfxCfg.visuals[key] ~= nil, "buff visual registered for " .. key)
     end
+end)
+
+spec("DK-Regression: real xg.util handles zero-distance dragon Q and human R safely", function()
+    local w = makeWorld()
+    local hero = w.createUnit(0, "H005", 100, 100, 1000, 400, 400, 40)
+    local enemy = w.createUnit(1, "h001", 260, 100, 5000)
+    w.DK.setupForPlayer(0, hero)
+
+    -- 零距离施放人形态 R 不报错，默认向 +X 方向发射并命中目标
+    w.castSpell("A032", hero, 100, 100)
+    w.advance(0.25)
+    assertTrue(#w.hits >= 1, "zero-distance human R falls back to +X direction without error")
+
+    -- 化龙后向正北 (90°) 施放龙形态 Q，校验特效直接传世界角 90°（不抵消 YAW_OFFSET_DEG）
+    hero.mana = 400
+    w.castSpell("A033", hero)
+    eq(hero.typeId, "H006", "morphed to dragon")
+    w.fx = {}
+    w.castSpell("A035", hero, 100, 350)
+    assertTrue(w.fx[1] ~= nil and type(w.fx[1].opts) == "table", "dragon Q spawned directional breath fx")
+    approx(w.fx[1].opts.yawDeg, 90, 1e-4, "dragon Q breath yawDeg matches world angle directly")
+
+    -- 化龙后零距离施放龙形态 Q 不报错且命中 +X 走廊目标
+    w.hits = {}
+    w.castSpell("A035", hero, 100, 100)
+    assertTrue(#w.hits >= 1, "zero-distance dragon Q falls back to +X direction without error")
+
+    -- 切回人形态后再在身旁存在普通怪与 boss 标签单位时再次化龙，无 isBoss nil 报错且仅推普通怪
+    w.castSpell("A033", hero)
+    eq(hero.typeId, "H005", "reverted to human")
+    local creep = w.createUnit(1, "h002", 180, 100, 5000)
+    local boss = w.createUnit(1, "h003", 200, 100, 5000)
+    w.Entity.register(boss, { tags = { boss = true } })
+    hero.mana = 400
+    w.castSpell("A033", hero)
+    eq(hero.typeId, "H006", "re-morphed to dragon near enemies without error")
+    assertTrue(creep.x > 180, "non-heavy creep pushed by transform burst")
+    eq(boss.x, 200, "boss-tagged unit not pushed by transform burst")
+    w.castSpell("A033", hero)
+    eq(hero.typeId, "H005", "reverted back to human cleanly")
 end)
 
 print(string.format("\n[dragonknight_spec] passed=%d failed=%d", passed, failed))

@@ -1626,7 +1626,7 @@ function Equipment.pickupGroundItem(p, item, opts)
         Bridge.Item.destroy(item)
         EventBus.emit("ON_EQUIP_CHANGED", pid, "pickupBag", nil, entry)
         local hx, hy = Bridge.Unit.getXY(hero)
-        Bridge.Effect.burst(VFX_DROP, hx, hy)
+        Bridge.Effect.timed(VFX_DROP, hx, hy, 0.9, 0.85)
         if not silent then
             Bridge.Player.msg(p, Bridge.Util.colorText("38bdf8",
                 string.format("装备栏已满，已拾取 %s 收入备用背包（%d/%d），按 F3 查看或跨栏合成。",
@@ -1932,7 +1932,7 @@ function Equipment.takeOutFromBag(p, bagIdx)
     Equipment.applyHeroStats(pid)
     EventBus.emit("ON_EQUIP_CHANGED", pid, "takeOut", nil, entry)
     local hx, hy = Bridge.Unit.getXY(hero)
-    Bridge.Effect.burst(VFX_DROP, hx, hy)
+    Bridge.Effect.timed(VFX_DROP, hx, hy, 0.9, 0.85)
     Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
         string.format("已穿戴 %s 到英雄装备栏。", coloredName(cfg, true))), 4)
     return true
@@ -2001,7 +2001,7 @@ function Equipment.swapBagWithNative(p, bagIdx, targetSlot1)
         Equipment.applyHeroStats(pid)
         EventBus.emit("ON_EQUIP_CHANGED", pid, "takeOut", nil, entry)
         local hx, hy = Bridge.Unit.getXY(hero)
-        Bridge.Effect.burst(VFX_DROP, hx, hy)
+        Bridge.Effect.timed(VFX_DROP, hx, hy, 0.9, 0.85)
         Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
             string.format("已穿戴 %s。", coloredName(cfg, true))), 4)
         return true
@@ -2060,7 +2060,7 @@ function Equipment.swapBagWithNative(p, bagIdx, targetSlot1)
     Equipment.applyHeroStats(pid)
     EventBus.emit("ON_EQUIP_CHANGED", pid, "swap", oldEntry, entry)
     local hx, hy = Bridge.Unit.getXY(hero)
-    Bridge.Effect.burst(VFX_DROP, hx, hy)
+    Bridge.Effect.timed(VFX_DROP, hx, hy, 0.9, 0.85)
     Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
         string.format("已换上 %s，原装备 [%s] 已放回备用背包。",
             coloredName(cfg, true), oldCfg ~= nil and oldCfg.name or "装备")), 4)
@@ -2441,7 +2441,7 @@ function Equipment.synthesizeAny(p, targetRarity)
     _nativeSig[pid] = nil
     Equipment.applyHeroStats(pid)
     EventBus.emit("ON_EQUIP_CHANGED", pid, "synthesizeAny", nil, newEntry)
-    Bridge.Effect.burst(VFX_DROP, hx, hy)
+    Bridge.Effect.timed(VFX_DROP, hx, hy, 0.9, 0.85)
 
     local starNote = maxStar > 0 and string.format("（继承 +%d 星）", maxStar) or ""
     local slotNote = preferSlot ~= nil and string.format("［定向·%s］", EquipConfig.slotNames[preferSlot] or preferSlot) or ""
@@ -2543,7 +2543,7 @@ function Equipment.synthesize(p, slotsCsv)
     local newEntry = Equipment.acquireNative(p, newCfg.id, hx, hy, { mythic = sourceRarity >= 5, star = maxStar })
     _nativeSig[pid] = nil
     Equipment.applyHeroStats(pid)
-    Bridge.Effect.burst(VFX_DROP, hx, hy)
+    Bridge.Effect.timed(VFX_DROP, hx, hy, 0.9, 0.85)
     Bridge.Player.broadcast(Bridge.Util.colorText("66ff66",
         string.format("【合成】%s 将 3 件 %s 合成为 %s！",
             playerName(p), EquipConfig.rarities[sourceRarity] ~= nil and EquipConfig.rarities[sourceRarity].name or "装备",
@@ -3262,36 +3262,42 @@ local function onUnitDamaged(amount, source, target)
     Damage.applyLifesteal(source, amount, s)
 
     -- 物理暴击：红色大字 + 物理加伤（框架共享判定，经 Damage.fire 守卫结算）
+    local totalHit = amount
     local triggered, critMult = Damage.rollPhysicalCrit(s)
     if triggered then
         local bonus = computeAttackPower(source) * critMult
+        totalHit = totalHit + bonus
         Damage.fire {
             source = source, target = target,
             amount = bonus,
             type = Damage.TYPE_PHYSICAL, silent = true, fromNativeAttack = true,
         }
-        local tx, ty = Bridge.Unit.getXY(target)
-        Bridge.Effect.burst(VFX_CRIT_HIT, tx, ty)
+        local sx0, sy0 = Bridge.Unit.getXY(source)
+        local critDeg = Bridge.Util.angleBetween(sx0, sy0, ax, ay)
+        Bridge.Effect.timed(VFX_CRIT_HIT, ax, ay, 0.40, { scale = 0.72, yawDeg = critDeg }, { core = true })
         -- 物理暴击数字：红色
         local drift = math.rad(math.random(35, 145))
-        Bridge.Effect.floatText(tostring(math.floor(bonus)), tx, ty, {
+        Bridge.Effect.floatText(tostring(math.floor(bonus)), ax, ay, {
             r = 255, g = 70, b = 70, size = 0.024,
             lifespan = 1.5, fadepoint = 0.75,
             vx = math.cos(drift) * 0.036, vy = math.sin(drift) * 0.036,
         })
     end
 
-    -- 顺劈（AOE）：普攻落地时对目标周围敌人溅射该比例的实际落地伤害（经框架统一出口）
+    -- 顺劈（AOE）：普攻落地时对目标周围敌人溅射该比例的本次实际总伤（含暴击加伤），
+    -- 无论主目标是否已被暴击击杀均以落点 (ax, ay) 结算，并播放定向定时斩击特效。
     if (s.cleave or 0) > 0 then
-        local splash = amount * s.cleave / 100
+        local splash = totalHit * s.cleave / 100
         if splash >= 1 then
-            local tx2, ty2 = Bridge.Unit.getXY(target)
             local sourceOwner = Bridge.Player.owner(source)
-            local targets = Bridge.Unit.enumInRange(tx2, ty2, EquipConfig.cleaveRadius, function(u)
+            local targets = Bridge.Unit.enumInRange(ax, ay, EquipConfig.cleaveRadius, function(u)
                 return u ~= target
                     and Bridge.Unit.isAlive(u)
                     and not Bridge.Unit.isStructure(u)
                     and Bridge.Unit.isEnemy(u, sourceOwner)
+            end)
+            table.sort(targets, function(a, b)
+                return Bridge.Unit.handleId(a) < Bridge.Unit.handleId(b)
             end)
             for i = 1, #targets do
                 Damage.fire {
@@ -3301,20 +3307,22 @@ local function onUnitDamaged(amount, source, target)
                 }
             end
             if #targets > 0 then
-                Bridge.Effect.burst(VFX_CLEAVE_HIT, tx2, ty2)
-                Bridge.Effect.floatText(string.format("顺劈 %d", math.floor(splash)), tx2, ty2,
-                    { r = 255, g = 170, b = 60, size = 0.018 })
+                local sx2, sy2 = Bridge.Unit.getXY(source)
+                local swingDeg = Bridge.Util.angleBetween(sx2, sy2, ax, ay)
+                Bridge.Effect.timed(VFX_CLEAVE_HIT, sx2, sy2, 0.45,
+                    { scale = 1.15, yawDeg = swingDeg }, { core = true })
+                Bridge.Effect.floatText(string.format("顺劈 %d x%d", math.floor(splash), #targets), ax, ay,
+                    { r = 255, g = 175, b = 65, size = 0.022, lifespan = 1.2, fadepoint = 0.6 })
             end
         end
     end
 
     -- 分裂箭（AOE）：远程普攻向目标周围最近的敌人各射一支（经统一伤害框架，确定性选目标）
     if (s.split or 0) > 0 then
-        local splitDmg = amount * EquipConfig.splitRatio
+        local splitDmg = totalHit * EquipConfig.splitRatio
         if splitDmg >= 1 then
-            local tx3, ty3 = Bridge.Unit.getXY(target)
             local sourceOwner = Bridge.Player.owner(source)
-            local targets = Damage.pickNearestEnemies(tx3, ty3, EquipConfig.splitRadius,
+            local targets = Damage.pickNearestEnemies(ax, ay, EquipConfig.splitRadius,
                 s.split, sourceOwner, target)
             local sx, sy = Bridge.Unit.getXY(source)
             for i = 1, #targets do
@@ -3322,7 +3330,7 @@ local function onUnitDamaged(amount, source, target)
                 local px, py = Bridge.Unit.getXY(targets[i])
                 local deg = Bridge.Util.angleBetween(sx, sy, px, py)
                 Bridge.Effect.timed(VFX_SPLIT_ARROW, px, py, 0.45,
-                    { scale = 0.8, yawDeg = deg })
+                    { scale = 0.9, yawDeg = deg }, { core = true })
                 Damage.fire {
                     source = source, target = targets[i],
                     amount = splitDmg,
@@ -3330,8 +3338,8 @@ local function onUnitDamaged(amount, source, target)
                 }
             end
             if #targets > 0 then
-                Bridge.Effect.floatText(string.format("分裂 x%d", #targets), tx3, ty3,
-                    { r = 170, g = 220, b = 255, size = 0.018 })
+                Bridge.Effect.floatText(string.format("分裂 %d x%d", math.floor(splitDmg), #targets), ax, ay,
+                    { r = 170, g = 220, b = 255, size = 0.022, lifespan = 1.2, fadepoint = 0.6 })
             end
         end
     end

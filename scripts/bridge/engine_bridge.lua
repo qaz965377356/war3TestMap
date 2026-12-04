@@ -752,19 +752,96 @@ function Bridge.Building.setResourceAmount(unit, amount)
 end
 
 ------------------------------------------------------------------
--- 单位受伤落地事件（收编 equipment 裸触发器四件套）
----同一单位允许多个监听（有序数组派发）；回调签名 fn(damage, source, triggeredUnit)
+-- 单位受伤落地事件（单一共享触发器 + 异步延迟重建，根除 War3 1.27a 同步 DestroyTrigger 闪退）
+---同一单位允许多个监听（有序数组派发）；回调签名 fn(damage, source, triggeredUnit)。
+---重要：绝不在 EVENT_UNIT_DAMAGED / EVENT_PLAYER_UNIT_DEATH 执行栈内同步调用 DestroyTrigger，
+---避免破坏 War3 1.27a 底层触发器堆导致战斗一段时间后按 F10 打开菜单闪退。
 ------------------------------------------------------------------
-local _damagedHandlers = {} -- handle -> { fn... }
-local _damagedTriggers = {} -- handle -> trigger
+local _damagedHandlers = {}    -- handleId -> { fn... }
+local _damagedUnits = {}       -- handleId -> unit
+local _damagedRegistered = {}  -- handleId -> true（是否已注册到当前共享触发器）
+local _sharedDamagedTrig = nil
+local _damagedDeadCount = 0
+local _damagedRecyclePending = false
 local _damagedCleanupInited = false
+local DAMAGED_RECYCLE_THRESHOLD = 200
+
+local function dispatchSharedDamaged()
+    local triggered = jass.GetTriggerUnit()
+    if triggered == nil or triggered == 0 then
+        return
+    end
+    local key = jass.GetHandleId(triggered)
+    local handlers = _damagedHandlers[key]
+    if handlers == nil then
+        return
+    end
+    local dmg = jass.GetEventDamage()
+    local source = jass.GetEventDamageSource()
+    -- 快照长度并逐个安全派发，避免回调内注销/死亡破坏遍历
+    local snapshot = {}
+    for i = 1, #handlers do
+        snapshot[i] = handlers[i]
+    end
+    for i = 1, #snapshot do
+        xpcall(snapshot[i], Bridge.Log.errorHandle, dmg, source, triggered)
+    end
+end
+
+local function createSharedDamagedTrigger()
+    local trig = jass.CreateTrigger()
+    jass.TriggerAddAction(trig, dispatchSharedDamaged)
+    return trig
+end
+
+local function recycleSharedDamagedTrigger()
+    _damagedRecyclePending = false
+    if _sharedDamagedTrig == nil then
+        _damagedDeadCount = 0
+        return
+    end
+    local oldTrig = _sharedDamagedTrig
+    local nextTrig = createSharedDamagedTrigger()
+    _sharedDamagedTrig = nextTrig
+    _damagedRegistered = {}
+    _damagedDeadCount = 0
+
+    for key, u in Bridge.Util.safePairs(_damagedUnits) do
+        local handlers = _damagedHandlers[key]
+        if handlers ~= nil and #handlers > 0 and u ~= nil and u ~= 0
+            and (XG.Unit.isHero(u) or XG.Unit.isAlive(u)) then
+            jass.TriggerRegisterUnitEvent(nextTrig, u, jass.EVENT_UNIT_DAMAGED)
+            _damagedRegistered[key] = true
+        else
+            _damagedHandlers[key] = nil
+            _damagedUnits[key] = nil
+        end
+    end
+
+    if type(jass.DisableTrigger) == "function" then
+        pcall(jass.DisableTrigger, oldTrig)
+    end
+    -- 延迟 5 秒再销毁旧触发器，确保完全脱离任何运行中的事件帧栈
+    XG.Timer.after(5.0, function()
+        if type(jass.TriggerClearActions) == "function" then
+            pcall(jass.TriggerClearActions, oldTrig)
+        end
+        if type(jass.DestroyTrigger) == "function" then
+            pcall(jass.DestroyTrigger, oldTrig)
+        end
+    end)
+end
 
 local function cleanupDamagedKey(key)
     _damagedHandlers[key] = nil
-    local trig = _damagedTriggers[key]
-    _damagedTriggers[key] = nil
-    if trig ~= nil and trig ~= 0 and type(jass.DestroyTrigger) == "function" then
-        pcall(jass.DestroyTrigger, trig)
+    _damagedUnits[key] = nil
+    if _damagedRegistered[key] then
+        _damagedRegistered[key] = nil
+        _damagedDeadCount = _damagedDeadCount + 1
+        if _damagedDeadCount >= DAMAGED_RECYCLE_THRESHOLD and not _damagedRecyclePending then
+            _damagedRecyclePending = true
+            XG.Timer.after(1.0, recycleSharedDamagedTrigger)
+        end
     end
 end
 
@@ -778,7 +855,7 @@ local function ensureDamagedDeathCleanup()
             return
         end
         local key = jass.GetHandleId(dyingUnit)
-        if _damagedTriggers[key] ~= nil then
+        if _damagedHandlers[key] ~= nil or _damagedRegistered[key] then
             cleanupDamagedKey(key)
         end
     end)
@@ -789,6 +866,9 @@ function Bridge.onUnitDamaged(u, fn)
         return function() end
     end
     ensureDamagedDeathCleanup()
+    if _sharedDamagedTrig == nil then
+        _sharedDamagedTrig = createSharedDamagedTrigger()
+    end
     local key = jass.GetHandleId(u)
     local list = _damagedHandlers[key]
     if list == nil then
@@ -796,22 +876,10 @@ function Bridge.onUnitDamaged(u, fn)
         _damagedHandlers[key] = list
     end
     list[#list + 1] = fn
-    if _damagedTriggers[key] == nil then
-        local trig = jass.CreateTrigger()
-        jass.TriggerRegisterUnitEvent(trig, u, jass.EVENT_UNIT_DAMAGED)
-        jass.TriggerAddAction(trig, function()
-            local handlers = _damagedHandlers[key]
-            if handlers == nil then
-                return
-            end
-            local dmg = jass.GetEventDamage()
-            local source = jass.GetEventDamageSource()
-            local triggered = jass.GetTriggerUnit()
-            for i = 1, #handlers do
-                handlers[i](dmg, source, triggered)
-            end
-        end)
-        _damagedTriggers[key] = trig
+    _damagedUnits[key] = u
+    if not _damagedRegistered[key] then
+        jass.TriggerRegisterUnitEvent(_sharedDamagedTrig, u, jass.EVENT_UNIT_DAMAGED)
+        _damagedRegistered[key] = true
     end
     return function()
         local handlers = _damagedHandlers[key]
@@ -1289,12 +1357,136 @@ function Bridge.now()
 end
 
 ------------------------------------------------------------------
--- 音效节流 PlaySoundSafe(path, cooldown)
----同一音效在冷却窗口内最多播放 1 次，防止海量怪同时触发占满音轨
+-- 音效预热、节流与视距衰减播放（War3 1.27a / KKWE 高可靠方案）
+---1) PreloadSound 预先触发 MPQ 解码并缓存时长，避免 1.27a 首次播放吞音；
+---2) 显式初始化 SetSoundDuration / SetSoundChannel / SetSoundPitch，
+---   避免未设时长被 KillSoundWhenDone 瞬间掐断导致完全静音；
+---3) 使用 2D 音轨 + 本机镜头平面距离衰减 SetSoundVolume，既保留空间远近感，
+---   又彻底免疫 KKWE/Win10+ 下 3D EAX 静音、拉高视距无声及立体声不兼容问题；
+---   同步状态（句柄创建/启动/回收）全端一致，仅本地音量读镜头，绝不同步分叉。
 ------------------------------------------------------------------
 local _soundLast = {}
+local _soundDurations = {}
+local _soundPreloaded = {}
 
-function Bridge.PlaySoundSafe(path, cooldown)
+local function getSoundDurationMs(path)
+    local cached = _soundDurations[path]
+    if cached ~= nil then
+        return cached
+    end
+    local dur = 0
+    if type(jass.GetSoundFileDuration) == "function" then
+        local ok, val = pcall(jass.GetSoundFileDuration, path)
+        if ok and type(val) == "number" and val > 0 then
+            dur = math.floor(val)
+        end
+    end
+    if dur < 600 then
+        dur = 2500
+    end
+    _soundDurations[path] = dur
+    return dur
+end
+
+local function computeLocalSpatialVolume(x, y, baseVol)
+    local vol = math.max(0, math.min(127, math.floor((baseVol or 120) + 0.5)))
+    if x == nil or y == nil then
+        return vol
+    end
+    if type(jass.GetCameraTargetPositionX) ~= "function" or type(jass.GetCameraTargetPositionY) ~= "function" then
+        return vol
+    end
+    local okX, camX = pcall(jass.GetCameraTargetPositionX)
+    local okY, camY = pcall(jass.GetCameraTargetPositionY)
+    if not okX or not okY or type(camX) ~= "number" or type(camY) ~= "number" then
+        return vol
+    end
+    local dx = x - camX
+    local dy = y - camY
+    local dist = math.sqrt(dx * dx + dy * dy)
+    if dist <= 1350 then
+        return vol
+    end
+    if dist >= 3900 then
+        return 0
+    end
+    local ratio = 1.0 - 0.78 * ((dist - 1350) / 2550)
+    return math.max(18, math.min(127, math.floor(vol * ratio + 0.5)))
+end
+
+---预热音效文件（防止 War3 1.27a 首次播放吞音，幂等可重复调用）
+---@param path string
+---@return boolean
+function Bridge.PreloadSound(path)
+    if path == nil or path == "" then
+        return false
+    end
+    if _soundPreloaded[path] then
+        return true
+    end
+    _soundPreloaded[path] = true
+    local dur = getSoundDurationMs(path)
+    if type(jass.CreateSound) ~= "function" then
+        return false
+    end
+    local ok, snd = pcall(jass.CreateSound, path, false, false, false, 10, 10, "")
+    if not ok or snd == nil or snd == 0 then
+        return false
+    end
+    if type(jass.SetSoundDuration) == "function" then
+        pcall(jass.SetSoundDuration, snd, dur)
+    end
+    if type(jass.SetSoundVolume) == "function" then
+        pcall(jass.SetSoundVolume, snd, 0)
+    end
+    if type(jass.StartSound) == "function" then
+        pcall(jass.StartSound, snd)
+    end
+    if type(jass.StopSound) == "function" then
+        pcall(jass.StopSound, snd, true, false)
+    elseif type(jass.KillSoundWhenDone) == "function" then
+        pcall(jass.KillSoundWhenDone, snd)
+    end
+    return true
+end
+
+local function playSoundInternal(path, x, y, opts)
+    if type(jass.CreateSound) ~= "function" or type(jass.StartSound) ~= "function" then
+        return false
+    end
+    if not _soundPreloaded[path] then
+        Bridge.PreloadSound(path)
+    end
+    local dur = getSoundDurationMs(path)
+    local ok, snd = pcall(jass.CreateSound, path, false, false, false, 10, 10, "")
+    if not ok or snd == nil or snd == 0 then
+        return false
+    end
+    local o = type(opts) == "table" and opts or nil
+    local baseVol = (o and o.volume) or 120
+    local pitch = (o and o.pitch) or 1.0
+    local channel = (o and o.channel) or 0
+    if type(jass.SetSoundDuration) == "function" then
+        pcall(jass.SetSoundDuration, snd, dur)
+    end
+    if type(jass.SetSoundChannel) == "function" then
+        pcall(jass.SetSoundChannel, snd, channel)
+    end
+    if type(jass.SetSoundPitch) == "function" then
+        pcall(jass.SetSoundPitch, snd, pitch)
+    end
+    if type(jass.SetSoundVolume) == "function" then
+        local vol = (x ~= nil and y ~= nil) and computeLocalSpatialVolume(x, y, baseVol) or math.max(0, math.min(127, math.floor(baseVol + 0.5)))
+        pcall(jass.SetSoundVolume, snd, vol)
+    end
+    pcall(jass.StartSound, snd)
+    if type(jass.KillSoundWhenDone) == "function" then
+        pcall(jass.KillSoundWhenDone, snd)
+    end
+    return true
+end
+
+function Bridge.PlaySoundSafe(path, cooldown, opts)
     if path == nil or path == "" then
         if Bridge.DEBUG_RESOURCE_AUDIT then
             Bridge.Log.warn("[Bridge][Audit] 尝试播放空音效路径")
@@ -1308,59 +1500,58 @@ function Bridge.PlaySoundSafe(path, cooldown)
         return false
     end
     _soundLast[path] = now
-    if type(jass.CreateSound) == "function" and type(jass.StartSound) == "function" then
-        local okSnd, snd = pcall(jass.CreateSound, path, false, false, false, 10, 10, "")
-        if okSnd and snd ~= nil and snd ~= 0 then
-            pcall(jass.StartSound, snd)
-            if type(jass.KillSoundWhenDone) == "function" then
-                pcall(jass.KillSoundWhenDone, snd)
-            end
-        end
-    end
+    playSoundInternal(path, nil, nil, opts)
     return true
 end
 
----带节流的 3D 位置音效，播放结束后自动回收
+---带节流与镜头空间衰减的技能音效，播放结束后自动回收
 ---@param path string
 ---@param x number
 ---@param y number
----@param z number
+---@param z number|nil
 ---@param cooldown number|nil
-function Bridge.PlaySoundAt(path, x, y, z, cooldown)
+---@param opts table|nil { volume?: 0..127, pitch?: number, channel?: integer }
+function Bridge.PlaySoundAt(path, x, y, z, cooldown, opts)
     if path == nil or path == "" then
         return false
     end
     local now = syncNow()
-    local cd = cooldown or 0.1
+    local cd = cooldown or 0.08
     local last = _soundLast[path]
     if last ~= nil and now - last < cd then
         return false
     end
     _soundLast[path] = now
-    if type(jass.CreateSound) ~= "function" or type(jass.StartSound) ~= "function" then
-        return false
+    return playSoundInternal(path, x, y, opts)
+end
+
+---批量叠层播放复合音效（如重击+金属斩+烈焰爆裂），支持延迟错峰
+---@param layers table[] 每项 { path, volume?, pitch?, delay?, cd?, channel? }
+---@param x number
+---@param y number
+---@param z number|nil
+function Bridge.PlaySoundLayer(layers, x, y, z)
+    if type(layers) ~= "table" then
+        return
     end
-    local ok, sound = pcall(jass.CreateSound, path, false, true, false, 10, 10, "DefaultEAXON")
-    if not ok or sound == nil or sound == 0 then
-        return false
+    for i = 1, #layers do
+        local item = layers[i]
+        if type(item) == "table" and item.path ~= nil and item.path ~= "" then
+            local delay = item.delay or 0
+            local opts = {
+                volume = item.volume or 122,
+                pitch = item.pitch or 1.0,
+                channel = item.channel or 0,
+            }
+            if delay <= 0 then
+                Bridge.PlaySoundAt(item.path, x, y, z or 60, item.cd or 0.06, opts)
+            else
+                Bridge.Timer.after(delay, function()
+                    Bridge.PlaySoundAt(item.path, x, y, z or 60, item.cd or 0.06, opts)
+                end)
+            end
+        end
     end
-    if type(jass.SetSoundPosition) == "function" then
-        pcall(jass.SetSoundPosition, sound, x, y, z or 0)
-    end
-    if type(jass.SetSoundDistances) == "function" then
-        pcall(jass.SetSoundDistances, sound, 400, 6000)
-    end
-    if type(jass.SetSoundDistanceCutoff) == "function" then
-        pcall(jass.SetSoundDistanceCutoff, sound, 3500)
-    end
-    if type(jass.SetSoundVolume) == "function" then
-        pcall(jass.SetSoundVolume, sound, 105)
-    end
-    pcall(jass.StartSound, sound)
-    if type(jass.KillSoundWhenDone) == "function" then
-        pcall(jass.KillSoundWhenDone, sound)
-    end
-    return true
 end
 
 ------------------------------------------------------------------

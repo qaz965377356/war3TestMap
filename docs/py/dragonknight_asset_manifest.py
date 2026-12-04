@@ -46,6 +46,9 @@ TEXTURE_BLPS = (
     "DragonMeteorCore.blp",
     "DragonRuneAura.blp",
     "DragonEmber.blp",
+    "DragonScorch.blp",
+    "DragonSpark.blp",
+    "DragonSmoke.blp",
 )
 
 MODEL_MDXS = (
@@ -82,6 +85,6 @@ assert len(DISABLED_ICON_BLPS) == 11
 assert len(HUD_ICON_BLPS) == 2
 assert len(ICON_BLPS) == 24
 assert len(ICON_GAME_PATHS) == 24
-assert len(TEXTURE_BLPS) == 5
+assert len(TEXTURE_BLPS) == 8
 assert len(MODEL_MDXS) == 6
-assert len(GAME_PATHS) == 35
+assert len(GAME_PATHS) == 38

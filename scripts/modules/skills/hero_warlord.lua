@@ -45,11 +45,55 @@ local VFX = {
 }
 
 local SFX = {
-    charge = [[Abilities\Spells\Human\FlameStrike\FlameStrikeBirth1.wav]],
-    cleave = [[Abilities\Spells\NightElf\Starfall\StarfallCaster1.wav]],
-    slam   = [[Abilities\Spells\Orc\ChainLightning\ChainLightning1.wav]],
-    roar   = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget1.wav]],
+    charge      = [[Abilities\Spells\NightElf\Immolation\ImmolationTarget1.wav]],
+    chargeTier  = [[Units\Orc\HeroBladeMaster\CriticalStrike.wav]],
+    cleave      = [[Sound\Units\Combat\MetalHeavyChopFlesh1.wav]],
+    cleaveSteel = [[Sound\Units\Combat\MetalHeavySliceMetal1.wav]],
+    shockwave   = [[Abilities\Spells\Orc\Shockwave\Shockwave.wav]],
+    leap        = [[Abilities\Spells\Orc\WindWalk\WindWalk.wav]],
+    slam        = [[Units\Orc\HeroTaurenChieftain\WarStompBirth1.wav]],
+    quake       = [[Abilities\Spells\Orc\EarthQuake\EarthquakeRock.wav]],
+    berserk     = [[Units\Orc\Grunt\BerserkerCaster.wav]],
+    roar        = [[Abilities\Spells\NightElf\BattleRoar\BattleRoar.wav]],
+    cataclysm   = [[Abilities\Spells\Human\FlameStrike\FlameStrikeTargetWaveNonLoop1.wav]],
+    flameImpact = [[Abilities\Weapons\LordofFlameMissile\HeroFlameLordMissileImpact.wav]],
+    sunderPop   = [[Sound\Units\Combat\MetalHeavyBashStone1.wav]],
 }
+
+local function preloadWarlordSounds()
+    if type(Bridge.PreloadSound) ~= "function" then
+        return
+    end
+    for _, path in Bridge.Util.safePairs(SFX) do
+        Bridge.PreloadSound(path)
+    end
+end
+
+local function playSfxLayers(layers, x, y, z)
+    if type(Bridge.PlaySoundLayer) == "function" then
+        Bridge.PlaySoundLayer(layers, x, y, z or 70)
+        return
+    end
+    if type(Bridge.PlaySoundAt) ~= "function" then
+        return
+    end
+    for i = 1, #layers do
+        local item = layers[i]
+        if item ~= nil and item.path ~= nil then
+            local delay = item.delay or 0
+            local opts = { volume = item.volume or 122, pitch = item.pitch or 1.0, channel = item.channel or 0 }
+            if delay <= 0 then
+                Bridge.PlaySoundAt(item.path, x, y, z or 70, item.cd or 0.06, opts)
+            else
+                Bridge.Timer.after(delay, function()
+                    if not Match.isOver() then
+                        Bridge.PlaySoundAt(item.path, x, y, z or 70, item.cd or 0.06, opts)
+                    end
+                end)
+            end
+        end
+    end
+end
 
 local _inited = false
 local _chargeSeq = 0
@@ -191,11 +235,6 @@ local function safeSetFacing(hero, deg)
     if type(Bridge.Unit.setFacing) == "function" then
         Bridge.Unit.setFacing(hero, deg)
     end
-end
-
----破军沿 +X 轴建模的定向模型（ChargePreview/CleaveArc/Cataclysm）抵消 XG.Effect.YAW_OFFSET_DEG(-270) 以对齐世界角
-local function customYaw(worldDeg)
-    return worldDeg - (Bridge.Effect.YAW_OFFSET_DEG or -270)
 end
 
 ---计算破军当前血铠层数 (0..8)
@@ -420,23 +459,43 @@ local function releaseCharge(caster, reason)
         end
     end)
 
-    -- 表现随档位显著强化（缩放、位置沿锁定方向前进、满蓄追加熔岩裂地）
-    local arcScale = 0.85 + ratio * 0.60
-    local fxDist = length * 0.42
+    -- 表现随档位显著强化（缩放、沿锁定方向推进、2/3 档追加走廊裂地连爆）
+    local arcScale = 0.92 + ratio * 0.65
+    local fxDist = length * 0.40
     local ax, ay = ox + dx * fxDist, oy + dy * fxDist
-    local modelYaw = customYaw(yawDeg)
-    Bridge.Effect.timed(VFX.cleaveArc, ax, ay, 0.72, { scale = arcScale, yawDeg = modelYaw }, { core = true })
+    Bridge.Effect.timed(VFX.cleaveArc, ax, ay, 0.72, { scale = arcScale, yawDeg = yawDeg }, { core = true })
     if tier >= 2 then
-        Bridge.Effect.timed(VFX.warStomp, ox + dx * (length * 0.55), oy + dy * (length * 0.55),
-            0.85, 0.95 + ratio * 0.45, { core = true })
+        Bridge.Effect.timed(VFX.warStomp, ox + dx * (length * 0.52), oy + dy * (length * 0.52),
+            0.85, 1.05 + ratio * 0.45, { core = true })
+        Bridge.Effect.timed(VFX.fireExplode, ox + dx * (length * 0.34), oy + dy * (length * 0.34),
+            0.60, 0.90 + ratio * 0.30, { core = true })
     end
     if tier >= 3 then
-        local ex, ey = ox + dx * (length * 0.65), oy + dy * (length * 0.65)
-        Bridge.Effect.timed(VFX.cataclysm, ex, ey, 1.15, { scale = 1.25, yawDeg = modelYaw }, { core = true })
-        Bridge.Effect.timed(VFX.quakeRing, ex, ey, 0.90, 1.35, { core = true })
-    end
-    if type(Bridge.PlaySoundAt) == "function" then
-        Bridge.PlaySoundAt(tier >= 3 and SFX.slam or SFX.cleave, ax, ay, 70, 0.10)
+        local ex, ey = ox + dx * (length * 0.66), oy + dy * (length * 0.66)
+        Bridge.Effect.timed(VFX.cataclysm, ex, ey, 1.20, { scale = 1.32, yawDeg = yawDeg }, { core = true })
+        Bridge.Effect.timed(VFX.quakeRing, ex, ey, 0.92, 1.40, { core = true })
+        Bridge.Timer.after(0.08, function()
+            if not isGameEnded() then
+                Bridge.Effect.timed(VFX.fireExplode, ox + dx * (length * 0.84), oy + dy * (length * 0.84), 0.75, 1.25, { core = true })
+            end
+        end)
+        playSfxLayers({
+            { path = SFX.shockwave,   volume = 110, pitch = 0.88, cd = 0.06 },
+            { path = SFX.slam,        volume = 112, pitch = 0.94, cd = 0.06 },
+            { path = SFX.cleave,      volume = 96,  pitch = 0.88, cd = 0.06 },
+            { path = SFX.cataclysm,   volume = 98,  pitch = 0.96, delay = 0.06, cd = 0.06 },
+        }, ax, ay, 75)
+    elseif tier == 2 then
+        playSfxLayers({
+            { path = SFX.cleave,      volume = 110, pitch = 0.95, cd = 0.06 },
+            { path = SFX.shockwave,   volume = 98,  pitch = 1.00, cd = 0.06 },
+            { path = SFX.cleaveSteel, volume = 86,  pitch = 0.94, cd = 0.06 },
+        }, ax, ay, 70)
+    else
+        playSfxLayers({
+            { path = SFX.cleave,      volume = 108, pitch = 1.04, cd = 0.06 },
+            { path = SFX.cleaveSteel, volume = 88,  pitch = 1.06, cd = 0.06 },
+        }, ax, ay, 65)
     end
 
     local tagLabel = fullQCrit and "极意必暴!" or (tier == 3 and "满蓄断岳!" or (tier == 2 and "重劈!" or (reason == "early" and "瞬斩!" or "斩!")))
@@ -455,7 +514,10 @@ local function releaseCharge(caster, reason)
         }
         if sunderHit and dealt > 0 then
             local ux, uy = Bridge.Unit.getXY(u)
-            Bridge.Effect.timed(VFX.fireExplode, ux, uy, 0.60, 0.95)
+            Bridge.Effect.timed(VFX.fireExplode, ux, uy, 0.60, 1.05)
+            playSfxLayers({
+                { path = SFX.sunderPop, volume = 96, pitch = 1.04, cd = 0.14 },
+            }, ux, uy, 60)
             Bridge.Effect.floatText("碎甲破击!", ux, uy, { r = 255, g = 110, b = 60, size = 0.021, z = 58 })
         end
         if Bridge.Unit.isAlive(u) then
@@ -476,7 +538,12 @@ local function releaseCharge(caster, reason)
                 return
             end
             local cx, cy = ox + dx * (length * 0.65), oy + dy * (length * 0.65)
-            Bridge.Effect.timed(VFX.fireExplode, cx, cy, 0.85, 1.35, { core = true })
+            Bridge.Effect.timed(VFX.quakeRing, cx, cy, 0.85, 1.20, { core = true })
+            Bridge.Effect.timed(VFX.fireExplode, cx, cy, 0.85, 1.40, { core = true })
+            playSfxLayers({
+                { path = SFX.quake,       volume = 104, pitch = 0.94, cd = 0.08 },
+                { path = SFX.flameImpact, volume = 96,  pitch = 0.98, cd = 0.08 },
+            }, cx, cy, 70)
             local afterHits = enumCorridorEnemies(owner, ox, oy, dx, dy, length, halfWidth)
             for i = 1, #afterHits do
                 Damage.fire {
@@ -512,7 +579,7 @@ function Warlord.castQ(caster, tx, ty)
     if auraFx ~= nil then fxList[#fxList + 1] = auraFx end
     local previewFx = Bridge.Effect.create(VFX.chargePreview, ox, oy, {
         scale = q.minLen / 420.0,
-        yawDeg = customYaw(yawDeg),
+        yawDeg = yawDeg,
     })
     if previewFx ~= nil then fxList[#fxList + 1] = previewFx end
 
@@ -533,9 +600,10 @@ function Warlord.castQ(caster, tx, ty)
     pcall(Bridge.Unit.setAnimation, caster, "attack slam")
     safeSetTimeScale(caster, 1.0)
     updateChargeVisuals(cst, 1, 0)
-    if type(Bridge.PlaySoundAt) == "function" then
-        Bridge.PlaySoundAt(SFX.charge, ox, oy, 65, 0.12)
-    end
+    playSfxLayers({
+        { path = SFX.charge,      volume = 88, pitch = 0.96, cd = 0.10 },
+        { path = SFX.cleaveSteel, volume = 78, pitch = 0.88, cd = 0.10 },
+    }, ox, oy, 65)
 
     -- 举斧到达蓄势顶点后放缓动画时间倍率，呈现沉重蓄力定格感
     Bridge.Timer.after(q.windupFreezeDelay, function()
@@ -574,12 +642,14 @@ function Warlord.castQ(caster, tx, ty)
         if tier > cur.lastTier then
             cur.lastTier = tier
             local cx, cy = Bridge.Unit.getXY(caster)
+            Bridge.Effect.timed(VFX.quakeRing, cx, cy, 0.45, tier == 3 and 0.82 or 0.60, { core = true })
             Bridge.Effect.floatText(tier == 3 and "断岳蓄满!" or "重劈蓄势!", cx, cy, {
                 r = 255, g = tier == 3 and 220 or 165, b = 70, size = 0.023, z = 72,
             })
-            if type(Bridge.PlaySoundAt) == "function" then
-                Bridge.PlaySoundAt(SFX.charge, cx, cy, 65, 0.05)
-            end
+            playSfxLayers({
+                { path = SFX.chargeTier, volume = 96, pitch = tier == 3 and 1.18 or 1.02, cd = 0.05 },
+                { path = SFX.charge,     volume = 78, pitch = tier == 3 and 1.14 or 1.04, cd = 0.05 },
+            }, cx, cy, 65)
         end
 
         if cur.progress >= 1.0 then
@@ -616,6 +686,10 @@ function Warlord.castW(caster, tx, ty)
 
     safeSetFacing(caster, yawDeg)
     pcall(Bridge.Unit.setAnimation, caster, "attack")
+    Bridge.Effect.timed(VFX.warStomp, sx, sy, 0.55, 0.80, { core = true })
+    playSfxLayers({
+        { path = SFX.leap, volume = 96, pitch = 0.94, cd = 0.08 },
+    }, sx, sy, 65)
     Bridge.Effect.floatText("破阵跃击!", sx, sy, { r = 255, g = 185, b = 80, size = 0.025, z = 62 })
 
     Bridge.Timer.after(w.startDelay, function()
@@ -637,6 +711,7 @@ function Warlord.castW(caster, tx, ty)
         local totalSteps = math.max(1, math.floor(w.flightDur / stepDt + 0.5))
         local step = 0
         local slamAnimSwitched = false
+        local trailCount = 0
 
         Bridge.Timer.every(stepDt, function()
             local cur = _leapState[caster]
@@ -657,6 +732,14 @@ function Warlord.castW(caster, tx, ty)
             Bridge.Unit.setXY(caster, nx, ny)
             safeSetFlyHeight(caster, height, 0)
 
+            if trailCount == 0 and t >= 0.34 then
+                trailCount = 1
+                Bridge.Effect.timed(VFX.fireExplode, nx, ny, 0.38, 0.68)
+            elseif trailCount == 1 and t >= 0.66 then
+                trailCount = 2
+                Bridge.Effect.timed(VFX.fireExplode, nx, ny, 0.38, 0.78)
+            end
+
             if not slamAnimSwitched and t >= 0.78 then
                 slamAnimSwitched = true
                 pcall(Bridge.Unit.setAnimation, caster, "attack slam")
@@ -669,11 +752,13 @@ function Warlord.castW(caster, tx, ty)
             -- 落地归零高度并引爆碎甲震地
             _leapState[caster] = nil
             safeSetFlyHeight(caster, 0, 0)
-            Bridge.Effect.timed(VFX.quakeRing, ex, ey, 0.95, 1.15, { core = true })
-            Bridge.Effect.timed(VFX.warStomp, ex, ey, 0.90, 1.35, { core = true })
-            if type(Bridge.PlaySoundAt) == "function" then
-                Bridge.PlaySoundAt(SFX.slam, ex, ey, 75, 0.10)
-            end
+            Bridge.Effect.timed(VFX.quakeRing, ex, ey, 0.95, 1.28, { core = true })
+            Bridge.Effect.timed(VFX.warStomp, ex, ey, 0.90, 1.45, { core = true })
+            Bridge.Effect.timed(VFX.fireExplode, ex, ey, 0.70, 1.10, { core = true })
+            playSfxLayers({
+                { path = SFX.slam,  volume = 112, pitch = 0.94, cd = 0.08 },
+                { path = SFX.quake, volume = 92,  pitch = 0.98, cd = 0.08 },
+            }, ex, ey, 75)
 
             local dmg = w.dmgBase + lv * w.dmgPerLv + strVal * w.dmgPerStr + ap * w.dmgPerAp
             local targets = enumEnemiesSorted(owner, ex, ey, w.radius)
@@ -731,13 +816,15 @@ function Warlord.castE(caster)
     local shieldVal = math.floor(spend * e.shieldMult + e.shieldBase + lv * e.shieldPerLv + strVal * e.shieldPerStr)
     local hx, hy = Bridge.Unit.getXY(caster)
     pcall(Bridge.Unit.setAnimation, caster, "stand victory")
-    Bridge.Effect.timed(VFX.warStomp, hx, hy, 0.75, 1.15, { core = true })
+    Bridge.Effect.timed(VFX.quakeRing, hx, hy, 0.72, 0.92, { core = true })
+    Bridge.Effect.timed(VFX.warStomp, hx, hy, 0.75, 1.25, { core = true })
     Bridge.Effect.floatText(string.format("燃血战体 +%d盾!", shieldVal), hx, hy, {
         r = 255, g = 95, b = 80, size = 0.026, z = 66,
     })
-    if type(Bridge.PlaySoundAt) == "function" then
-        Bridge.PlaySoundAt(SFX.roar, hx, hy, 70, 0.12)
-    end
+    playSfxLayers({
+        { path = SFX.berserk, volume = 108, pitch = 0.96, cd = 0.08 },
+        { path = SFX.charge,  volume = 88,  pitch = 1.00, cd = 0.08 },
+    }, hx, hy, 70)
 
     -- 护盾 Buff
     BuffManager.apply(caster, {
@@ -828,11 +915,11 @@ function Warlord.castR(caster, tx, ty)
 
     safeSetFacing(caster, yawDeg)
     pcall(Bridge.Unit.setAnimation, caster, "spell")
-    Bridge.Effect.timed(VFX.warStomp, sx, sy, 0.75, 1.35, { core = true })
+    Bridge.Effect.timed(VFX.warStomp, sx, sy, 0.75, 1.38, { core = true })
     Bridge.Effect.floatText("斗神灭阵!", sx, sy, { r = 255, g = 215, b = 75, size = 0.029, z = 70 })
-    if type(Bridge.PlaySoundAt) == "function" then
-        Bridge.PlaySoundAt(SFX.charge, sx, sy, 75, 0.12)
-    end
+    playSfxLayers({
+        { path = SFX.roar, volume = 108, pitch = 0.92, cd = 0.08 },
+    }, sx, sy, 75)
 
     local animNames = { "attack", "attack - 2", "attack slam" }
     for stepIdx = 1, 3 do
@@ -858,11 +945,29 @@ function Warlord.castR(caster, tx, ty)
             local len = r.corridorLen[stepIdx]
             local hw = r.corridorHalfW[stepIdx]
 
-            local modelYaw = customYaw(yawDeg)
+            local yawShift = (stepIdx == 1 and -14) or (stepIdx == 2 and 14) or 0
             Bridge.Effect.timed(VFX.cleaveArc, nx + dx * (len * 0.40), ny + dy * (len * 0.40),
-                0.75, { scale = 0.95 + stepIdx * 0.28, yawDeg = modelYaw }, { core = true })
-            if type(Bridge.PlaySoundAt) == "function" then
-                Bridge.PlaySoundAt(stepIdx == 3 and SFX.slam or SFX.cleave, nx, ny, 75, 0.08)
+                0.78, { scale = 1.00 + stepIdx * 0.30, yawDeg = yawDeg + yawShift }, { core = true })
+            if stepIdx == 1 then
+                playSfxLayers({
+                    { path = SFX.cleave,      volume = 108, pitch = 1.02, cd = 0.05 },
+                    { path = SFX.cleaveSteel, volume = 90,  pitch = 1.04, cd = 0.05 },
+                }, nx, ny, 75)
+            elseif stepIdx == 2 then
+                Bridge.Effect.timed(VFX.fireExplode, nx + dx * (len * 0.52), ny + dy * (len * 0.52), 0.70, 1.18, { core = true })
+                playSfxLayers({
+                    { path = SFX.cleave,      volume = 110, pitch = 0.94, cd = 0.05 },
+                    { path = SFX.shockwave,   volume = 96,  pitch = 0.98, cd = 0.05 },
+                    { path = SFX.flameImpact, volume = 88,  pitch = 1.04, cd = 0.05 },
+                }, nx, ny, 75)
+            else
+                Bridge.Effect.timed(VFX.cleaveArc, nx + dx * (len * 0.42), ny + dy * (len * 0.42),
+                    0.78, { scale = 1.55, yawDeg = yawDeg + 22 }, { core = true })
+                playSfxLayers({
+                    { path = SFX.slam,        volume = 114, pitch = 0.88, cd = 0.05 },
+                    { path = SFX.cataclysm,   volume = 106, pitch = 0.94, delay = 0.04, cd = 0.05 },
+                    { path = SFX.quake,       volume = 96,  pitch = 0.92, delay = 0.06, cd = 0.05 },
+                }, nx, ny, 80)
             end
 
             local elem = stepIdx >= 2 and "fire" or nil
@@ -874,8 +979,13 @@ function Warlord.castR(caster, tx, ty)
             end
             if stepIdx == 3 then
                 local txEnd, tyEnd = nx + dx * (len * 0.45), ny + dy * (len * 0.45)
-                Bridge.Effect.timed(VFX.cataclysm, txEnd, tyEnd, 1.25, { scale = 1.45, yawDeg = modelYaw }, { core = true })
-                Bridge.Effect.timed(VFX.quakeRing, txEnd, tyEnd, 1.0, 1.45, { core = true })
+                Bridge.Effect.timed(VFX.cataclysm, txEnd, tyEnd, 1.28, { scale = 1.55, yawDeg = yawDeg }, { core = true })
+                Bridge.Effect.timed(VFX.quakeRing, txEnd, tyEnd, 1.05, 1.55, { core = true })
+                -- 终段三向爆裂火环增强天崩视觉张力
+                local perpX, perpY = -dy, dx
+                Bridge.Effect.timed(VFX.fireExplode, txEnd + perpX * 135, tyEnd + perpY * 135, 0.72, 1.15)
+                Bridge.Effect.timed(VFX.fireExplode, txEnd - perpX * 135, tyEnd - perpY * 135, 0.72, 1.15)
+                Bridge.Effect.timed(VFX.fireExplode, txEnd + dx * 155, tyEnd + dy * 155, 0.78, 1.28, { core = true })
                 local circleHits = enumEnemiesSorted(owner, txEnd, tyEnd, r.finaleRadius)
                 for i = 1, #circleHits do
                     if not seen[circleHits[i]] then
@@ -938,6 +1048,7 @@ function Warlord.init()
         return
     end
     _inited = true
+    preloadWarlordSounds()
 
     Bridge.Event.onSpellEffect("A005", function(caster, _, tx, ty)
         Warlord.castQ(caster, tx, ty)

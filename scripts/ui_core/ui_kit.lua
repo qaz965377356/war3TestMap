@@ -195,11 +195,12 @@ function UiKit.CreateButton(opts)
     local align = Bridge.UI.Align.CENTER
     if opts.icon ~= nil and opts.icon ~= "" then
         local icSize = opts.iconSize or math.min(0.018, h - 0.006)
+        local icPad = opts.iconPad or 0.003
         iconFrame = Bridge.UI.createBackdrop((opts.name or "kit_btn") .. "_ico", box.root, opts.icon, icSize, icSize)
-        Bridge.UI.setRelPos(iconFrame, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, 0.004, 0)
+        Bridge.UI.setRelPos(iconFrame, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, icPad, 0)
         Bridge.UI.setIgnoreTrackEvents(iconFrame, true)
-        textOx = (icSize + 0.005) * 0.5
-        textW = math.max(0.02, w - icSize - 0.010)
+        textOx = (icSize + icPad) * 0.5
+        textW = math.max(0.02, w - icSize - icPad - 0.003)
     end
 
     local label = Bridge.UI.createText(

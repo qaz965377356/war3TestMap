@@ -27,6 +27,20 @@ class TerrainDesignerTest(unittest.TestCase):
         issues = self.td.audit_terrain()
         self.assertEqual(issues, [], f"仓库地形产物未通过审计: {issues}")
 
+    def test_verified_doodads_exist_in_w3data_and_respect_numvar(self):
+        doodad_path = ROOT / "w3data" / "DoodadData.json"
+        dest_path = ROOT / "w3data" / "DestructableData.json"
+        if not doodad_path.is_file() or not dest_path.is_file():
+            self.skipTest("w3data 目录缺失")
+        doodad_db = json.loads(doodad_path.read_text(encoding="utf-8-sig"))
+        dest_db = json.loads(dest_path.read_text(encoding="utf-8-sig"))
+        for did, (vmin, vmax) in self.td.VERIFIED_DOODADS.items():
+            rec = doodad_db.get(did) or dest_db.get(did)
+            self.assertIsNotNone(rec, f"VERIFIED_DOODADS 包含不存在的装饰物/可破坏物 ID: {did}")
+            num_var = int(rec.get("numVar", 1))
+            self.assertGreaterEqual(vmin, 0, f"{did} 最小变体不能为负")
+            self.assertLess(vmax, num_var, f"{did} 最大变体 {vmax} 超出原版 numVar={num_var}")
+
     def test_w3e_wpm_doo_roundtrip_and_bake(self):
         bp = self.td.load_blueprint()
         computed = self.td.compute_terrain(bp)

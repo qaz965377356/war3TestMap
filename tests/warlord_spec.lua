@@ -277,7 +277,7 @@ local function makeWorld()
             onUnitDeath = function(fn) w.deathHandlers[#w.deathHandlers + 1] = fn end,
         },
         Effect = {
-            YAW_OFFSET_DEG = -270,
+            YAW_OFFSET_DEG = 0,
             timed = function(path, x, y, dur, optsScale)
                 w.fx[#w.fx + 1] = { kind = "timed", path = path, x = x, y = y, dur = dur, opts = optsScale }
             end,

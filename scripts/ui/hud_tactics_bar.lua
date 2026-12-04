@@ -163,7 +163,7 @@ local function refreshPanel()
             btnNext.setSubText(Bridge.Util.colorText("c084fc", "开启无尽"))
             btnNext.setEnabledStyle(true)
         elseif counting then
-            btnNext.setSubText(Bridge.Util.colorText("38bdf8", string.format("提前 +%dG", Config.costs.skipWaveBonus)))
+            btnNext.setSubText(Bridge.Util.colorText("38bdf8", string.format("提前+%dG", Config.costs.skipWaveBonus)))
             btnNext.setEnabledStyle(true)
         else
             btnNext.setSubText(Bridge.Util.colorText("94a3b8", "战斗中"))
@@ -185,9 +185,9 @@ local function refreshPanel()
         local counts = AITeam.getLaneFighterCounts()
         Bridge.UI.setText(_laneCountsText,
             Bridge.Util.colorText("fb923c", "左 " .. (counts[1] or 0))
-            .. Bridge.Util.colorText("475569", "  |  ")
+            .. Bridge.Util.colorText("475569", "  /  ")
             .. Bridge.Util.colorText("38bdf8", "中 " .. (counts[2] or 0))
-            .. Bridge.Util.colorText("475569", "  |  ")
+            .. Bridge.Util.colorText("475569", "  /  ")
             .. Bridge.Util.colorText("c084fc", "右 " .. (counts[3] or 0)))
     end
 
@@ -374,6 +374,12 @@ end
 local function createTacticRow(opts)
     local w = opts.w or 0.150
     local h = opts.h or 0.028
+    local icSize = opts.iconSize or 0.018
+    local icPad = opts.iconPad or 0.004
+    local statusW = opts.statusW or 0.048
+    local statusPad = opts.statusPad or 0.004
+    local titleLeft = icPad + icSize + 0.003
+    local titleW = math.max(0.024, w - titleLeft - statusW - statusPad - 0.002)
     local box = UiKit.CreateBox({
         name = opts.name,
         parent = opts.parent,
@@ -384,18 +390,18 @@ local function createTacticRow(opts)
         inset = 0.0012,
     })
 
-    local icon = Bridge.UI.createBackdrop(opts.name .. "_ico", box.root, opts.icon, 0.018, 0.018)
-    Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, 0.004, 0)
+    local icon = Bridge.UI.createBackdrop(opts.name .. "_ico", box.root, opts.icon, icSize, icSize)
+    Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, icPad, 0)
     Bridge.UI.setIgnoreTrackEvents(icon, true)
 
     local title = Bridge.UI.createText(opts.name .. "_title", box.root,
-        UiKit.Color("textMain", opts.title), 0.0110, Bridge.UI.Align.LEFT, w - 0.068, 0.020)
-    Bridge.UI.setRelPos(title, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, 0.025, 0)
+        UiKit.Color("textMain", opts.title), opts.titleFontSize or 0.0110, Bridge.UI.Align.LEFT, titleW, 0.020)
+    Bridge.UI.setRelPos(title, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, titleLeft, 0)
     Bridge.UI.setIgnoreTrackEvents(title, true)
 
-    local status = Bridge.UI.createText(opts.name .. "_st", box.root, "...", 0.0104,
-        Bridge.UI.Align.RIGHT, 0.050, 0.018)
-    Bridge.UI.setRelPos(status, Bridge.UI.Anchor.RIGHT, box.root, Bridge.UI.Anchor.RIGHT, -0.005, 0)
+    local status = Bridge.UI.createText(opts.name .. "_st", box.root, "...", opts.statusFontSize or 0.0104,
+        Bridge.UI.Align.RIGHT, statusW, 0.018)
+    Bridge.UI.setRelPos(status, Bridge.UI.Anchor.RIGHT, box.root, Bridge.UI.Anchor.RIGHT, -statusPad, 0)
     Bridge.UI.setIgnoreTrackEvents(status, true)
 
     local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", opts.name .. "_btn", box.root, "", 0)
@@ -484,10 +490,11 @@ local function buildSysRibbon(gameUI)
             w = btnW,
             h = rc.h,
             text = UiKit.Color("textMain", e.label),
-            fontSize = 0.0108,
+            fontSize = 0.0094,
             style = "slate",
             icon = e.icon,
-            iconSize = 0.015,
+            iconSize = 0.013,
+            iconPad = 0.0025,
             onClick = e.click,
         })
         Bridge.UI.setRelPos(b.root, Bridge.UI.Anchor.LEFT, _ribbonRoot, Bridge.UI.Anchor.LEFT,
@@ -653,15 +660,21 @@ function UIPanel.init()
     end
 
     -- 提前出怪/无尽 + 强属性×5 + 修满基地 三栏快捷行
-    local up5W = 0.034
-    local repFullW = 0.034
+    local up5W = 0.027
+    local repFullW = 0.027
     local nextBtn = createTacticRow({
         name = "def_ui_act_next",
         parent = parentBox,
-        w = cw - up5W - repFullW - 0.006,
+        w = cw - up5W - repFullW - 0.004,
         h = 0.026,
         icon = [[ReplaceableTextures\CommandButtons\BTNHornOfFog.blp]],
+        iconSize = 0.014,
+        iconPad = 0.003,
         title = "出怪",
+        titleFontSize = 0.0096,
+        statusFontSize = 0.0090,
+        statusW = 0.046,
+        statusPad = 0.003,
         onClick = function()
             if Defense.state.canStartEndless and not Defense.state.endlessMode then
                 UiSync.request("startEndless")
@@ -707,7 +720,7 @@ function UIPanel.init()
             end
         end,
     })
-    Bridge.UI.setRelPos(up5Btn.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, cw - up5W - repFullW - 0.003, -0.095)
+    Bridge.UI.setRelPos(up5Btn.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, cw - up5W - repFullW - 0.002, -0.095)
     _buttonsById["upgrade5"] = up5Btn
 
     _repairFullBtn = UiKit.CreateButton({

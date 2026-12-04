@@ -40,6 +40,9 @@ TEXTURE_BLPS = (
     "WarlordQuake.blp",
     "WarlordVortex.blp",
     "WarlordEmber.blp",
+    "WarlordScorch.blp",
+    "WarlordSpark.blp",
+    "WarlordSmoke.blp",
 )
 
 MODEL_MDXS = (
@@ -76,6 +79,6 @@ assert len(DISABLED_ICON_BLPS) == 5
 assert len(HUD_ICON_BLPS) == 2
 assert len(ICON_BLPS) == 12
 assert len(ICON_GAME_PATHS) == 12
-assert len(TEXTURE_BLPS) == 5
+assert len(TEXTURE_BLPS) == 8
 assert len(MODEL_MDXS) == 6
-assert len(GAME_PATHS) == 23
+assert len(GAME_PATHS) == 26

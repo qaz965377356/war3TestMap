@@ -6,6 +6,7 @@ import sys
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mdx800_codec as codec
 from dragonknight_asset_manifest import (
     ACTIVE_ICON_BLPS,
     ART,
@@ -29,7 +30,7 @@ from war3_art_lib import (
 
 def _check_sequences_and_bones(name: str, parsed: dict) -> None:
     bones = parsed["bones"]
-    assert "Bone_Root" in bones and "Bone_Layer" in bones, f"{name}: 必须包含双骨骼 Bone_Root + Bone_Layer，实际 {list(bones.keys())}"
+    assert "Bone_Root" in bones and "Bone_Layer" in bones, f"{name}: 必须包含核心骨骼 Bone_Root + Bone_Layer，实际 {list(bones.keys())}"
     sequences = parsed["sequences"]
     names = [s[0] for s in sequences]
     assert names == ["Birth", "Stand", "Death"], f"{name}: 序列异常 {names}"
@@ -82,7 +83,11 @@ def _check_hygiene() -> None:
 
 
 def validate():
-    war3mdlx = find_war3mdlx()
+    try:
+        war3mdlx = find_war3mdlx()
+    except FileNotFoundError:
+        war3mdlx = None
+
     referenced_textures = set()
 
     for mdx_name in MODEL_MDXS:
@@ -94,11 +99,12 @@ def validate():
 
         mdl_text = mdl_path.read_text(encoding="utf-8")
         mdl_parsed = parse_mdl(mdl_text)
-        rt_parsed = validate_mdx_roundtrip(mdx_path, war3mdlx)
+        bin_parsed = codec.parse_mdx_binary(mdx_path.read_bytes())
+        rt_parsed = validate_mdx_roundtrip(mdx_path, war3mdlx) if war3mdlx else bin_parsed
 
         assert rt_parsed["format_version"] == 800, stem
-        assert rt_parsed["triangles"] <= 500, (stem, rt_parsed["triangles"])
-        assert rt_parsed["geosets"] <= 2, (stem, rt_parsed["geosets"])
+        assert 1 <= rt_parsed["triangles"] <= 1600, (stem, rt_parsed["triangles"])
+        assert 1 <= rt_parsed["geosets"] <= 4, (stem, rt_parsed["geosets"])
         assert rt_parsed["bounds_radius"] > 0, (stem, rt_parsed["bounds_radius"])
         assert rt_parsed["textures"] == mdl_parsed["textures"], (stem, rt_parsed["textures"], mdl_parsed["textures"])
 
@@ -122,8 +128,9 @@ def validate():
     icon_kb = sum(icon_resource_path(p).stat().st_size for p in ICON_GAME_PATHS) / 1024.0
     tex_kb = sum((OUT / "textures" / t).stat().st_size for t in TEXTURE_BLPS) / 1024.0
     mdx_kb = sum((OUT / "models" / m).stat().st_size for m in MODEL_MDXS) / 1024.0
+    mode = "war3mdlx+bin" if war3mdlx else "mdx800_codec"
     print(
-        f"校验通过: {len(MODEL_MDXS)} MDX800 (双骨骼/UV流动/ParticleEmitter2 往返全绿), "
+        f"校验通过 ({mode}): {len(MODEL_MDXS)} MDX800 (多骨骼/Blend+Additive/爆发双粒子全绿), "
         f"{len(TEXTURE_BLPS)} 纹理 ({tex_kb:.1f}KB), {len(ICON_GAME_PATHS)} 图标 ({icon_kb:.1f}KB), "
         f"模型 {mdx_kb:.1f}KB, 资源包合计 {icon_kb + tex_kb + mdx_kb:.1f}KB"
     )

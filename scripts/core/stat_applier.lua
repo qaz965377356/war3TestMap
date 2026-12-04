@@ -79,9 +79,18 @@ function StatApplier.applyArmor(unit, armorTotal, maxArmor)
                 break
             end
         end
+        local id = Bridge.Util.s2id(needed[j])
         if not exists then
-            Bridge.Unit.addAbility(unit, Bridge.Util.s2id(needed[j]))
+            Bridge.Unit.addAbility(unit, id)
+            if type(Bridge.Unit.makeAbilityPermanent) == "function" then
+                Bridge.Unit.makeAbilityPermanent(unit, id)
+            end
             current[#current + 1] = needed[j]
+        elseif type(Bridge.Unit.getAbilityLevel) == "function" and Bridge.Unit.getAbilityLevel(unit, id) <= 0 then
+            Bridge.Unit.addAbility(unit, id)
+            if type(Bridge.Unit.makeAbilityPermanent) == "function" then
+                Bridge.Unit.makeAbilityPermanent(unit, id)
+            end
         end
     end
 end

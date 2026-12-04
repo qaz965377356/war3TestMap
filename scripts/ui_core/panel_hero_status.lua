@@ -282,15 +282,20 @@ local function setPanelVisible(show)
         return
     end
 
-    setShow(_root, true)
-    _panelVisible = true
-    local frames = resolveNativeHidden()
-    for i = 1, #frames do
-        Bridge.UI.setSimpleFrameVisible(frames[i], false)
-        _hiddenFrames[i] = frames[i]
+    local wasVisible = _panelVisible
+    if not wasVisible then
+        setShow(_root, true)
+        _panelVisible = true
     end
-    if c.hidePortrait ~= false then
-        Bridge.UI.setPortraitVisible(false)
+    local frames = resolveNativeHidden()
+    if not wasVisible or #frames ~= #_hiddenFrames then
+        for i = 1, #frames do
+            Bridge.UI.setSimpleFrameVisible(frames[i], false)
+            _hiddenFrames[i] = frames[i]
+        end
+        if c.hidePortrait ~= false then
+            Bridge.UI.setPortraitVisible(false)
+        end
     end
 end
 
@@ -439,7 +444,7 @@ local function renderSpec(d)
         else
             local ready = st.canTransform == true
             Bridge.UI.setTexture(_specIcon, ICON_DK_HUMAN)
-            _specBar.setFillTex(ready and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMana)
+            _specBar.setFillTex(ready and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
             _specBar.setRatio(math.min(1, manaPct / 50))
             setShow(_specBar.root, true)
             setPips(false, 0)
@@ -591,7 +596,7 @@ local function render(d)
         ct("c5d0e0", "攻") .. ct("ffd166", tostring(d.dmg)),
         ct("c5d0e0", "甲") .. ct("38bdf8", tostring(d.armor)),
         ct("c5d0e0", "速") .. ct("4ade80", tostring(d.spd)),
-        ct("64748b", "|"),
+        ct("64748b", "/"),
         ct("c5d0e0", "力") .. ct("f5f2eb", tostring(d.str)),
         ct("c5d0e0", "敏") .. ct("f5f2eb", tostring(d.agi)),
         ct("c5d0e0", "智") .. ct("f5f2eb", tostring(d.int)),
@@ -605,6 +610,9 @@ end
 ---刷新（0.15s 节流；纯本地视觉）
 local function refresh()
     if not _inited then
+        return
+    end
+    if type(Bridge.UI.isWindowActive) == "function" and not Bridge.UI.isWindowActive() then
         return
     end
     local lp = Bridge.Player.localPlayer()
@@ -662,7 +670,7 @@ local function refresh()
         local tipY = c.buffBottom + rows * (c.buffSize + c.buffGap) + 0.004
         Bridge.UI.setAbsPos(_tipBox.root, Bridge.UI.Anchor.BOTTOM_LEFT, c.dock.left, tipY)
         Bridge.UI.setText(_tipTitle, Bridge.Util.colorText(b.kind == "debuff" and "f87171" or "ffd166", b.name))
-        Bridge.UI.setText(_tipBody, Bridge.Util.colorText("f5f2eb", table.concat(parts, "  |  ")))
+        Bridge.UI.setText(_tipBody, Bridge.Util.colorText("f5f2eb", table.concat(parts, "  /  ")))
         _tipBox.setVisible(true)
     elseif _tipBox ~= nil then
         _tipBox.setVisible(false)

@@ -155,14 +155,15 @@ local function detectBarRect()
     if _barRect ~= nil then
         return _barRect
     end
-    local detail = Bridge.UI.findSimpleFrame("SimpleInfoPanelUnitDetail", 0)
-    if detail == nil then
+    local detail = type(Bridge.UI.findSimpleFrame) == "function"
+        and Bridge.UI.findSimpleFrame("SimpleInfoPanelUnitDetail", 0) or nil
+    if detail == nil and type(Bridge.UI.getPortrait) == "function" then
         local portrait = Bridge.UI.getPortrait()
-        if portrait ~= nil then
+        if portrait ~= nil and type(Bridge.UI.getFrameParent) == "function" then
             detail = Bridge.UI.getFrameParent(portrait)
         end
     end
-    if detail == nil then
+    if detail == nil or type(Bridge.UI.findChildrenByPattern) ~= "function" then
         return nil
     end
     local patterns = { "InventoryButton", "ItemSlot", "ItemButton", "InventoryBar", "ItemBar", "Inventory" }
@@ -235,22 +236,16 @@ local function show(slot0, btn)
     _box.setSize(BOX_W, boxH)
     Bridge.UI.setSize(_body, BODY_W, bodyH)
 
-    -- 直接锚定到当前装备格按钮上方：由引擎解析两帧相对位置，
-    -- 不依赖控制台框架的绝对坐标（原生按钮矩形在部分版本是相对父帧的值）
-    if btn ~= nil then
-        Bridge.UI.setRelPos(_box.root, Bridge.UI.Anchor.BOTTOM, btn, Bridge.UI.Anchor.TOP, 0, TOOLTIP_GAP)
-    else
-        -- 兜底：物品栏区域上方绝对定位
-        local left, bottom = 0.492, 0.200
-        local bar = detectBarRect()
-        if bar ~= nil then
-            left = math.min(0.792, bar.right) - BOX_W
-            bottom = bar.top + TOOLTIP_GAP
-        end
-        left = math.max(0.006, math.min(0.796 - BOX_W, left))
-        bottom = math.max(0.010, math.min(0.590 - boxH, bottom))
-        Bridge.UI.setAbsPos(_box.root, Bridge.UI.Anchor.BOTTOM_LEFT, left, bottom)
+    -- 统一采用安全绝对定位（避免把自定义 CFrame 相对锚定到原生 CSimpleButton 导致按 F10 重排控制台时闪退）
+    local left, bottom = 0.492, 0.195
+    local bar = detectBarRect()
+    if bar ~= nil then
+        left = math.min(0.792, bar.right) - BOX_W
+        bottom = bar.top + TOOLTIP_GAP
     end
+    left = math.max(0.006, math.min(0.796 - BOX_W, left))
+    bottom = math.max(0.010, math.min(0.590 - boxH, bottom))
+    Bridge.UI.setAbsPos(_box.root, Bridge.UI.Anchor.BOTTOM_LEFT, left, bottom)
 
     _visible = true
     _activeSlot = slot0
@@ -326,48 +321,59 @@ local function watchdogTick()
     end
 end
 
----探测原生物品栏按钮下标基准（0 基或 1 基），返回可用格数更多的基准
+---探测原生物品栏按钮下标基准（优先校验 KKWE 1 基 1..6，再兼容 0 基 0..5）
+---按去重后的真实独立按钮数判定：若 1..6 存在 6 个互异按钮（含第 6 格），则必为 1 基，
+---避免 0 号位返回非零父/占位句柄时误判为 0 基导致整体错位且右下角第 6 格漏绑。
 ---@return integer
 local function detectSlotBase()
-    local bestBase, bestCount = 0, -1
-    for _, base in ipairs({ 0, 1 }) do
+    local function countDistinct(base)
+        local seen = {}
         local count = 0
         for slot = 0, EquipConfig.nativeSlots - 1 do
-            if Bridge.UI.getInventoryBarButton(base + slot) ~= nil then
+            local b = Bridge.UI.getInventoryBarButton(base + slot)
+            if b ~= nil and not seen[b] then
+                seen[b] = true
                 count = count + 1
             end
         end
-        if count > bestCount then
-            bestBase, bestCount = base, count
-        end
-        if count >= EquipConfig.nativeSlots then
-            return base
-        end
+        return count
     end
-    return bestBase
+    local count1 = countDistinct(1)
+    if count1 >= EquipConfig.nativeSlots then
+        return 1
+    end
+    local count0 = countDistinct(0)
+    if count0 >= EquipConfig.nativeSlots then
+        return 0
+    end
+    return count1 >= count0 and 1 or 0
 end
 
----绑定原生物品栏 6 格鼠标悬停（含 CLICK 立即收起）
+---绑定原生物品栏 6 格鼠标悬停（含 CLICK 立即收起；跳过原生按钮 Enable 切换防 F10 异常）
 ---@return integer 成功绑定格数
 local function bindInventoryButtons()
     local base = detectSlotBase()
     local bound = 0
+    local nativeOpts = { skipEnableToggle = true }
     for slot = 0, EquipConfig.nativeSlots - 1 do
         local btn = Bridge.UI.getInventoryBarButton(base + slot)
         if btn ~= nil then
             Bridge.UI.onEvent(btn, Bridge.UI.Event.ENTER, function()
                 show(slot, btn)
-            end)
+            end, nativeOpts)
             Bridge.UI.onEvent(btn, Bridge.UI.Event.LEAVE, function()
                 hide()
-            end)
+            end, nativeOpts)
             if Bridge.UI.Event.CLICK ~= nil then
                 Bridge.UI.onEvent(btn, Bridge.UI.Event.CLICK, function()
                     hide()
-                end)
+                end, nativeOpts)
             end
             bound = bound + 1
         end
+    end
+    if bound > 0 then
+        Bridge.Log.info("[ItemTip] 原生物品栏下标基准 base=", base, " 绑定=", bound)
     end
     return bound
 end

@@ -32,13 +32,13 @@ VERIFIED_TILES = {
 VERIFIED_CLIFFS = {"CLdi", "CLgr"}
 VERIFIED_DOODADS = {
     "LTlt": (0, 9),
-    "YTst": (0, 9),
-    "YTft": (0, 9),
+    "YTst": (0, 1),
+    "YTft": (0, 1),
     "YOlp": (0, 0),
-    "LOsh": (0, 9),
-    "LOfl": (0, 4),
+    "YPbs": (0, 0),
+    "ZPfw": (0, 4),
     "LRrk": (0, 9),
-    "AOre": (0, 2),
+    "LPfp": (0, 2),
 }
 CLEAN_VARIATION_TILES = {"Yhdg", "Ybtl", "Ysqd", "Yrtl", "Ywmb", "Yblm"}
 
@@ -56,9 +56,9 @@ DOODAD_BLOCK_RADIUS = {
     "YTft": 72.0,
     "YOlp": 36.0,
     "LRrk": 64.0,
-    "LOsh": 0.0,
-    "LOfl": 0.0,
-    "AOre": 0.0,
+    "YPbs": 0.0,
+    "ZPfw": 0.0,
+    "LPfp": 0.0,
 }
 
 TILE_COLORS = {
@@ -365,10 +365,10 @@ def compute_terrain(bp: Dict[str, Any]) -> Dict[str, Any]:
     def is_clear_for_doodad(did: str, x: float, y: float) -> bool:
         if abs(x) > half_span - 96.0 or abs(y) > half_span - 96.0:
             return False
-        # 水道与桥面保护（仅 AOre 可放水中，其余禁止落水或落桥面）
-        if did != "AOre" and is_on_bridge(bridges, x, y) is not None:
+        # 水道与桥面保护（仅 LPfp 飘浮睡莲可放水中，其余禁止落水或落桥面）
+        if did != "LPfp" and is_on_bridge(bridges, x, y) is not None:
             return False
-        if did != "AOre" and (canal_y0 - 48.0 <= y <= canal_y1 + 48.0) and abs(x) < 2750.0:
+        if did != "LPfp" and (canal_y0 - 48.0 <= y <= canal_y1 + 48.0) and abs(x) < 2750.0:
             return False
         # 地标净空（两侧镜像均需满足）
         extra_pad = 64.0 if DOODAD_BLOCK_RADIUS.get(did, 0.0) > 0 else 28.0
@@ -1045,13 +1045,13 @@ def render_terrain_image(t: Dict[str, Any], size: int = 1024, annotate: bool = T
         elif did == "LRrk":
             rad = max(2, int(size / 180))
             draw.rectangle((x - rad, y - rad, x + rad, y + rad), fill=(115, 118, 124, 230))
-        elif did == "LOsh":
+        elif did == "YPbs":
             rad = max(1, int(size / 260))
             draw.ellipse((x - rad, y - rad, x + rad, y + rad), fill=(56, 138, 56, 200))
-        elif did == "LOfl":
+        elif did == "ZPfw":
             rad = max(1, int(size / 300))
             draw.ellipse((x - rad, y - rad, x + rad, y + rad), fill=(240, 200, 90, 210))
-        elif did == "AOre":
+        elif did == "LPfp":
             rad = max(1, int(size / 260))
             draw.ellipse((x - rad, y - rad, x + rad, y + rad), fill=(88, 150, 82, 200))
 
@@ -1314,7 +1314,7 @@ function render() {{
       const [px, py] = toPx(x, y);
       ctx.beginPath();
       ctx.arc(px, py, id === 'YOlp' ? 3 : 5, 0, Math.PI * 2);
-      ctx.fillStyle = id === 'YTft' ? '#e5a238' : id === 'YOlp' ? '#fff08a' : id === 'YTst' ? '#3f9c46' : id === 'LOfl' ? '#f5cf6e' : '#3a6e42';
+      ctx.fillStyle = id === 'YTft' ? '#e5a238' : id === 'YOlp' ? '#fff08a' : id === 'YTst' ? '#3f9c46' : id === 'ZPfw' ? '#f5cf6e' : '#3a6e42';
       ctx.fill();
     }}
   }}

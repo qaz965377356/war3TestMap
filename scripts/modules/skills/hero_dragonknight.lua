@@ -63,11 +63,62 @@ local VFX = {
 }
 
 local SFX = {
-    roar = [[Abilities\Spells\Human\FlameStrike\FlameStrikeBirth1.wav]],
-    blast = [[Abilities\Spells\NightElf\Starfall\StarfallCaster1.wav]],
-    slash = [[Abilities\Spells\Orc\ChainLightning\ChainLightning1.wav]],
-    buff = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget1.wav]],
+    dragonRoar  = [[Units\Creeps\BlackDragon\BlackDragonAttack1.wav]],
+    transform   = [[Abilities\Spells\Human\FlameStrike\FlameStrikeBirth1.wav]],
+    revert      = [[Abilities\Spells\NightElf\Immolation\ImmolationDecay1.wav]],
+    shieldLock  = [[Abilities\Spells\Human\Defend\DefendCaster.wav]],
+    innerFire   = [[Abilities\Spells\Human\InnerFire\InnerFireBirth.wav]],
+    lance       = [[Sound\Units\Combat\MetalHeavySliceMetal1.wav]],
+    searLaunch  = [[Abilities\Weapons\SearingArrow\SearingArrowMissileLaunch1.wav]],
+    searHit     = [[Abilities\Weapons\SearingArrow\SearingArrowTarget1.wav]],
+    fireLaunch  = [[Abilities\Weapons\FireBallMissile\FireBallMissileLaunch1.wav]],
+    fireHit     = [[Abilities\Weapons\FireBallMissile\FireBallMissileDeath.wav]],
+    flameImpact = [[Abilities\Weapons\LordofFlameMissile\HeroFlameLordMissileImpact.wav]],
+    sweep       = [[Units\Orc\HeroBladeMaster\CriticalStrike.wav]],
+    ignite      = [[Abilities\Spells\NightElf\Immolation\ImmolationTarget1.wav]],
+    breath      = [[Abilities\Spells\Other\BreathOfFire\BreathOfFire1.wav]],
+    meteorFall  = [[Abilities\Spells\Other\Volcano\VolcanicRockLaunch1.wav]],
+    meteorHit   = [[Abilities\Spells\Demon\RainOfFire\RainOfFireTarget1.wav]],
+    shockwave   = [[Abilities\Spells\Orc\Shockwave\Shockwave.wav]],
+    cataclysm   = [[Abilities\Spells\Human\FlameStrike\FlameStrikeTargetWaveNonLoop1.wav]],
+    incinerate  = [[Abilities\Spells\Other\Incinerate\Incinerate1.wav]],
+    quake       = [[Abilities\Spells\Orc\EarthQuake\EarthquakeRock.wav]],
 }
+
+local function preloadDragonSounds()
+    if type(Bridge.PreloadSound) ~= "function" then
+        return
+    end
+    for _, path in Bridge.Util.safePairs(SFX) do
+        Bridge.PreloadSound(path)
+    end
+end
+
+local function playSfxLayers(layers, x, y, z)
+    if type(Bridge.PlaySoundLayer) == "function" then
+        Bridge.PlaySoundLayer(layers, x, y, z or 75)
+        return
+    end
+    if type(Bridge.PlaySoundAt) ~= "function" then
+        return
+    end
+    for i = 1, #layers do
+        local item = layers[i]
+        if item ~= nil and item.path ~= nil then
+            local delay = item.delay or 0
+            local opts = { volume = item.volume or 122, pitch = item.pitch or 1.0, channel = item.channel or 0 }
+            if delay <= 0 then
+                Bridge.PlaySoundAt(item.path, x, y, z or 75, item.cd or 0.06, opts)
+            else
+                Bridge.Timer.after(delay, function()
+                    if not Match.isOver() then
+                        Bridge.PlaySoundAt(item.path, x, y, z or 75, item.cd or 0.06, opts)
+                    end
+                end)
+            end
+        end
+    end
+end
 
 local _inited = false
 local _sessions = {}       -- unit -> session table
@@ -156,8 +207,14 @@ function DragonKnight.getState(pid)
     })
 end
 
-local function customYaw(worldDeg)
-    return worldDeg - (Bridge.Effect.YAW_OFFSET_DEG or -270)
+local function safeDirection(ox, oy, tx, ty)
+    local nx = tx ~= nil and tx or ox
+    local ny = ty ~= nil and ty or oy
+    local dx, dy, dist = Bridge.Util.directionTo(ox, oy, nx, ny)
+    if dist < 1e-6 then
+        return 1, 0, 0
+    end
+    return dx, dy, Bridge.Util.angleBetween(ox, oy, nx, ny)
 end
 
 local function nowSec()
@@ -241,7 +298,9 @@ local function enumCorridorEnemies(owner, ox, oy, dx, dy, length, halfWidth)
 end
 
 local function isHeavyTarget(target)
-    return Bridge.Unit.isHero(target) or Bridge.Unit.isBoss(target) or Bridge.Unit.isStructure(target)
+    return Bridge.Unit.isHero(target)
+        or Bridge.Unit.isStructure(target)
+        or (type(Entity.hasTag) == "function" and Entity.hasTag(target, "boss"))
 end
 
 local function applyBurn(caster, target, dur, isSecondary)
@@ -508,7 +567,10 @@ local function exitDragonForm(hero, reason)
         Bridge.Unit.setMoveSpeed(hero, cfg().form.humanMoveSpeed)
         if wasDragon and reason ~= "silent" and reason ~= "death" and reason ~= "game_over" then
             local hx, hy = Bridge.Unit.getXY(hero)
-            Bridge.Effect.timed(VFX.flameRing, hx, hy, 0.7, 0.9, { core = true })
+            Bridge.Effect.timed(VFX.flameRing, hx, hy, 0.7, 0.95, { core = true })
+            playSfxLayers({
+                { path = SFX.revert, volume = 90, pitch = 1.02, cd = 0.08 },
+            }, hx, hy, 70)
             local owner = Bridge.Player.owner(hero)
             if reason == "mana_empty" and owner ~= nil then
                 Bridge.Player.msg(owner, Bridge.Util.colorText("ff9933", "【龙裔真身】法力耗尽，已退回人形态！"), 4)
@@ -556,7 +618,9 @@ local function enterDragonForm(hero)
     local pid = heroPidOf(hero)
 
     s.isDragon = true
-    Bridge.Unit.morphViaReverseBearForm(hero, MORPH_TO_DRAGON_STR)
+    if Bridge.Unit.typeId(hero) ~= DRAGON_TYPE then
+        Bridge.Unit.morphViaReverseBearForm(hero, MORPH_TO_DRAGON_STR)
+    end
     syncFormAbilities(hero, true)
 
     if pid ~= nil then
@@ -574,8 +638,14 @@ local function enterDragonForm(hero)
     })
 
     local hx, hy = Bridge.Unit.getXY(hero)
-    Bridge.PlaySoundAt(SFX.roar, hx, hy, 90, 0.12)
-    Bridge.Effect.timed(VFX.transformBurst, hx, hy, 0.9, 1.35, { core = true })
+    playSfxLayers({
+        { path = SFX.dragonRoar, volume = 114, pitch = 0.94, cd = 0.08 },
+        { path = SFX.transform,  volume = 104, pitch = 0.96, cd = 0.08 },
+        { path = SFX.breath,     volume = 86,  pitch = 1.06, delay = 0.06, cd = 0.08 },
+    }, hx, hy, 90)
+    Bridge.Effect.timed(VFX.transformBurst, hx, hy, 0.95, 1.42, { core = true })
+    Bridge.Effect.timed(VFX.flameRing, hx, hy, 0.80, 1.15, { core = true })
+    Bridge.Effect.timed(VFX.fireExplode, hx, hy, 0.70, 1.10, { core = true })
     Bridge.Effect.floatText("赤龙降世!", hx, hy, { r = 255, g = 140, b = 45, size = 0.026, z = 72 })
 
     -- 化龙瞬间冲击波 + 轻推普通敌兵
@@ -674,13 +744,16 @@ function DragonKnight.castHumanQ(caster, tx, ty, targetUnit)
         return false
     end
 
-    local deg = Bridge.Util.angleDeg(hx, hy, ux, uy)
+    local deg = Bridge.Util.angleBetween(hx, hy, ux, uy)
     if type(Bridge.Unit.setFacing) == "function" then
         Bridge.Unit.setFacing(caster, deg)
     end
-    Bridge.Effect.timed(VFX.lanceThrust, hx, hy, 0.70, { scale = 1.0, yawDeg = customYaw(deg) }, { core = true })
-    Bridge.Effect.timed(VFX.fireExplode, ux, uy, 0.75, 1.0, { core = true })
-    Bridge.PlaySoundAt(SFX.slash, ux, uy, 60, 0.10)
+    Bridge.Effect.timed(VFX.lanceThrust, hx, hy, 0.72, { scale = 1.15, yawDeg = deg }, { core = true })
+    Bridge.Effect.timed(VFX.fireExplode, ux, uy, 0.75, 1.12, { core = true })
+    playSfxLayers({
+        { path = SFX.lance,   volume = 106, pitch = 1.08, cd = 0.06 },
+        { path = SFX.searHit, volume = 92,  pitch = 1.02, delay = 0.04, cd = 0.06 },
+    }, ux, uy, 60)
 
     local lv, intVal, strVal = getHeroPower(caster)
     local dmg = hq.dmgBase + lv * hq.dmgPerLv + intVal * hq.dmgPerInt + strVal * hq.dmgPerStr
@@ -719,13 +792,27 @@ function DragonKnight.castDragonQ(caster, tx, ty)
     end
     local dq = cfg().dragonQ
     local hx, hy = Bridge.Unit.getXY(caster)
-    local dx, dy, deg = Bridge.Util.safeDirection(hx, hy, tx, ty)
+    local dx, dy, deg = safeDirection(hx, hy, tx, ty)
     if type(Bridge.Unit.setFacing) == "function" then
         Bridge.Unit.setFacing(caster, deg)
     end
 
-    Bridge.PlaySoundAt(SFX.roar, hx, hy, 85, 0.12)
-    Bridge.Effect.timed(VFX.breathCone, hx, hy, 0.85, { scale = 1.45, yawDeg = customYaw(deg) }, { core = true })
+    playSfxLayers({
+        { path = SFX.breath,     volume = 114, pitch = 0.96, cd = 0.08 },
+        { path = SFX.fireLaunch, volume = 86,  pitch = 1.04, cd = 0.08 },
+    }, hx, hy, 85)
+    Bridge.Effect.timed(VFX.breathCone, hx, hy, 0.88, { scale = 1.50, yawDeg = deg }, { core = true })
+    -- 沿吐息路径推进三段灼地爆炎，强化立体扫荡感
+    local burstFracs = { 0.30, 0.58, 0.86 }
+    for bi = 1, 3 do
+        local distB = dq.length * burstFracs[bi]
+        local bx, by = hx + dx * distB, hy + dy * distB
+        Bridge.Timer.after(bi * 0.07, function()
+            if not isGameEnded() then
+                Bridge.Effect.timed(VFX.fireExplode, bx, by, 0.65, 0.95 + bi * 0.16, { core = true })
+            end
+        end)
+    end
 
     local lv, intVal = getHeroPower(caster)
     local baseDmg = (dq.dmgBase + lv * dq.dmgPerLv + intVal * dq.dmgPerInt) * getSpellDamageAmp(caster)
@@ -764,8 +851,12 @@ function DragonKnight.castHumanW(caster)
     local hw = cfg().humanW
     local hx, hy = Bridge.Unit.getXY(caster)
     local owner = Bridge.Player.owner(caster)
-    Bridge.PlaySoundAt(SFX.slash, hx, hy, 60, 0.10)
-    Bridge.Effect.timed(VFX.transformBurst, hx, hy, 0.70, hw.radius / 220, { core = true })
+    playSfxLayers({
+        { path = SFX.sweep,  volume = 104, pitch = 0.98, cd = 0.06 },
+        { path = SFX.ignite, volume = 86,  pitch = 1.08, cd = 0.06 },
+    }, hx, hy, 60)
+    Bridge.Effect.timed(VFX.transformBurst, hx, hy, 0.72, hw.radius / 215, { core = true })
+    Bridge.Effect.timed(VFX.flameRing, hx, hy, 0.68, 1.05, { core = true })
 
     local lv, intVal = getHeroPower(caster)
     local dmg = hw.dmgBase + lv * hw.dmgPerLv + intVal * hw.dmgPerInt
@@ -812,12 +903,31 @@ function DragonKnight.castDragonW(caster, tx, ty)
     local mySeq = s.wSeq
     local owner = Bridge.Player.owner(caster)
 
-    local function strikeWave()
+    local waveOffsets = {
+        { { 0, 0 }, { 145, 78 }, { -135, -92 } },
+        { { 0, 0 }, { -140, 88 }, { 130, -96 } },
+        { { 0, 0 }, { 120, -110 }, { -125, 105 } },
+    }
+    local function strikeWave(wi)
         if isGameEnded() or not Bridge.Unit.isAlive(caster) or s.wSeq ~= mySeq then
             return
         end
-        Bridge.PlaySoundAt(SFX.blast, lockX, lockY, 80, 0.10)
-        Bridge.Effect.timed(VFX.meteorStrike, lockX, lockY, 0.90, dw.radius / 230, { core = true })
+        local pitchStep = (wi - 1) * 0.05
+        playSfxLayers({
+            { path = SFX.meteorFall,  volume = 94,  pitch = 0.96 + pitchStep, cd = 0.06 },
+            { path = SFX.meteorHit,   volume = 108, pitch = 0.98 + pitchStep, delay = 0.16, cd = 0.06 },
+            { path = SFX.flameImpact, volume = 90,  pitch = 1.00 + pitchStep, delay = 0.18, cd = 0.06 },
+        }, lockX, lockY, 85)
+        Bridge.Effect.timed(VFX.meteorStrike, lockX, lockY, 0.95, dw.radius / 220, { core = true })
+        local offs = waveOffsets[((wi - 1) % #waveOffsets) + 1]
+        for k = 2, #offs do
+            local ox, oy = lockX + offs[k][1], lockY + offs[k][2]
+            Bridge.Timer.after((k - 1) * 0.08, function()
+                if not isGameEnded() and s.wSeq == mySeq then
+                    Bridge.Effect.timed(VFX.meteorStrike, ox, oy, 0.82, dw.radius / 320)
+                end
+            end)
+        end
         local lv, intVal = getHeroPower(caster)
         local dmg = (dw.dmgBase + lv * dw.dmgPerLv + intVal * dw.dmgPerInt) * getSpellDamageAmp(caster)
         local enemies = enumEnemiesSorted(owner, lockX, lockY, dw.radius)
@@ -840,9 +950,11 @@ function DragonKnight.castDragonW(caster, tx, ty)
     for wi = 1, #dw.waveDelays do
         local delay = dw.waveDelays[wi]
         if delay <= 0 then
-            strikeWave()
+            strikeWave(wi)
         else
-            Bridge.Timer.after(delay, strikeWave)
+            Bridge.Timer.after(delay, function()
+                strikeWave(wi)
+            end)
         end
     end
     return true
@@ -862,7 +974,11 @@ function DragonKnight.castHumanE(caster)
     local s = ensureSession(caster)
 
     local hx, hy = Bridge.Unit.getXY(caster)
-    Bridge.PlaySoundAt(SFX.buff, hx, hy, 60, 0.12)
+    playSfxLayers({
+        { path = SFX.shieldLock, volume = 102, pitch = 1.04, cd = 0.08 },
+        { path = SFX.innerFire,  volume = 88,  pitch = 1.08, cd = 0.08 },
+    }, hx, hy, 60)
+    Bridge.Effect.timed(VFX.domainAura, hx, hy, 0.78, 0.85, { core = true })
     Bridge.Effect.floatText("龙鳞护佑 +" .. shieldVal, hx, hy, { r = 255, g = 215, b = 95, size = 0.024, z = 64 })
 
     if pid ~= nil then
@@ -947,7 +1063,11 @@ function DragonKnight.castDragonE(caster)
     local owner = Bridge.Player.owner(caster)
 
     local hx, hy = Bridge.Unit.getXY(caster)
-    Bridge.PlaySoundAt(SFX.roar, hx, hy, 85, 0.12)
+    playSfxLayers({
+        { path = SFX.dragonRoar, volume = 106, pitch = 0.96, cd = 0.08 },
+        { path = SFX.innerFire,  volume = 92,  pitch = 0.94, cd = 0.08 },
+    }, hx, hy, 85)
+    Bridge.Effect.timed(VFX.transformBurst, hx, hy, 0.82, 1.15, { core = true })
     Bridge.Effect.floatText("龙威烈域!", hx, hy, { r = 255, g = 180, b = 60, size = 0.025, z = 68 })
 
     if pid ~= nil then
@@ -1058,7 +1178,7 @@ function DragonKnight.castHumanR(caster, tx, ty)
     end
     local hr = cfg().humanR
     local hx, hy = Bridge.Unit.getXY(caster)
-    local dx, dy, deg = Bridge.Util.safeDirection(hx, hy, tx, ty)
+    local dx, dy, deg = safeDirection(hx, hy, tx, ty)
     if type(Bridge.Unit.setFacing) == "function" then
         Bridge.Unit.setFacing(caster, deg)
     end
@@ -1067,15 +1187,28 @@ function DragonKnight.castHumanR(caster, tx, ty)
     local mySeq = s.rSeq
     local owner = Bridge.Player.owner(caster)
 
-    Bridge.Effect.timed(VFX.lanceThrust, hx, hy, hr.windup + 0.3, { scale = 1.15, yawDeg = customYaw(deg) }, { core = true })
+    Bridge.Effect.timed(VFX.lanceThrust, hx, hy, hr.windup + 0.35, { scale = 1.28, yawDeg = deg }, { core = true })
+    playSfxLayers({
+        { path = SFX.searLaunch, volume = 92, pitch = 0.96, cd = 0.08 },
+        { path = SFX.lance,      volume = 84, pitch = 0.92, cd = 0.08 },
+    }, hx, hy, 75)
 
     local function unleash()
         if isGameEnded() or not Bridge.Unit.isAlive(caster) or s.rSeq ~= mySeq then
             return
         end
         local sx, sy = Bridge.Unit.getXY(caster)
-        Bridge.PlaySoundAt(SFX.blast, sx, sy, 85, 0.12)
-        Bridge.Effect.timed(VFX.breathCone, sx, sy, 0.85, { scale = 1.40, yawDeg = customYaw(deg) }, { core = true })
+        playSfxLayers({
+            { path = SFX.shockwave, volume = 110, pitch = 0.94, cd = 0.06 },
+            { path = SFX.breath,    volume = 98,  pitch = 1.02, cd = 0.06 },
+        }, sx, sy, 85)
+        Bridge.Effect.timed(VFX.breathCone, sx, sy, 0.88, { scale = 1.48, yawDeg = deg }, { core = true })
+        Bridge.Effect.timed(VFX.fireExplode, sx + dx * (hr.length * 0.45), sy + dy * (hr.length * 0.45), 0.72, 1.18, { core = true })
+        Bridge.Timer.after(0.08, function()
+            if not isGameEnded() and s.rSeq == mySeq then
+                Bridge.Effect.timed(VFX.fireExplode, sx + dx * (hr.length * 0.82), sy + dy * (hr.length * 0.82), 0.78, 1.32, { core = true })
+            end
+        end)
 
         local lv, intVal = getHeroPower(caster)
         local dmg = hr.dmgBase + lv * hr.dmgPerLv + intVal * hr.dmgPerInt
@@ -1126,9 +1259,14 @@ function DragonKnight.castDragonR(caster, tx, ty)
     local mySeq = s.rSeq
     local owner = Bridge.Player.owner(caster)
 
-    local warnFx = Bridge.Effect.timed(VFX.flameRing, lockX, lockY, dr.warnDelay + 0.1, dr.radius / 180, { core = true })
-    Bridge.PlaySoundAt(SFX.roar, lockX, lockY, 85, 0.12)
+    local warnFx = Bridge.Effect.timed(VFX.domainAura, lockX, lockY, dr.warnDelay + 0.15, dr.radius / 205, { core = true })
+    Bridge.Effect.timed(VFX.flameRing, lockX, lockY, dr.warnDelay + 0.10, dr.radius / 180, { core = true })
+    playSfxLayers({
+        { path = SFX.dragonRoar, volume = 108, pitch = 0.88, cd = 0.08 },
+        { path = SFX.ignite,     volume = 86,  pitch = 0.92, cd = 0.08 },
+    }, lockX, lockY, 85)
 
+    local pillarAngles = { 0, 2.094, 4.188 }
     local function strikePillar(idx)
         if idx == 1 and warnFx ~= nil then
             Bridge.Effect.destroy(warnFx)
@@ -1141,8 +1279,24 @@ function DragonKnight.castDragonR(caster, tx, ty)
             end
             return
         end
-        Bridge.PlaySoundAt(SFX.blast, lockX, lockY, 90, 0.08)
-        Bridge.Effect.timed(VFX.cataclysm, lockX, lockY, 1.05, dr.radius / 260, { core = true })
+        local pPitch = 0.92 + (idx - 1) * 0.07
+        local layers = {
+            { path = SFX.cataclysm, volume = 110, pitch = pPitch, cd = 0.05 },
+            { path = SFX.fireHit,   volume = 94,  pitch = pPitch + 0.04, cd = 0.05 },
+        }
+        if idx == #dr.pillarDelays then
+            layers[#layers + 1] = { path = SFX.incinerate, volume = 102, pitch = 0.94, delay = 0.04, cd = 0.05 }
+            layers[#layers + 1] = { path = SFX.quake,      volume = 92,  pitch = 0.92, delay = 0.06, cd = 0.06 }
+        end
+        playSfxLayers(layers, lockX, lockY, 90)
+        Bridge.Effect.timed(VFX.cataclysm, lockX, lockY, 1.15, (dr.radius / 250) * (0.94 + idx * 0.08), { core = true })
+        -- 侧翼双炎柱/爆焰点缀，呈现焚天连爆层次
+        if idx >= 2 then
+            local ang = pillarAngles[((idx - 1) % #pillarAngles) + 1]
+            local fxR = dr.radius * 0.42
+            Bridge.Effect.timed(VFX.fireExplode, lockX + math.cos(ang) * fxR, lockY + math.sin(ang) * fxR, 0.78, 1.22)
+            Bridge.Effect.timed(VFX.fireExplode, lockX - math.cos(ang) * fxR, lockY - math.sin(ang) * fxR, 0.78, 1.22)
+        end
 
         local lv, intVal = getHeroPower(caster)
         local dmg = (dr.dmgBase + lv * dr.dmgPerLv + intVal * dr.dmgPerInt) * getSpellDamageAmp(caster)
@@ -1241,6 +1395,7 @@ function DragonKnight.init()
         return
     end
     _inited = true
+    preloadDragonSounds()
 
     Bridge.Event.onSpellEffect(ABIL_D_STR, function(caster)
         DragonKnight.castD(caster)

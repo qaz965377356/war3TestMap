@@ -9,10 +9,11 @@ local Timer = require "xg.timer"
 local Effect = {}
 
 ---方向特效模型基准朝向修正（度）。
----War3 模型（含特效 mdx）的默认朝向对应单位面向角 270°（正南），而技能代码里的世界角
----以 0°=正东计，故统一偏移 -270° 对齐：实际旋转 = 世界角 + YAW_OFFSET_DEG。
----若个别模型仍整体偏转（差 90/180 度），调整此常量即可全局对齐。
-Effect.YAW_OFFSET_DEG = -270
+---War3 原版方向模型与本项目全部自定义定向模型（DragonLanceThrust/DragonBreathCone/
+---WarlordChargePreview/WarlordCleaveArc/VfxShockwaveCone/VfxSlash* 等）均沿 +X 轴建模，
+---KKWE/YDWE 的 AddSpecialEffect 初始变换矩阵与 EXEffectMatReset 一致（0°=+X 正东），
+---与世界角（0°=正东、逆时针增大）对齐，默认偏移为 0°。
+Effect.YAW_OFFSET_DEG = 0
 
 ---应用 yd_jass_api 特效变换参数（不支持时安全跳过）
 ---@param e effect 特效句柄
@@ -31,7 +32,9 @@ local function applyEffectOpts(e, opts)
         pcall(japi.EXSetEffectSpeed, e, opts.speed)
     end
     if opts.yawDeg ~= nil and type(japi.EXEffectMatRotateZ) == "function" then
-        pcall(japi.EXEffectMatRotateZ, e, math.rad(opts.yawDeg + Effect.YAW_OFFSET_DEG))
+        -- YDWE/KKWE EXEffectMatRotateZ 接收角度制（度，0..360，非弧度）
+        local deg = (opts.yawDeg + Effect.YAW_OFFSET_DEG) % 360
+        pcall(japi.EXEffectMatRotateZ, e, deg)
     end
 end
 
@@ -39,7 +42,7 @@ end
 ---@param modelPath string 模型路径
 ---@param x number X坐标
 ---@param y number Y坐标
----@param opts { scale:number|nil, z:number|nil, speed:number|nil, yaw:number|nil }|nil
+---@param opts { scale:number|nil, z:number|nil, speed:number|nil, yawDeg:number|nil }|nil
 ---@return effect|nil 特效句柄
 function Effect.create(modelPath, x, y, opts)
     local e = jass.AddSpecialEffect(modelPath, x, y)

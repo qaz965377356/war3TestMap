@@ -51,6 +51,9 @@ UI.DEFAULT_FONT = [[Fonts\dfst-m3u.ttf]]
 ---强引用回调表：[frame][eventId] = fn，避免被 GC 清理
 ---@type table<any, table<integer, fun(frame:any)>>
 local _callbacks = {}
+---禁止在 CLICK 时对原生 SimpleButton 调用 DzFrameSetEnable（防 F10 控制台异常）
+---@type table<any, boolean>
+local _skipEnableToggle = {}
 
 ---为指定事件生成固定不变的 C 分发函数
 ---@param eventId integer 事件枚举ID
@@ -65,7 +68,8 @@ local function makeDispatcher(eventId)
             return
         end
         -- 点击后通过启用开关重置焦点，避免吞掉 Q/W/E/R 快捷键，同时规避 DzFrameSetFocus 对 BUTTON 报 frame type invalid
-        if eventId == UI.Event.CLICK and type(japi.DzFrameSetEnable) == "function" then
+        -- 原生物品栏等 SimpleButton 标记 skipEnableToggle 时跳过，防修改原生按钮状态
+        if eventId == UI.Event.CLICK and not _skipEnableToggle[frame] and type(japi.DzFrameSetEnable) == "function" then
             pcall(japi.DzFrameSetEnable, frame, false)
             pcall(japi.DzFrameSetEnable, frame, true)
         end
@@ -111,8 +115,8 @@ function UI.setAbsPos(frame, anchor, x, y)
     if frame == nil or frame == 0 then
         return
     end
-    japi.DzFrameClearAllPoints(frame)
-    japi.DzFrameSetAbsolutePoint(frame, anchor, x, y)
+    pcall(japi.DzFrameClearAllPoints, frame)
+    pcall(japi.DzFrameSetAbsolutePoint, frame, anchor, x, y)
 end
 
 ---设置相对父/锚定控件的位置
@@ -126,8 +130,8 @@ function UI.setRelPos(frame, anchor, relFrame, relAnchor, ox, oy)
     if frame == nil or frame == 0 or relFrame == nil or relFrame == 0 then
         return
     end
-    japi.DzFrameClearAllPoints(frame)
-    japi.DzFrameSetPoint(frame, anchor, relFrame, relAnchor, ox or 0, oy or 0)
+    pcall(japi.DzFrameClearAllPoints, frame)
+    pcall(japi.DzFrameSetPoint, frame, anchor, relFrame, relAnchor, ox or 0, oy or 0)
 end
 
 ---控制界面显隐
@@ -135,7 +139,7 @@ end
 ---@param show boolean 是否显示
 function UI.setVisible(frame, show)
     if frame ~= nil and frame ~= 0 and type(japi.DzFrameShow) == "function" then
-        japi.DzFrameShow(frame, show == true)
+        pcall(japi.DzFrameShow, frame, show == true)
     end
 end
 
@@ -144,7 +148,7 @@ end
 ---@param alpha integer 透明度
 function UI.setAlpha(frame, alpha)
     if frame ~= nil and frame ~= 0 and type(japi.DzFrameSetAlpha) == "function" then
-        japi.DzFrameSetAlpha(frame, math.floor(Util.clamp(alpha, 0, 255)))
+        pcall(japi.DzFrameSetAlpha, frame, math.floor(Util.clamp(alpha, 0, 255)))
     end
 end
 
@@ -153,8 +157,8 @@ end
 ---@param texture string 贴图路径
 ---@param tile integer|nil 是否平铺（0拉伸 1平铺，默认0）
 function UI.setTexture(frame, texture, tile)
-    if frame ~= nil and frame ~= 0 and type(japi.DzFrameSetTexture) == "function" then
-        japi.DzFrameSetTexture(frame, texture, tile or 0)
+    if frame ~= nil and frame ~= 0 and texture ~= nil and type(japi.DzFrameSetTexture) == "function" then
+        pcall(japi.DzFrameSetTexture, frame, texture, tile or 0)
     end
 end
 
@@ -162,9 +166,14 @@ end
 ---@param frame any 界面句柄
 ---@param eventId integer 事件枚举 (UI.Event)
 ---@param fn (fun(frame:any))|nil 回调函数（传 nil 可解除绑定）
-function UI.onEvent(frame, eventId, fn)
+---@param opts { skipEnableToggle:boolean|nil }|nil
+function UI.onEvent(frame, eventId, fn, opts)
     if frame == nil or frame == 0 or type(japi.DzFrameSetScriptByCode) ~= "function" then
         return
+    end
+
+    if type(opts) == "table" and opts.skipEnableToggle == true then
+        _skipEnableToggle[frame] = true
     end
 
     local bucket = _callbacks[frame]
@@ -181,9 +190,9 @@ function UI.onEvent(frame, eventId, fn)
     end
 
     if fn ~= nil then
-        japi.DzFrameSetScriptByCode(frame, eventId, dispatcher, false)
+        pcall(japi.DzFrameSetScriptByCode, frame, eventId, dispatcher, false)
     else
-        japi.DzFrameSetScriptByCode(frame, eventId, nil, false)
+        pcall(japi.DzFrameSetScriptByCode, frame, eventId, nil, false)
     end
 end
 
@@ -193,6 +202,7 @@ function UI.destroy(frame)
     if frame == nil or frame == 0 then
         return
     end
+    _skipEnableToggle[frame] = nil
     local bucket = _callbacks[frame]
     if bucket ~= nil then
         for eventId in Util.safePairs(bucket) do
