@@ -54,13 +54,28 @@ function Mountain.cast(caster, tx, ty)
     table.sort(targets, function(a, b) return Bridge.Unit.handleId(a) < Bridge.Unit.handleId(b) end)
     local amount = c.baseDamage + c.perLevel * Bridge.Hero.getLevel(caster) + c.perStr * Bridge.Hero.getStr(caster, true)
     local crit = Damage.rollSpellCrit(caster, ox, oy)
+    local hitAny = false
     for i = 1, #targets do
         local u = targets[i]
         local dealt = Damage.fire { source = caster, target = u, amount = amount, type = Damage.TYPE_MAGIC,
             spellCritMult = crit } -- 无属性；不改共享 A001 的火标签
+        if dealt > 0 then
+            hitAny = true
+        end
         if dealt > 0 and Bridge.Unit.isAlive(u) then
             Bridge.Effect.onUnit(IMPACT, u, "origin", c.stopSeconds)
             stagger(u, c.stopSeconds)
+        end
+    end
+    if hitAny and owner ~= nil then
+        local pid = Bridge.Player.idOf(owner)
+        if pid ~= nil and Entity.ensureHeroSpec(pid, "exclusive_flags", {}).mkg_hammer_cdr == true then
+            local rec = Entity.ensureHeroSpec(pid, "mountain_cdr_procs", { count = 0 })
+            rec.count = (rec.count or 0) + 1
+            if type(Bridge.setAbilityCooldown) == "function" then
+                local baseCd = require("config.skills_cfg").skillCooldowns[Q] or 8
+                pcall(Bridge.setAbilityCooldown, caster, Q, baseCd * 0.75)
+            end
         end
     end
 end

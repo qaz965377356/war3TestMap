@@ -174,6 +174,18 @@ local function onElementReact(ctx)
                     Bridge.Effect.floatText("共鸣 " .. st.resonance .. "/" .. MAX_RESONANCE, hx, hy,
                         { r = 184, g = 107, b = 255, size = 0.021, z = 62 })
                 end
+                local exFlags = Entity.ensureHeroSpec(pid, "exclusive_flags", {})
+                if exFlags.vela_prism_amp == true and type(ctx) == "table" and ctx.source == h
+                    and not ctx.isSecondary and ctx.target ~= nil and Bridge.Unit.isAlive(ctx.target) then
+                    Damage.fire {
+                        source = h,
+                        target = ctx.target,
+                        amount = math.max(1, (ctx.amount or 80) * 0.35),
+                        type = Damage.TYPE_MAGIC,
+                        isSecondary = true,
+                        silent = true,
+                    }
+                end
             end
         end
     end

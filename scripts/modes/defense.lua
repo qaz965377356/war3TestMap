@@ -10,7 +10,7 @@ local modules = {
     "modules.skills.hero_passives", "modules.commands", "ui.panel_pet", "ui.panel_devour", "ui.native_item_tip",
     "modules.army", "modules.enemy_scaling", "core.buff_manager", "core.element_system",
     "core.cdr_manager", "core.hot_reload", "modules.talent_system", "modules.ai_shop",
-    "modules.challenge_system", "modules.quest",
+    "modules.challenge_system", "modules.quest", "modules.match_report",
 }
 
 local function configureFrameworkBindings()
@@ -40,6 +40,7 @@ local function configureFrameworkBindings()
     local okPool, UiPool = pcall(require, "ui_core.ui_pool")
     if okPool and type(UiPool.registerGroup) == "function" then
         UiPool.registerGroup("drawer", { "pet", "challenge", "eqshop", "army", "meta", "help" })
+        UiPool.registerGroup("modal", { "talent", "devour", "match_report" })
     end
 
     local okKit, UiKit = pcall(require, "ui_core.ui_kit")
@@ -111,6 +112,33 @@ function Mode.init()
         Bridge.Log.error("[Main] 模块 systems.meta_progression.init 初始化失败: " .. tostring(errMeta))
     end
 
+    local Match = require "core.match_state"
+    Match.onFinish(function(result)
+        if result ~= "victory" then
+            return
+        end
+        local Defense = require "modules.defense"
+        local HeroesCfg = require "config.heroes_cfg"
+        local opts = HeroesCfg.heroSelect and HeroesCfg.heroSelect.options or {}
+        local okSc, EnemyScaling = pcall(require, "modules.enemy_scaling")
+        local diffLv = (okSc and type(EnemyScaling) == "table" and type(EnemyScaling.getDifficulty) == "function")
+            and EnemyScaling.getDifficulty() or 1
+        Bridge.Player.forEachUser(function(_, pid)
+            if type(MetaProgression.recordMaxField) == "function" then
+                MetaProgression.recordMaxField(pid, "highestDiff", diffLv)
+            end
+            local opt = Defense.state.heroOptionByPid and Defense.state.heroOptionByPid[pid] or nil
+            if opt ~= nil and type(MetaProgression.recordFlagBit) == "function" then
+                for i = 1, #opts do
+                    if opts[i].id == opt.id then
+                        MetaProgression.recordFlagBit(pid, "heroMask", i - 1)
+                        break
+                    end
+                end
+            end
+        end)
+    end)
+
     Bridge.Player.broadcast(
         Bridge.Util.colorText("ffcc00", "【烈阳守望】欢迎进入防守反攻图！基地位于地图中央，请先选择英雄，与 AI 队友抵御三路 10 波亡灵进攻，最终摧毁北方亡灵主城。"), 10)
     Bridge.Player.broadcast(
@@ -119,7 +147,33 @@ function Mode.init()
 end
 
 function Mode.createHero(player, option)
-    return require("modules.hero_system").createForPlayer(player, option)
+    local hero = require("modules.hero_system").createForPlayer(player, option)
+    if hero ~= nil and player ~= nil then
+        local pid = Bridge.Player.idOf(player)
+        local okMeta, MetaProgression = pcall(require, "systems.meta_progression")
+        if okMeta and type(MetaProgression) == "table" and type(MetaProgression.getMilestones) == "function" then
+            local ms = MetaProgression.getMilestones(pid)
+            local merged = ms ~= nil and ms.merged or nil
+            if merged ~= nil then
+                local Equipment = require "modules.equip_system"
+                local Defense = require "modules.defense"
+                if (merged.startRerollStones or 0) > 0 and type(Equipment.addRerollStones) == "function" then
+                    Equipment.addRerollStones(player, merged.startRerollStones)
+                end
+                if (merged.startGold or 0) > 0 then
+                    Bridge.Player.addGold(player, merged.startGold)
+                end
+                if (merged.freeTalentRerolls or 0) > 0 then
+                    Defense.state.freeTalentRerolls = Defense.state.freeTalentRerolls or {}
+                    Defense.state.freeTalentRerolls[pid] = merged.freeTalentRerolls
+                end
+                if merged.autoLoot == true and type(Equipment.setAutoLoot) == "function" then
+                    Equipment.setAutoLoot(player, true)
+                end
+            end
+        end
+    end
+    return hero
 end
 
 function Mode.onReady()

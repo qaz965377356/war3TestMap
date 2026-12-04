@@ -399,6 +399,11 @@ local function releaseCharge(caster, reason)
     local mult = q.minMult + (q.maxMult - q.minMult) * ratio
     local lv, strVal = getHeroPower(caster)
     local baseDmg = (q.dmgBase + lv * q.dmgPerLv + strVal * q.dmgPerStr) * mult
+    local exFlags = pid ~= nil and Entity.ensureHeroSpec(pid, "exclusive_flags", {}) or {}
+    local fullQCrit = (tier == 3 and exFlags.warlord_full_q_crit == true)
+    if fullQCrit then
+        baseDmg = baseDmg * 1.50
+    end
     local owner = Bridge.Player.owner(caster)
     local ox, oy = Bridge.Unit.getXY(caster)
     local dx, dy, yawDeg = cst.dx, cst.dy, cst.yawDeg
@@ -434,7 +439,7 @@ local function releaseCharge(caster, reason)
         Bridge.PlaySoundAt(tier >= 3 and SFX.slam or SFX.cleave, ax, ay, 70, 0.10)
     end
 
-    local tagLabel = tier == 3 and "满蓄断岳!" or (tier == 2 and "重劈!" or (reason == "early" and "瞬斩!" or "斩!"))
+    local tagLabel = fullQCrit and "极意必暴!" or (tier == 3 and "满蓄断岳!" or (tier == 2 and "重劈!" or (reason == "early" and "瞬斩!" or "斩!")))
     Bridge.Effect.floatText(string.format("%s %d", tagLabel, math.floor(baseDmg)), ax, ay, {
         r = 255, g = tier == 3 and 210 or 150, b = tier == 3 and 80 or 70,
         size = 0.023 + tier * 0.002, z = 62,
@@ -1038,6 +1043,10 @@ function Warlord.init()
             return
         end
         local heal = math.max(1, (Bridge.Unit.getMaxHp(killer) or 0) * cfg().passive.killHealPct)
+        local exFlags = Entity.ensureHeroSpec(pid, "exclusive_flags", {})
+        if exFlags.warlord_blood_double == true then
+            heal = heal * 2
+        end
         Bridge.Unit.heal(killer, heal)
         Bridge.Effect.onUnit(VFX.innerFire, killer, "origin", 0.65)
         syncBloodState(pid, killer)

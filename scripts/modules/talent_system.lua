@@ -32,8 +32,28 @@ local function getHeroTalents(pid)
     return Defense.state.heroTalents[pid]
 end
 
-local function rollThree()
+local function rollThree(pid, quality)
     local ids = {}
+    local usedExclusive = nil
+    if quality == "gold" and pid ~= nil then
+        local opt = Defense.state.heroOptionByPid and Defense.state.heroOptionByPid[pid] or nil
+        local heroId = opt ~= nil and opt.id or nil
+        local exPool = heroId ~= nil and TalentsCfg.heroExclusive and TalentsCfg.heroExclusive[heroId] or nil
+        if exPool ~= nil and #exPool > 0 then
+            local flags = Defense.state.heroExclusiveFlags and Defense.state.heroExclusiveFlags[pid] or {}
+            local avail = {}
+            for i = 1, #exPool do
+                local ex = exPool[i]
+                if not flags[ex.flag] then
+                    avail[#avail + 1] = ex.id
+                end
+            end
+            if #avail > 0 then
+                usedExclusive = avail[math.random(#avail)]
+            end
+        end
+    end
+
     local bag = {}
     for i = 1, #TalentsCfg.pool do
         bag[i] = TalentsCfg.pool[i].id
@@ -42,7 +62,11 @@ local function rollThree()
         local j = math.random(i)
         bag[i], bag[j] = bag[j], bag[i]
     end
-    ids[1], ids[2], ids[3] = bag[1], bag[2], bag[3]
+    if usedExclusive ~= nil then
+        ids[1], ids[2], ids[3] = usedExclusive, bag[1], bag[2]
+    else
+        ids[1], ids[2], ids[3] = bag[1], bag[2], bag[3]
+    end
     return ids
 end
 
@@ -73,7 +97,7 @@ function Talent.roll(pid, quality)
         _pending[pid] = queue
     end
     if #queue < TalentsCfg.maxQueue then
-        queue[#queue + 1] = { ids = rollThree(), quality = quality, rerolls = 0 }
+        queue[#queue + 1] = { ids = rollThree(pid, quality), quality = quality, rerolls = 0 }
     end
     local lp = Bridge.Player.localPlayer()
     if lp ~= nil and Bridge.Player.idOf(lp) == pid then
@@ -86,7 +110,7 @@ function Talent.roll(pid, quality)
     end
 end
 
----获取当前队首待选天赋的刷新费用（同一张卡内递增，选卡后自动重置）
+---获取当前队首待选天赋的刷新费用（同一张卡内递增，选卡后自动重置；若持局外免费刷新则先消耗免费次数）
 ---@param p player|nil
 ---@return integer
 function Talent.getRerollCost(p)
@@ -96,10 +120,36 @@ function Talent.getRerollCost(p)
         return base
     end
     local pid = Bridge.Player.idOf(p)
+    local freeCnt = Defense.state.freeTalentRerolls and Defense.state.freeTalentRerolls[pid] or 0
+    if freeCnt > 0 then
+        return 0
+    end
     local queue = _pending[pid]
     local first = queue ~= nil and queue[1] or nil
     local rerolls = first ~= nil and (first.rerolls or 0) or 0
     return base + rerolls * step
+end
+
+---查询玩家是否已领悟指定英雄专属天赋旗标（GP3）
+---@param pid integer|nil
+---@param flag string
+---@return boolean
+function Talent.hasExclusiveFlag(pid, flag)
+    if pid == nil or flag == nil then
+        return false
+    end
+    local flags = Defense.state.heroExclusiveFlags and Defense.state.heroExclusiveFlags[pid] or nil
+    if flags ~= nil and flags[flag] == true then
+        return true
+    end
+    local okEnt, Entity = pcall(require, "core.entity")
+    if okEnt and type(Entity) == "table" and type(Entity.ensureHeroSpec) == "function" then
+        local eFlags = Entity.ensureHeroSpec(pid, "exclusive_flags", {})
+        if eFlags ~= nil and eFlags[flag] == true then
+            return true
+        end
+    end
+    return false
 end
 
 function Talent.grantGoldToAll()
@@ -149,12 +199,16 @@ local KIND_LABEL = {
     hero  = { name = "强化自己", hex = "4ade80" },
     army  = { name = "强化军团", hex = "38bdf8" },
     enemy = { name = "削弱敌人", hex = "f87171" },
+    hero_exclusive = { name = "英雄专属", hex = "ffd166" },
 }
 
 ---格式化卡面直观效果（体现品质倍率放大后的数值）
 local function formatScaledEffect(opt, mult)
     if opt == nil then
         return ""
+    end
+    if opt.kind == "hero_exclusive" then
+        return opt.desc or ""
     end
     if mult == 1.0 then
         return opt.desc or ""
@@ -237,6 +291,9 @@ local function renderCards()
         if gold < cost then
             _rerollBtn.setText(UiKit.Color("danger", "金币不足 (需 " .. cost .. "G)"))
             _rerollBtn.setEnabledStyle(false)
+        elseif cost == 0 then
+            _rerollBtn.setText(UiKit.Color("ok", "免费刷新词条"))
+            _rerollBtn.setEnabledStyle(true)
         else
             _rerollBtn.setText(UiKit.Color("gold", "刷新词条 · " .. cost .. " G"))
             _rerollBtn.setEnabledStyle(true)
@@ -308,7 +365,41 @@ function Talent.pick(p, id)
         talentList[#talentList + 1] = { id = id, count = 1 }
     end
 
-    if opt.kind == "hero" then
+    if opt.kind == "hero_exclusive" then
+        Defense.state.heroExclusiveFlags = Defense.state.heroExclusiveFlags or {}
+        Defense.state.heroExclusiveFlags[pid] = Defense.state.heroExclusiveFlags[pid] or {}
+        if opt.flag ~= nil then
+            Defense.state.heroExclusiveFlags[pid][opt.flag] = true
+            local okEnt, Entity = pcall(require, "core.entity")
+            if okEnt and type(Entity) == "table" and type(Entity.ensureHeroSpec) == "function" then
+                Entity.ensureHeroSpec(pid, "exclusive_flags", {})[opt.flag] = true
+            end
+        end
+        if opt.stats ~= nil then
+            local talents = getHeroTalents(pid)
+            local statKeys = {}
+            for k, v in Bridge.Util.safePairs(opt.stats) do
+                if type(v) == "number" then
+                    statKeys[#statKeys + 1] = k
+                end
+            end
+            table.sort(statKeys)
+            for i = 1, #statKeys do
+                local k = statKeys[i]
+                talents[k] = (talents[k] or 0) + opt.stats[k]
+            end
+            Equipment.applyHeroStats(pid)
+        end
+        if opt.army ~= nil then
+            Defense.state.talentArmy = Defense.state.talentArmy or { atk = 0, hp = 0, armor = 0 }
+            Defense.state.talentArmy[opt.army.key] = (Defense.state.talentArmy[opt.army.key] or 0) + (opt.army.value or 0)
+            AITeam.refreshAllFighters()
+            local okCmd, Commands = pcall(require, "modules.commands")
+            if okCmd and type(Commands) == "table" and type(Commands.refreshAllTowers) == "function" then
+                Commands.refreshAllTowers(false)
+            end
+        end
+    elseif opt.kind == "hero" then
         local talents = getHeroTalents(pid)
         local statKeys = {}
         for k, v in Bridge.Util.safePairs(opt.stats or {}) do
@@ -442,19 +533,26 @@ function Talent.reroll(p)
         return false
     end
     local cost = Talent.getRerollCost(p)
-    if not Bridge.Player.spendGold(p, cost) then
+    local usedFree = false
+    if cost == 0 and Defense.state.freeTalentRerolls and (Defense.state.freeTalentRerolls[pid] or 0) > 0 then
+        Defense.state.freeTalentRerolls[pid] = Defense.state.freeTalentRerolls[pid] - 1
+        usedFree = true
+    elseif not Bridge.Player.spendGold(p, cost) then
         Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
             string.format("金币不足，刷新词条需要 %d 金币。", cost)), 4)
         return false
     end
-    queue[1].ids = rollThree()
-    queue[1].rerolls = (queue[1].rerolls or 0) + 1
+    queue[1].ids = rollThree(pid, queue[1].quality)
+    if not usedFree then
+        queue[1].rerolls = (queue[1].rerolls or 0) + 1
+    end
     local lp = Bridge.Player.localPlayer()
     if lp ~= nil and Bridge.Player.idOf(lp) == pid then
         renderCards()
     end
     Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
-        string.format("已刷新词条（消耗 %d 金币），请重新选择！", cost)), 4)
+        usedFree and "已使用免费刷新次数，词条已重随！"
+            or string.format("已刷新词条（消耗 %d 金币），请重新选择！", cost)), 4)
     return true
 end
 

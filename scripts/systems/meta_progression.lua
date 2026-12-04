@@ -22,6 +22,7 @@ local _cfg = {
     schema = {
         clears = { type = "int", default = 0, min = 0, max = 50 },
     },
+    milestones = {},
     computeBonus = nil,
 }
 
@@ -63,6 +64,9 @@ function Meta.configure(opts)
     end
     if opts.computeBonus ~= nil then
         _cfg.computeBonus = opts.computeBonus
+    end
+    if type(opts.milestones) == "table" then
+        _cfg.milestones = opts.milestones
     end
     if type(opts.schema) == "table" then
         _cfg.schema = opts.schema
@@ -135,6 +139,101 @@ function Meta.getConfig()
         maxClears = _cfg.maxClears or 50,
         allStatsPerClear = _cfg.allStatsPerClear or 0,
         winResult = _cfg.winResult or "victory",
+    }
+end
+
+---统计非负整数位掩码中 1 的个数（纯 Lua 5.3 算术，不依赖 bit32）
+---@param mask integer
+---@param maxBits integer|nil
+---@return integer
+function Meta.countBits(mask, maxBits)
+    local n = math.max(0, math.floor(tonumber(mask) or 0))
+    local limit = maxBits or 16
+    local cnt = 0
+    for _ = 1, limit do
+        if n <= 0 then
+            break
+        end
+        if n % 2 == 1 then
+            cnt = cnt + 1
+        end
+        n = math.floor(n / 2)
+    end
+    return cnt
+end
+
+---为玩家某整型字段置入指定二进制位（幂等；0 基 bitIndex）并存盘
+---@param pid integer
+---@param field string
+---@param bitIndex integer 0..15
+---@return integer newMask
+function Meta.recordFlagBit(pid, field, bitIndex)
+    if pid == nil or type(field) ~= "string" then
+        return 0
+    end
+    local idx = math.max(0, math.min(15, math.floor(tonumber(bitIndex) or 0)))
+    local cur = math.max(0, math.floor(tonumber(Archive.get(pid, field)) or 0))
+    local bitVal = math.floor(2 ^ idx)
+    if math.floor(cur / bitVal) % 2 == 0 then
+        cur = cur + bitVal
+        Archive.set(pid, field, cur)
+        Archive.save(pid)
+    end
+    return cur
+end
+
+---若新值大于历史档案值，则更新该最大值字段并存盘
+---@param pid integer
+---@param field string
+---@param value number
+---@return number
+function Meta.recordMaxField(pid, field, value)
+    if pid == nil or type(field) ~= "string" then
+        return 0
+    end
+    local v = math.floor(tonumber(value) or 0)
+    local cur = math.floor(tonumber(Archive.get(pid, field)) or 0)
+    if v > cur then
+        Archive.set(pid, field, v)
+        Archive.save(pid)
+        return v
+    end
+    return cur
+end
+
+---获取玩家已解锁的局外里程碑特权与下一档目标（GP2）
+---@param pid integer
+---@return table { unlocked:table[], next:table|nil, merged:table }
+function Meta.getMilestones(pid)
+    local rec = Archive.getAll(pid)
+    local clears = math.max(0, tonumber(rec.clears) or 0)
+    local list = _cfg.milestones or {}
+    local unlocked = {}
+    local nextItem = nil
+    local merged = {
+        startRerollStones = 0,
+        startGold = 0,
+        freeTalentRerolls = 0,
+        autoLoot = false,
+    }
+    for i = 1, #list do
+        local m = list[i]
+        if clears >= (m.clears or 0) then
+            unlocked[#unlocked + 1] = m
+            merged.startRerollStones = merged.startRerollStones + (m.startRerollStones or 0)
+            merged.startGold = merged.startGold + (m.startGold or 0)
+            merged.freeTalentRerolls = merged.freeTalentRerolls + (m.freeTalentRerolls or 0)
+            if m.autoLoot then
+                merged.autoLoot = true
+            end
+        elseif nextItem == nil then
+            nextItem = m
+        end
+    end
+    return {
+        unlocked = unlocked,
+        next = nextItem,
+        merged = merged,
     }
 end
 

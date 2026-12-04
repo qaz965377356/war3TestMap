@@ -165,6 +165,14 @@ function PanelMeta.getSnapshot(pid)
     local debugHint = isSinglePlayerDebug()
         and "单人调试指令：-meta_win（模拟通关+1） / -meta_reset（清零存档）"
         or ""
+    local ms = type(MetaProgression.getMilestones) == "function"
+        and MetaProgression.getMilestones(targetPid)
+        or { unlocked = {}, next = nil, merged = {} }
+    local highestDiff = tonumber(rec.highestDiff) or 0
+    local heroMask = tonumber(rec.heroMask) or 0
+    local heroClearCount = type(MetaProgression.countBits) == "function"
+        and MetaProgression.countBits(heroMask, 9) or 0
+    local bestEndless = tonumber(rec.bestEndless) or 0
 
     return {
         pid = targetPid,
@@ -179,6 +187,10 @@ function PanelMeta.getSnapshot(pid)
         storageLabel = STORAGE_LABELS[storageMode] or storageMode,
         ruleText = _opts.ruleText,
         debugHint = debugHint,
+        milestones = ms,
+        highestDiff = highestDiff,
+        heroClearCount = heroClearCount,
+        bestEndless = bestEndless,
         summary = MetaProgression.getSummaryText(targetPid),
     }
 end
@@ -349,6 +361,23 @@ function PanelMeta.refresh()
         UiKit.Color(snap.isMaxed and "gold" or "textSub", snap.nextText))
 
     local rules = snap.ruleText or ""
+    if snap.milestones ~= nil then
+        local ms = snap.milestones
+        if #(ms.unlocked or {}) > 0 then
+            local labels = {}
+            for i = 1, #ms.unlocked do
+                labels[#labels + 1] = ms.unlocked[i].label or ms.unlocked[i].key
+            end
+            rules = rules .. "|n|cff4ade80已解锁特权：|r" .. table.concat(labels, " · ")
+        end
+        if ms.next ~= nil then
+            rules = rules .. string.format("|n|cffffd166下档里程碑(%d通)：|r%s",
+                ms.next.clears or 0, ms.next.label or ms.next.key or "")
+        end
+        local diffStr = (snap.highestDiff or 0) > 0 and ("N" .. tostring(snap.highestDiff)) or "未通关"
+        rules = rules .. string.format("|n|cff38bdf8图鉴：|r最高难度 %s · 英雄通关 %d/9 · 最高无尽 %d 波",
+            diffStr, snap.heroClearCount or 0, snap.bestEndless or 0)
+    end
     if snap.debugHint ~= "" then
         rules = rules .. "|n" .. UiKit.Color("warn", snap.debugHint)
     end

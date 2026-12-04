@@ -1344,6 +1344,12 @@ function DragonKnight.init()
             local maxMana = math.max(1, Bridge.Unit.getState(killer, Bridge.CONST.UNIT_STATE_MAX_MANA) or 1)
             gainMana(killer, maxMana * cfg().passive.killManaPct, true)
             stackFurnace(killer, pid)
+        else
+            local exFlags = Entity.ensureHeroSpec(pid, "exclusive_flags", {})
+            if exFlags.dk_dragon_sustain == true then
+                local maxMana = math.max(1, Bridge.Unit.getState(killer, Bridge.CONST.UNIT_STATE_MAX_MANA) or 1)
+                gainMana(killer, maxMana * 0.08, true)
+            end
         end
         syncHudState(pid, killer)
     end)
