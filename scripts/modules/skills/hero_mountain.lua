@@ -3,8 +3,8 @@ local Bridge = require "bridge.engine_bridge"
 local Damage = require "core.damage_pipeline"
 local Buffs = require "core.buff_manager"
 local Events = require "core.event_bus"
-local Defense = require "modules.defense"
-local Equipment = require "modules.equip_system"
+local Match = require "core.match_state"
+local Entity = require "core.entity"
 
 local Mountain = {}
 local MOUNTAIN = Bridge.Util.s2id("Hmkg")
@@ -22,7 +22,7 @@ local function stagger(target, seconds)
 end
 
 function Mountain.cast(caster, tx, ty)
-    if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then return end
+    if Match.isOver() or not Bridge.Unit.isAlive(caster) then return end
     local ox, oy = Bridge.Unit.getXY(caster)
     local dx, dy, distance = Bridge.Util.directionTo(ox, oy, tx, ty, 0.001)
     if distance < 0.001 then return end -- 不凭空选方向，也不退还共享 A001 的 CD
@@ -53,7 +53,7 @@ function Mountain.cast(caster, tx, ty)
         end)
     table.sort(targets, function(a, b) return Bridge.Unit.handleId(a) < Bridge.Unit.handleId(b) end)
     local amount = c.baseDamage + c.perLevel * Bridge.Hero.getLevel(caster) + c.perStr * Bridge.Hero.getStr(caster, true)
-    local crit = Equipment.rollSpellCrit(caster, ox, oy)
+    local crit = Damage.rollSpellCrit(caster, ox, oy)
     for i = 1, #targets do
         local u = targets[i]
         local dealt = Damage.fire { source = caster, target = u, amount = amount, type = Damage.TYPE_MAGIC,
@@ -81,9 +81,11 @@ function Mountain.init()
     -- 首波准备在所有玩家领到技能后同步触发。不能从本地选中事件去改技能实例。
     Events.on("ON_WAVE_STATE", function(wave, phase)
         if wave == 1 and phase == "prepare" then
-            local Hero = require "modules.hero_system"
-            Bridge.Player.forEachUser(function(p) label(Hero.get(p)) end)
+            Bridge.Player.forEachUser(function(_, pid) label(Entity.getHero(pid)) end)
         end
+    end)
+    Events.on("ON_HERO_CREATED", function(ctx)
+        if ctx ~= nil and ctx.hero ~= nil then label(ctx.hero) end
     end)
     -- CDR 的兜底会移除再添加 A001，丢失实例外观；只在重挂后补标注，不碰冷却本身。
     Events.on("ON_SPELL_CAST", function(ctx)

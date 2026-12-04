@@ -19,26 +19,42 @@ local EventBus = {}
 
 local Bridge = require "bridge.engine_bridge"
 
----@type table<string, function[]> 事件名 -> 有序监听器数组
+---@type table<string, { fn:function, prio:number, seq:integer }[]> 事件名 -> 有序监听器数组
 local _listeners = {}
+local _seq = 0
 
----订阅事件
----@param name string 事件名（ON_DAMAGE_PRE 等 7 钩子或旧版字符串事件）
+---订阅事件（支持可选优先级：数值越大越先执行，同优先级按注册顺序；严禁无序遍历）
+---@param name string 事件名（ON_DAMAGE_PRE 等核心钩子或自定义字符串事件）
 ---@param fn function 监听函数
+---@param priority number|nil 优先级（默认 0）
 ---@return function 取消订阅函数
-function EventBus.on(name, fn)
+function EventBus.on(name, fn, priority)
     if type(name) ~= "string" or type(fn) ~= "function" then
         return function() end
     end
+    local prio = tonumber(priority) or 0
+    _seq = _seq + 1
+    local rec = { fn = fn, prio = prio, seq = _seq }
     local list = _listeners[name]
     if list == nil then
-        list = {}
+        list = { rec }
         _listeners[name] = list
+    else
+        local inserted = false
+        for i = 1, #list do
+            if prio > list[i].prio then
+                table.insert(list, i, rec)
+                inserted = true
+                break
+            end
+        end
+        if not inserted then
+            list[#list + 1] = rec
+        end
     end
-    list[#list + 1] = fn
     return function()
         for i = #list, 1, -1 do
-            if list[i] == fn then
+            if list[i] == rec then
                 table.remove(list, i)
             end
         end
@@ -50,11 +66,15 @@ end
 ---@param ... any 事件参数
 function EventBus.emit(name, ...)
     local list = _listeners[name]
-    if list == nil then
+    if list == nil or #list == 0 then
         return
     end
+    local snap = {}
     for i = 1, #list do
-        local ok, err = pcall(list[i], ...)
+        snap[i] = list[i].fn
+    end
+    for i = 1, #snap do
+        local ok, err = pcall(snap[i], ...)
         if not ok then
             Bridge.Log.error("[EventBus] 事件 " .. name .. " 监听器执行失败: " .. tostring(err))
         end

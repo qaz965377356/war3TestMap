@@ -242,6 +242,7 @@ local function makeWorld()
             owner = function(u) return u and u.owner or 0 end,
             idOf = function(p) return p or 0 end,
             get = function(pid) return pid end,
+            activeUsers = function() return { 0 } end,
             msg = function(_, msg) w.msgs[#w.msgs + 1] = msg end,
         },
         Unit = {
@@ -361,6 +362,7 @@ local function makeWorld()
                 w.attrSources[pid][key] = nil
             end
         end,
+        recalc = function() w.applyCalls = w.applyCalls + 1 end,
     }
 
     local Equipment = {
@@ -407,20 +409,42 @@ local function makeWorld()
         end,
     }
 
-    local Defense = { state = w.state }
-    local Match = { isOver = function() return w.matchOver end }
+    local Match = { isOver = function() return w.matchOver or w.state.isGameOver end }
     local CdrManager = { getHeroCdr = function() return w.cdr end }
+    local Entity = {
+        getHeroPid = function(u) return u and u.owner or nil end,
+        getHero = function(pid)
+            for i = 1, #w.units do
+                local u = w.units[i]
+                if u.isHero and u.owner == pid then return u end
+            end
+            return nil
+        end,
+        getHeroSpecWidget = function(pid) return w.state.heroSpecWidget and w.state.heroSpecWidget[pid] or nil end,
+        getHeroPassiveKey = function(pid) return w.state.heroPassiveKey and w.state.heroPassiveKey[pid] or nil end,
+        ensureHeroSpec = function(pid, key, defaults)
+            w.state.heroSpec[pid] = w.state.heroSpec[pid] or {}
+            if w.state.heroSpec[pid][key] == nil then
+                local copy = {}
+                for k, v in pairs(defaults or {}) do copy[k] = v end
+                w.state.heroSpec[pid][key] = copy
+            end
+            return w.state.heroSpec[pid][key]
+        end,
+    }
 
     for _, mod in ipairs({
         "bridge.engine_bridge",
         "core.event_bus",
         "core.match_state",
+        "core.entity",
         "core.damage_pipeline",
         "core.buff_manager",
         "core.attr_manager",
         "core.cdr_manager",
         "modules.defense",
         "modules.equip_system",
+        "modules.hero_system",
         "modules.skills",
         "modules.skills.hero_dragonknight",
     }) do
@@ -430,12 +454,11 @@ local function makeWorld()
     package.loaded["bridge.engine_bridge"] = Bridge
     package.loaded["core.event_bus"] = EventBus
     package.loaded["core.match_state"] = Match
+    package.loaded["core.entity"] = Entity
     package.loaded["core.damage_pipeline"] = Damage
     package.loaded["core.buff_manager"] = BuffManager
     package.loaded["core.attr_manager"] = AttrManager
     package.loaded["core.cdr_manager"] = CdrManager
-    package.loaded["modules.defense"] = Defense
-    package.loaded["modules.equip_system"] = Equipment
     package.loaded["modules.skills"] = Skills
 
     local DK = require("modules.skills.hero_dragonknight")

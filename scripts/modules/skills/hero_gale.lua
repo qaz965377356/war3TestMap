@@ -5,12 +5,12 @@
 ---R 无双瞬狱斩：无敌 9 段高速瞬身连斩（均摊目标）+ 终段 400 码烈焰十字剑阵（火属性）
 
 local Bridge = require "bridge.engine_bridge"
+local Match = require "core.match_state"
+local Entity = require "core.entity"
 local Damage = require "core.damage_pipeline"
 local BuffManager = require "core.buff_manager"
 local AttrManager = require "core.attr_manager"
 local EventBus = require "core.event_bus"
-local Defense = require "modules.defense"
-local Equipment = require "modules.equip_system"
 
 ---@class HeroGale
 local Gale = {}
@@ -104,6 +104,18 @@ local function destroyOrbs(orbs)
     end
 end
 
+local function resolveHeroPid(u)
+    if u == nil or u == 0 then
+        return nil
+    end
+    local pid = Entity.getHeroPid(u)
+    if pid ~= nil then
+        return pid
+    end
+    local owner = Bridge.Player.owner(u)
+    return owner ~= nil and Bridge.Player.idOf(owner) or nil
+end
+
 ---清理寒岚剑刃风暴状态（结束、死亡、局终或重复施放时 100% 回收）
 local function clearStorm(caster)
     local st = _stormState[caster]
@@ -114,7 +126,7 @@ local function clearStorm(caster)
     destroyOrbs(st.orbs)
     if st.pid ~= nil then
         AttrManager.removeSource(st.pid, KEY_BLADE_STORM)
-        Equipment.applyHeroStats(st.pid)
+        AttrManager.recalc(st.pid)
     end
     BuffManager.remove(caster, KEY_BLADE_STORM)
     if Bridge.Unit.isAlive(caster) then
@@ -142,12 +154,12 @@ end
 -- 0.06s 起手 → 4 段高速影闪穿行走廊（0.16s）→ 一段拔刀穿刺 → 0.35s 居合回响二段斩爆
 ------------------------------------------------------------------
 function Gale.castQ(caster, tx, ty)
-    if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+    if Match.isOver() or not Bridge.Unit.isAlive(caster) then
         return
     end
     local owner = Bridge.Player.owner(caster)
     local lv, agiVal = getSwiftPower(caster)
-    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local critMult = Damage.rollSpellCrit(caster, tx, ty)
     local dashDmg = 55 + lv * 12 + agiVal * 1.15
     local echoDmg = 75 + lv * 15 + agiVal * 1.45
 
@@ -174,13 +186,13 @@ function Gale.castQ(caster, tx, ty)
 
     -- 0.06s 后开始 4 步高速影闪穿刺，既避免通魔跟随打断退 CD，又保持极快手感
     Bridge.Timer.after(0.06, function()
-        if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+        if Match.isOver() or not Bridge.Unit.isAlive(caster) then
             return
         end
         local step = 0
         local totalSteps = 4
         Bridge.Timer.every(0.04, function()
-            if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+            if Match.isOver() or not Bridge.Unit.isAlive(caster) then
                 return false
             end
             step = step + 1
@@ -223,7 +235,7 @@ function Gale.castQ(caster, tx, ty)
 
             -- 0.35s 居合回响二段斩爆：所有被穿刺标记的目标 + 落点 220 码内敌人同步受十字斩爆
             Bridge.Timer.after(0.35, function()
-                if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+                if Match.isOver() or not Bridge.Unit.isAlive(caster) then
                     return
                 end
                 local seen = {}
@@ -283,11 +295,11 @@ end
 -- 经 AttrManager 挂载成长敏捷/移速/物理暴击，彻底消除裸改属性冲突
 ------------------------------------------------------------------
 function Gale.castW(caster)
-    if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+    if Match.isOver() or not Bridge.Unit.isAlive(caster) then
         return
     end
     local owner = Bridge.Player.owner(caster)
-    local pid = Equipment.getHeroPid(caster)
+    local pid = resolveHeroPid(caster)
     local lv, agiVal = getSwiftPower(caster)
     local duration = 7.0
     local agiBonus = 35 + lv * 3
@@ -318,7 +330,7 @@ function Gale.castW(caster)
                 AttrManager.setSource(h.data.pid, KEY_GALE_STANCE, {
                     agi = h.data.agi, spd = h.data.spd, crit = h.data.crit,
                 })
-                Equipment.applyHeroStats(h.data.pid)
+                AttrManager.recalc(h.data.pid)
             end
         end,
         onRefresh = function(h)
@@ -327,13 +339,13 @@ function Gale.castW(caster)
                 AttrManager.setSource(h.data.pid, KEY_GALE_STANCE, {
                     agi = agiBonus, spd = spdBonus, crit = critBonus,
                 })
-                Equipment.applyHeroStats(h.data.pid)
+                AttrManager.recalc(h.data.pid)
             end
         end,
         onDetach = function(h)
             if h.data.pid ~= nil then
                 AttrManager.removeSource(h.data.pid, KEY_GALE_STANCE)
-                Equipment.applyHeroStats(h.data.pid)
+                AttrManager.recalc(h.data.pid)
             end
         end,
     })
@@ -358,13 +370,13 @@ end
 -- 播放剑圣原生 spin 旋转动画 + 移速加成 + 0.35s 高频寒刃 + 每 3 跳外圈寒岚裂斩
 ------------------------------------------------------------------
 function Gale.castE(caster)
-    if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+    if Match.isOver() or not Bridge.Unit.isAlive(caster) then
         return
     end
     local owner = Bridge.Player.owner(caster)
-    local pid = Equipment.getHeroPid(caster)
+    local pid = resolveHeroPid(caster)
     local lv, agiVal = getSwiftPower(caster)
-    local critMult = Equipment.rollSpellCrit(caster)
+    local critMult = Damage.rollSpellCrit(caster)
     local pulseDmg = 28 + lv * 6 + agiVal * 0.65
     local outerDmg = pulseDmg * 1.5
     local duration = 4.2
@@ -393,7 +405,7 @@ function Gale.castE(caster)
 
     if pid ~= nil then
         AttrManager.setSource(pid, KEY_BLADE_STORM, { spd = 50 })
-        Equipment.applyHeroStats(pid)
+        AttrManager.recalc(pid)
     end
     BuffManager.apply(caster, { key = KEY_BLADE_STORM, duration = duration })
 
@@ -406,7 +418,7 @@ function Gale.castE(caster)
         if entry == nil or entry.token ~= token then
             return false
         end
-        if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) or step >= maxSteps then
+        if Match.isOver() or not Bridge.Unit.isAlive(caster) or step >= maxSteps then
             clearStorm(caster)
             return false
         end
@@ -483,12 +495,12 @@ end
 -- 无敌 9 段高速瞬身连斩（均摊目标优先）+ 终段 400 码烈焰十字剑阵
 ------------------------------------------------------------------
 function Gale.castR(caster, tx, ty)
-    if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+    if Match.isOver() or not Bridge.Unit.isAlive(caster) then
         return
     end
     local owner = Bridge.Player.owner(caster)
     local lv, agiVal = getSwiftPower(caster)
-    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local critMult = Damage.rollSpellCrit(caster, tx, ty)
     local slashDmg = 55 + lv * 11 + agiVal * 1.05
     local finaleDmg = 180 + lv * 32 + agiVal * 2.8
     local centerX = tx or 0
@@ -522,7 +534,7 @@ function Gale.castR(caster, tx, ty)
             return
         end
         finishDance(caster)
-        if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+        if Match.isOver() or not Bridge.Unit.isAlive(caster) then
             return
         end
 
@@ -571,7 +583,7 @@ function Gale.castR(caster, tx, ty)
         if st0 == nil or st0.token ~= token then
             return
         end
-        if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+        if Match.isOver() or not Bridge.Unit.isAlive(caster) then
             finishDance(caster)
             return
         end
@@ -581,7 +593,7 @@ function Gale.castR(caster, tx, ty)
             if st == nil or st.token ~= token then
                 return false
             end
-            if Defense.state.isGameOver or not Bridge.Unit.isAlive(caster) then
+            if Match.isOver() or not Bridge.Unit.isAlive(caster) then
                 finishDance(caster)
                 return false
             end
@@ -723,12 +735,14 @@ function Gale.init()
 
     EventBus.on("ON_WAVE_STATE", function(wave, phase)
         if wave == 1 and phase == "prepare" then
-            local okHero, Hero = pcall(require, "modules.hero_system")
-            if okHero and type(Hero) == "table" and type(Hero.get) == "function" then
-                Bridge.Player.forEachUser(function(p)
-                    labelHero(Hero.get(p))
-                end)
-            end
+            Bridge.Player.forEachUser(function(_, pid)
+                labelHero(Entity.getHero(pid))
+            end)
+        end
+    end)
+    EventBus.on("ON_HERO_CREATED", function(ctx)
+        if ctx ~= nil and ctx.hero ~= nil then
+            labelHero(ctx.hero)
         end
     end)
     EventBus.on("ON_SPELL_CAST", function(ctx)

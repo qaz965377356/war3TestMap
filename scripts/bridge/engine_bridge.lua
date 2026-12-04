@@ -1454,6 +1454,113 @@ function Bridge.Effect.setScale(e, scale)
 end
 
 ------------------------------------------------------------------
+-- 存档驱动桥接（平台服务端存档 + 严格单人 DEBUG 本地文件降级）
+------------------------------------------------------------------
+Bridge.Archive = {}
+
+---检测当前运行环境是否具备平台服务端存档接口（DzAPI / KKAPI）
+---@return boolean
+function Bridge.Archive.isServerAvailable()
+    local dz = XG.dzapi
+    return dz ~= nil
+        and type(dz.DzAPI_Map_SaveServerValue) == "function"
+        and type(dz.DzAPI_Map_GetServerValue) == "function"
+        and type(dz.DzAPI_Map_GetServerValueErrorCode) == "function"
+        and japi ~= nil
+        and type(japi.RequestExtraStringData) == "function"
+end
+
+---读取玩家服务端存档键值
+---@param player player
+---@param key string
+---@return string|nil value, integer errCode
+function Bridge.Archive.loadServer(player, key)
+    if player == nil or type(key) ~= "string" or key == "" or not Bridge.Archive.isServerAvailable() then
+        return nil, -1
+    end
+    local dz = XG.dzapi
+    local okCode, errCode = pcall(dz.DzAPI_Map_GetServerValueErrorCode, player)
+    if not okCode or type(errCode) ~= "number" or errCode ~= 0 then
+        return nil, type(errCode) == "number" and errCode or -1
+    end
+    local okVal, val = pcall(dz.DzAPI_Map_GetServerValue, player, key)
+    if not okVal then
+        return nil, -1
+    end
+    return val, 0
+end
+
+---写入玩家服务端存档键值
+---@param player player
+---@param key string
+---@param value string
+---@return boolean
+function Bridge.Archive.saveServer(player, key, value)
+    if player == nil or type(key) ~= "string" or key == "" or not Bridge.Archive.isServerAvailable() then
+        return false
+    end
+    local ok, res = pcall(XG.dzapi.DzAPI_Map_SaveServerValue, player, key, tostring(value or ""))
+    return ok and res == true
+end
+
+---是否允许本地文件降级持久化（严格限定单人且 Bridge.DEBUG_MODE 为真，多人强制禁止防异步）
+---@return boolean
+function Bridge.Archive.isLocalFallbackAllowed()
+    if Bridge.DEBUG_MODE ~= true then
+        return false
+    end
+    local users = Bridge.Player.activeUsers()
+    return type(users) == "table" and #users <= 1
+end
+
+---单人调试模式下读取本地存档文件
+---@param path string
+---@return string|nil
+function Bridge.Archive.loadLocalFile(path)
+    if not Bridge.Archive.isLocalFallbackAllowed() or type(path) ~= "string" or path == "" then
+        return nil
+    end
+    if type(io) ~= "table" or type(io.open) ~= "function" then
+        return nil
+    end
+    local ok, fh = pcall(io.open, path, "rb")
+    if not ok or fh == nil then
+        return nil
+    end
+    local okRead, content = pcall(function()
+        local data = fh:read("*a")
+        fh:close()
+        return data
+    end)
+    if not okRead then
+        return nil
+    end
+    return content
+end
+
+---单人调试模式下写入本地存档文件
+---@param path string
+---@param content string
+---@return boolean
+function Bridge.Archive.saveLocalFile(path, content)
+    if not Bridge.Archive.isLocalFallbackAllowed() or type(path) ~= "string" or path == "" then
+        return false
+    end
+    if type(io) ~= "table" or type(io.open) ~= "function" then
+        return false
+    end
+    local ok, fh = pcall(io.open, path, "wb")
+    if not ok or fh == nil then
+        return false
+    end
+    local okWrite = pcall(function()
+        fh:write(tostring(content or ""))
+        fh:close()
+    end)
+    return okWrite == true
+end
+
+------------------------------------------------------------------
 -- jass / japi 白名单代理（防 API 幻觉：白名单外访问直接报错）
 ------------------------------------------------------------------
 local JASS_ALLOW = {

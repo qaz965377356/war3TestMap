@@ -124,7 +124,8 @@ local function makeWorld()
         Player = {
             owner = function(u) return u and u.owner or 0 end,
             idOf = function(p) return p or 0 end,
-            forEachUser = function(fn) fn(0) end,
+            activeUsers = function() return { 0 } end,
+            forEachUser = function(fn) fn(0, 0) end,
         },
         Unit = {
             isAlive = function(u) return u ~= nil and u.hp > 0 end,
@@ -255,11 +256,13 @@ local function makeWorld()
         removeSource = function(pid, key)
             if w.attrSources[pid] then w.attrSources[pid][key] = nil end
         end,
+        recalc = function() w.applyCalls = w.applyCalls + 1 end,
     }
 
     local Damage = {
         TYPE_MAGIC = "magic",
         TYPE_PHYSICAL = "physical",
+        rollSpellCrit = function() return 1 end,
         fire = function(o)
             w.hits[#w.hits + 1] = {
                 source = o.source,
@@ -275,12 +278,6 @@ local function makeWorld()
         end,
     }
 
-    local Equipment = {
-        rollSpellCrit = function() return 1 end,
-        getHeroPid = function(u) return u and u.owner or nil end,
-        applyHeroStats = function() w.applyCalls = w.applyCalls + 1 end,
-    }
-
     local Skills = {
         applySlow = function(t, ratio, dur)
             w.slows[#w.slows + 1] = { target = t, ratio = ratio, dur = dur }
@@ -292,15 +289,22 @@ local function makeWorld()
         emit = noop,
     }
 
+    local Entity = {
+        getHeroPid = function(u) return u and u.owner or nil end,
+        getHero = function() return w.hero end,
+    }
+
     package.loaded["bridge.engine_bridge"] = B
+    package.loaded["core.match_state"] = { isOver = function() return w.state.isGameOver end }
+    package.loaded["core.entity"] = Entity
     package.loaded["core.damage_pipeline"] = Damage
     package.loaded["core.buff_manager"] = BuffManager
     package.loaded["core.attr_manager"] = AttrManager
     package.loaded["core.event_bus"] = EventBus
-    package.loaded["modules.defense"] = { state = w.state }
-    package.loaded["modules.equip_system"] = Equipment
+    package.loaded["modules.defense"] = nil
+    package.loaded["modules.equip_system"] = nil
     package.loaded["modules.skills"] = Skills
-    package.loaded["modules.hero_system"] = { get = function() return w.hero end }
+    package.loaded["modules.hero_system"] = nil
     package.loaded["modules.skills.hero_gale"] = nil
 
     w.Gale = require("modules.skills.hero_gale")

@@ -5,6 +5,9 @@ local Config = require "config.init"
 local Defense = require "modules.defense"
 local Equipment = require "modules.equip_system"
 local AttrManager = require "core.attr_manager"
+local Entity = require "core.entity"
+local EventBus = require "core.event_bus"
+local Match = require "core.match_state"
 
 ---@class GameHero
 local Hero = {}
@@ -215,10 +218,13 @@ function Hero.createForPlayer(p, option)
     local maxMana = Bridge.Unit.getState(hero, Bridge.CONST.UNIT_STATE_MAX_MANA)
     Bridge.Unit.setState(hero, Bridge.CONST.UNIT_STATE_MANA, maxMana)
 
-    -- 注册到装备系统（记录属性基线并应用初始装备）
+    -- 注册到装备系统与通用实体表（记录属性基线并应用初始装备）
+    Entity.bindHero(pid, hero, option)
     Equipment.registerHero(p, hero)
 
-    -- 英雄专属状态记录（panel_hero_status 与 hero_passives 读取）
+    -- 英雄专属状态记录（Entity 与 Defense.state 兼容投影同步更新）
+    Entity.setHeroSpecWidget(pid, option.specWidget)
+    Entity.setHeroPassiveKey(pid, option.passiveKey or option.specWidget)
     Defense.state.heroSpecWidget = Defense.state.heroSpecWidget or {}
     Defense.state.heroSpecWidget[pid] = option.specWidget
     Defense.state.heroPassiveKey = Defense.state.heroPassiveKey or {}
@@ -230,6 +236,7 @@ function Hero.createForPlayer(p, option)
         Vela.getState(pid)
         Vela.syncOrb(hero)
     elseif option.specWidget == "hawke" then
+        Entity.setGlobal("hawkePresence", true)
         Defense.state.hawkePresence = true
         require("modules.skills.hero_hawke").getState(pid)
         require("modules.ally_ai").refreshAllFighters()
@@ -242,6 +249,7 @@ function Hero.createForPlayer(p, option)
     end
 
     _heroesByPlayerId[pid] = hero
+    EventBus.emit("ON_HERO_CREATED", { pid = pid, player = p, hero = hero, option = option })
     Bridge.Player.selectUnit(p, hero)
     Bridge.Player.panCamera(p, x, y, 0.2)
     Bridge.Effect.burst(Config.hero.levelupModel, x, y)
@@ -272,7 +280,7 @@ function Hero.init()
         )
 
         Bridge.Timer.after(Config.heroReviveDelay, function()
-            if Defense.state.isGameOver then
+            if Match.isOver() or Defense.state.isGameOver then
                 return
             end
             local rx, ry = Config.hero.spawnX + pid * 90, Config.hero.spawnY
@@ -280,11 +288,13 @@ function Hero.init()
             local maxMana = Bridge.Unit.getState(dyingUnit, Bridge.CONST.UNIT_STATE_MAX_MANA)
             Bridge.Unit.setState(dyingUnit, Bridge.CONST.UNIT_STATE_MANA, maxMana)
             Equipment.onHeroRevived(owner)
-            if Defense.state.heroSpecWidget ~= nil and Defense.state.heroSpecWidget[pid] == "vela" then
+            EventBus.emit("ON_HERO_REVIVED", { pid = pid, player = owner, hero = dyingUnit })
+            local widget = Entity.getHeroSpecWidget(pid) or (Defense.state.heroSpecWidget ~= nil and Defense.state.heroSpecWidget[pid])
+            if widget == "vela" then
                 require("modules.skills.hero_vela").syncOrb(dyingUnit)
-            elseif Defense.state.heroSpecWidget ~= nil and Defense.state.heroSpecWidget[pid] == "warlord" then
+            elseif widget == "warlord" then
                 require("modules.skills.hero_warlord").setupForPlayer(pid, dyingUnit)
-            elseif Defense.state.heroSpecWidget ~= nil and Defense.state.heroSpecWidget[pid] == "dragonknight" then
+            elseif widget == "dragonknight" then
                 require("modules.skills.hero_dragonknight").setupForPlayer(pid, dyingUnit)
             end
             Bridge.Player.panCamera(owner, rx, ry, 0.3)

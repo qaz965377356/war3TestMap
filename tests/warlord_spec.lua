@@ -217,7 +217,8 @@ local function makeWorld()
             owner = function(u) return u and u.owner or 0 end,
             idOf = function(p) return p or 0 end,
             get = function(pid) return pid end,
-            forEachUser = function(fn) fn(0) end,
+            activeUsers = function() return { 0 } end,
+            forEachUser = function(fn) fn(0, 0) end,
         },
         Unit = {
             isAlive = function(u) return u ~= nil and u.hp > 0 end,
@@ -334,6 +335,7 @@ local function makeWorld()
         removeSource = function(pid, key)
             if w.attrSources[pid] then w.attrSources[pid][key] = nil end
         end,
+        recalc = function() w.applyCalls = w.applyCalls + 1 end,
     }
 
     local Damage = {
@@ -369,26 +371,37 @@ local function makeWorld()
         end,
     }
 
-    local Equipment = {
-        getHeroPid = function(u) return u and u.owner == 0 and u.isHero and 0 or nil end,
-        applyHeroStats = function() w.applyCalls = w.applyCalls + 1 end,
-    }
-
     local SkillsStub = {
         applySlow = function(target, ratio, duration)
             w.slows[#w.slows + 1] = { target = target, ratio = ratio, duration = duration, at = w.now }
         end,
     }
 
+    local heroRef = nil
+    local EntityStub = {
+        getHeroPid = function(u) return u and u.owner == 0 and u.isHero and 0 or nil end,
+        getHero = function(pid) return pid == 0 and heroRef or nil end,
+        getHeroSpecWidget = function(pid) return w.state.heroSpecWidget and w.state.heroSpecWidget[pid] or nil end,
+        getHeroPassiveKey = function(pid) return w.state.heroPassiveKey and w.state.heroPassiveKey[pid] or nil end,
+        ensureHeroSpec = function(pid, key, defaults)
+            w.state.heroSpec[pid] = w.state.heroSpec[pid] or {}
+            if w.state.heroSpec[pid][key] == nil then
+                local copy = {}
+                for k, v in pairs(defaults or {}) do copy[k] = v end
+                w.state.heroSpec[pid][key] = copy
+            end
+            return w.state.heroSpec[pid][key]
+        end,
+    }
+
     local loaded = {
         ["bridge.engine_bridge"] = B,
         ["core.event_bus"] = EventBus,
-        ["core.match_state"] = { isOver = function() return w.matchOver end },
+        ["core.match_state"] = { isOver = function() return w.matchOver or w.state.isGameOver end },
+        ["core.entity"] = EntityStub,
         ["core.damage_pipeline"] = Damage,
         ["core.buff_manager"] = BuffManager,
         ["core.attr_manager"] = AttrManager,
-        ["modules.defense"] = { state = w.state },
-        ["modules.equip_system"] = Equipment,
         ["modules.skills"] = SkillsStub,
     }
 
@@ -397,13 +410,10 @@ local function makeWorld()
         saved[k] = package.loaded[k]
         package.loaded[k] = v
     end
-    saved["modules.skills.hero_warlord"] = package.loaded["modules.skills.hero_warlord"]
-    package.loaded["modules.skills.hero_warlord"] = nil
-
-    local heroRef = nil
-    package.loaded["modules.hero_system"] = {
-        get = function(pid) return pid == 0 and heroRef or nil end,
-    }
+    for _, banned in ipairs({ "modules.defense", "modules.equip_system", "modules.hero_system", "modules.skills.hero_warlord" }) do
+        saved[banned] = package.loaded[banned]
+        package.loaded[banned] = nil
+    end
 
     local Warlord = require "modules.skills.hero_warlord"
     Warlord.init()

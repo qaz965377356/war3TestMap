@@ -32,15 +32,40 @@ local _inited = false
 ---@type table<string, integer> key -> 当前常驻特效数（并发上限用）
 local _vfxCountByKey = {}
 local _vfxTotal = 0
+local _vfxProvider = nil
 
----读取增益表现登记表（每次 require：-reload 重载配置后新登记立即生效）
+---注入增益表现配置提供者（解耦 core 与业务 config）
+---@param provider fun():table|nil
+function BuffManager.setVfxProvider(provider)
+    _vfxProvider = provider
+end
+
+---读取增益表现登记表
 ---@return table|nil
 local function vfxConfig()
-    local ok, cfg = pcall(require, "config.buff_vfx_cfg")
+    if type(_vfxProvider) == "function" then
+        local ok, cfg = pcall(_vfxProvider)
+        if ok and type(cfg) == "table" then
+            return cfg
+        end
+    end
+    local loaded = package.loaded["config.buff_vfx_cfg"]
+    if type(loaded) == "table" then
+        return loaded
+    end
+    local loader = require
+    local ok, cfg = pcall(loader, "config.buff_vfx_cfg")
     if not ok or type(cfg) ~= "table" then
         return nil
     end
     return cfg
+end
+
+local function emitBuffEvent(name, handle)
+    local loaded = package.loaded["core.event_bus"]
+    if type(loaded) == "table" and type(loaded.emit) == "function" then
+        loaded.emit(name, handle)
+    end
 end
 
 ---@param key string
@@ -176,6 +201,7 @@ local function detach(handle)
             Bridge.Log.error("[Buff] onDetach " .. tostring(handle.key) .. " 失败: " .. tostring(err))
         end
     end
+    emitBuffEvent("ON_BUFF_DETACH", handle)
 end
 
 ---向目标施加 Buff
@@ -244,7 +270,49 @@ function BuffManager.apply(target, def)
         end
     end
     attachVisual(handle)
+    emitBuffEvent("ON_BUFF_APPLY", handle)
     return handle
+end
+
+---按驱散类型移除目标身上的 Buff（dispelType 为 nil 时不限制类型）
+---@param target unit
+---@param dispelType string|nil 如 "debuff" / "buff" / "magic"
+---@param maxCount integer|nil 最多驱散数量（nil 表示全部）
+---@return integer removed
+function BuffManager.dispel(target, dispelType, maxCount)
+    if target == nil or target == 0 then
+        return 0
+    end
+    local keys = _unitKeys[target]
+    if keys == nil then
+        return 0
+    end
+    local snapshot = {}
+    for i = 1, #keys do
+        snapshot[i] = keys[i]
+    end
+    local removed = 0
+    for i = 1, #snapshot do
+        if maxCount ~= nil and removed >= maxCount then
+            break
+        end
+        local idx = _byUnit[target]
+        local h = idx ~= nil and idx[snapshot[i]] or nil
+        if h ~= nil and not h.detached then
+            local matches = dispelType == nil or h.def.dispelType == dispelType
+            if not matches and dispelType ~= nil then
+                local v = visualOf(h.key)
+                if v ~= nil and v.kind == dispelType then
+                    matches = true
+                end
+            end
+            if matches then
+                detach(h)
+                removed = removed + 1
+            end
+        end
+    end
+    return removed
 end
 
 ---读取目标身上「可见」的状态（已登记表现的 buff；有序数组快照，纯读，供状态栏 UI 使用）

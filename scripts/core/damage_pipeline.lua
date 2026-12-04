@@ -14,13 +14,20 @@
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
 local Match = require "core.match_state"
-local Elements = require "core.element_system"
+local CombatNative = require "core.combat_native"
+local AttrManager = require "core.attr_manager"
+local Entity = require "core.entity"
 
 ---@class GameDamage
 local Damage = {}
 
 ---@type fun(on:boolean)|nil 可选的普攻落地守卫；只由实际安装了监听的系统注入
 local _systemGuard
+---@type table|nil 可选元素适配器（由 core.element_system 或 systems.element_plugin 注入）
+local _elementHandler = nil
+---@type fun(hero:unit, fx:number|nil, fy:number|nil):number|nil 可选外部法术暴击判定器
+local _spellCritRoller = nil
+local _baseCritDamage = 150
 
 ---伤害类型
 Damage.TYPE_PHYSICAL = "physical" -- 物理英雄攻击（引擎护甲减免）
@@ -30,18 +37,38 @@ Damage.TYPE_TRUE = "true"         -- 真实伤害（DAMAGE_TYPE_UNIVERSAL，无�
 ---递归深度上限：主伤害(1) + 派生伤害(2)，第 3 层直接丢弃
 local MAX_PIPELINE_DEPTH = 2
 
----@type fun(pid:integer):table|nil 属性聚合器（equip_system.init 注入 buildStats）
+---@type fun(target:any):table|nil 属性聚合器
 local _getStats = nil
----@type fun(hero:unit):integer|nil 英雄->玩家索引（equip_system 注入）
+---@type fun(hero:unit):integer|nil 英雄->玩家索引
 local _getHeroPid = nil
----@type fun(hero:unit):number 攻击力估算（equip_system 注入）
+---@type fun(hero:unit):number 攻击力估算
 local _getAttackPower = nil
 
----由 equip_system.init 注入属性查询通道（避免模块循环引用）
+---配置伤害管线通用参数（如基础暴击伤害百分比，默认 150）
+---@param opts { baseCritDamage:number|nil }
+function Damage.configure(opts)
+    if type(opts) == "table" and type(opts.baseCritDamage) == "number" then
+        _baseCritDamage = opts.baseCritDamage
+    end
+end
+
+---注入或移除可选元素系统适配器（不注入时无元素反应，倍率恒为 1）
+---@param handler table|nil
+function Damage.setElementHandler(handler)
+    _elementHandler = handler
+end
+
+---注入可选外部法术暴击判定器
+---@param fn fun(hero:unit, fx:number|nil, fy:number|nil):number|nil
+function Damage.setSpellCritRoller(fn)
+    _spellCritRoller = fn
+end
+
+---注入属性查询通道（避免模块循环引用）
 ---@param getStats fun(pid:integer):table
 ---@param getHeroPid fun(hero:unit):integer|nil
 ---@param getAttackPower fun(hero:unit):number
----@param markSystemDamage fun(on:boolean)|nil 原生普攻落地守卫（未安装装备时可省略）
+---@param markSystemDamage fun(on:boolean)|nil 原生普攻落地守卫（未安装装备时可省略，默认走 CombatNative）
 function Damage.bind(getStats, getHeroPid, getAttackPower, markSystemDamage)
     _getStats = getStats
     _getHeroPid = getHeroPid
@@ -51,8 +78,7 @@ end
 
 -- 只包住引擎扣血：同步落地回调不应把系统伤害当成普攻；异常也必须释放同一层守卫。
 local function guardedHit(hit, ...)
-    local guard = _systemGuard
-    if guard == nil then return hit(...) end
+    local guard = _systemGuard or CombatNative.markSystemDamage
     guard(true)
     local ok, err = pcall(hit, ...)
     guard(false)
@@ -60,16 +86,57 @@ local function guardedHit(hit, ...)
 end
 
 ---物理暴击 roll（普攻落地事件与框架路径共用同一判定）
----@param stats table 聚合装备属性
+---@param stats table 聚合属性
 ---@return boolean triggered 是否触发
 ---@return number bonus 加伤倍率（未触发为 0；调用方负责实际结算）
 function Damage.rollPhysicalCrit(stats)
     if (stats.crit or 0) <= 0 or math.random(10000) > stats.crit * 100 then
         return false, 0
     end
-    local ItemsConfig = require "config.items_cfg"
-    local mult = (ItemsConfig.baseCritDamage + (stats.critDmg or 0)) / 100
+    local mult = (_baseCritDamage + (stats.critDmg or 0)) / 100
     return true, mult
+end
+
+local function resolveUnitStats(unit)
+    if _getStats ~= nil then
+        local pid = _getHeroPid ~= nil and _getHeroPid(unit) or Entity.getHeroPid(unit)
+        if pid ~= nil then
+            return _getStats(pid)
+        end
+    end
+    if AttrManager.sourceCount(unit) > 0 then
+        return AttrManager.getTotal(unit)
+    end
+    local pid = (_getHeroPid ~= nil and _getHeroPid(unit)) or Entity.getHeroPid(unit)
+    if pid ~= nil then
+        return AttrManager.getTotal(pid)
+    end
+    return nil
+end
+
+---法术暴击判定（每次施法判定一次，成功则放大整次技能伤害；零装备依赖）
+---@param hero unit 施法英雄
+---@param fx number|nil 提示文字位置 X
+---@param fy number|nil 提示文字位置 Y
+---@return number 暴击倍率（未触发返回 1）
+function Damage.rollSpellCrit(hero, fx, fy)
+    if hero == nil or Match.isOver() then
+        return 1
+    end
+    if _spellCritRoller ~= nil then
+        return _spellCritRoller(hero, fx, fy)
+    end
+    local s = resolveUnitStats(hero)
+    if s == nil or (s.spellCrit or 0) <= 0 or math.random(10000) > s.spellCrit * 100 then
+        return 1
+    end
+    local mult = (_baseCritDamage + (s.spellCritDmg or 0)) / 100
+    local x, y = fx, fy
+    if x == nil then
+        x, y = Bridge.Unit.getXY(hero)
+    end
+    Bridge.Effect.floatText("法术暴击!", x, y, { r = 80, g = 170, b = 255, size = 0.036, lifespan = 2.0 })
+    return mult
 end
 
 ---吸血结算（按实际伤害比例回复）
@@ -148,8 +215,11 @@ local function runPipeline(ctx)
     end
     local amount = ctx.amount
 
-    -- 2) 元素反应：融化 x2 / 灵息 +15%（无附着时倍率为 1；反应触发时内部派发 ON_ELEMENT_REACT）
-    local mult = Elements.beforeDamage(ctx.target, ctx.element, ctx.source)
+    -- 2) 元素反应（可选插件；未装配时倍率为 1）
+    local mult = 1
+    if _elementHandler ~= nil and type(_elementHandler.beforeDamage) == "function" then
+        mult = _elementHandler.beforeDamage(ctx.target, ctx.element, ctx.source) or 1
+    end
     ctx.mult = mult
     amount = amount * mult
 
@@ -157,10 +227,10 @@ local function runPipeline(ctx)
     local physCrit = false
     if ctx.spellCritMult ~= nil and ctx.spellCritMult ~= 1 then
         amount = amount * ctx.spellCritMult -- 法术暴击：调用方整次施法 roll 一次
-    elseif ctx.damageType == Damage.TYPE_PHYSICAL and _getStats ~= nil and _getHeroPid ~= nil then
-        local pid = _getHeroPid(ctx.source)
-        if pid ~= nil then
-            local triggered, critMult = Damage.rollPhysicalCrit(_getStats(pid))
+    elseif ctx.damageType == Damage.TYPE_PHYSICAL then
+        local stats = resolveUnitStats(ctx.source)
+        if stats ~= nil then
+            local triggered, critMult = Damage.rollPhysicalCrit(stats)
             if triggered then
                 physCrit = true
                 amount = amount * critMult
@@ -180,7 +250,9 @@ local function runPipeline(ctx)
     end
 
     -- 5) 元素附着（反应已消耗旧附着时，本次元素仍会附着）
-    Elements.afterDamage(ctx.target, ctx.element)
+    if _elementHandler ~= nil and type(_elementHandler.afterDamage) == "function" then
+        _elementHandler.afterDamage(ctx.target, ctx.element)
+    end
 
     return amount
 end

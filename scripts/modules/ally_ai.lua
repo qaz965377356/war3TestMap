@@ -9,6 +9,9 @@ local Config = require "config.init"
 local Defense = require "modules.defense"
 local UiSync = require "core.ui_sync"
 local Damage = require "core.damage_pipeline"
+local Entity = require "core.entity"
+local EventBus = require "core.event_bus"
+local BuffManager = require "core.buff_manager"
 
 ---@class GameAITeam
 local AITeam = {}
@@ -152,8 +155,8 @@ function AITeam.refreshFighterStats(rec, fillLife)
     local growArmor = growth ~= nil and math.floor(wave / 2) * (growth.armorPer2Wave or 0) or 0
     -- 霍克钢铁阵线 / 全军总攻对军团的乘数（平衡数值集中在 config/balance_cfg）
     local HawkeBal = require("config.balance_cfg").hawke
-    local presence = Defense.state.hawkePresence == true
-    local rallying = (Defense.state.hawkeRallyTicks or 0) > 0
+    local presence = (Entity.getGlobal("hawkePresence") == true) or (Defense.state.hawkePresence == true)
+    local rallying = ((Entity.getGlobal("hawkeRallyTicks") or Defense.state.hawkeRallyTicks or 0) > 0)
 
     if stats.damage ~= nil then
         local dmg = stats.damage + growDmg + levels.atk * atkCfg.per + (talentArmy.atk or 0) + (shop.atk or 0)
@@ -261,14 +264,23 @@ local function spawnRecord(rec)
     Bridge.Unit.issueMove(unit, Config.base.x + pt.x + rec.offsetX, Config.base.y + pt.y + rec.offsetY)
 end
 
----统计并接管空玩家位
+---统计并按真人人数接管空玩家位（多人减少 AI 队友数量）
 ---@return player[] AI 玩家列表, player[] 在线人类
 local function setupAIPlayers()
     local humans = Bridge.Player.activeUsers()
     local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
+    local aiByUsers = Config.aiCountByUsers or {}
+    local humanCount = math.max(1, math.min(SLOT_COUNT, #humans))
+    local wantAI = aiByUsers[humanCount]
+    if wantAI == nil then
+        wantAI = math.max(0, 3 - humanCount)
+    end
     local aiList = {}
 
     for i = 0, SLOT_COUNT - 1 do
+        if #aiList >= wantAI then
+            break
+        end
         local p = Bridge.Player.get(i)
         if not isUserSlot(p) then
             pcall(Bridge.Player.setController, p, Bridge.CONST.MAP_CONTROL_COMPUTER)
@@ -1008,6 +1020,27 @@ function AITeam.init()
     UiSync.register("tacticHold", function(p) AITeam.ExecuteTactic("hold", p) end)
     UiSync.register("tacticPush", function(p) AITeam.ExecuteTactic("push_all", p) end)
     UiSync.register("tacticVolley", function(p) AITeam.ExecuteTactic("volley", p) end)
+
+    EventBus.on("ON_ALLY_BUFF_CHANGED", function()
+        AITeam.refreshAllFighters()
+    end)
+    EventBus.on("ON_HAWKE_RALLY_SYNC", function(ctx)
+        if type(ctx) ~= "table" then
+            return
+        end
+        AITeam.forEachFighter(function(rec)
+            local u = rec.unit
+            if u ~= nil and u ~= 0 and Bridge.Unit.isAlive(u) then
+                if ctx.action == "apply" then
+                    if BuffManager.get(u, "hawke_rally") == nil then
+                        BuffManager.apply(u, { key = "hawke_rally", duration = ctx.remain or 10 })
+                    end
+                elseif ctx.action == "remove" then
+                    BuffManager.remove(u, "hawke_rally")
+                end
+            end
+        end)
+    end)
 
     Bridge.Log.info("[AITeam] 已为", #aiList, "个空玩家位补充 AI 队友，共", #_records, "个守卫（在线人类", #humans, "人）")
 end

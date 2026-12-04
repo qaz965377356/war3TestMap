@@ -89,16 +89,15 @@ local fx = {
 local player = { forEachUser = function(fn) for i = 1, #roster do fn(i, i-1) end end }
 package.loaded['xg.init'] = { Util = util, Event = require 'xg.event', Unit = require 'xg.unit', Player = player,
     Effect = fx, Timer = timer, Log = log, jass = native, japi = japi }
-package.loaded['modules.defense'] = { state = { isGameOver = false } }
-package.loaded['modules.equip_system'] = { rollSpellCrit = function() rolls = rolls + 1; return 1 end }
-package.loaded['modules.hero_system'] = { get = function(p) return roster[p] end }
-local cfg, bus = require 'config.init', require 'core.event_bus'
+local cfg, bus, entity = require 'config.init', require 'core.event_bus', require 'core.entity'
 local buffs, damage, cd = require 'core.buff_manager', require 'core.damage_pipeline', require 'core.cdr_manager'
+require 'core.element_system'
 local skills = require 'modules.skills'
 local contexts, casts = {}, {}
 bus.on('ON_DAMAGE_POST', function(ctx) contexts[#contexts + 1] = ctx end)
 bus.on('ON_SPELL_CAST', function(ctx) casts[#casts + 1] = ctx end)
 damage.bind(nil, nil, nil, function(on) guard = on end)
+damage.setSpellCritRoller(function() rolls = rolls + 1; return 1 end)
 cd.bind(function() return { cdr = cdr } end, function(u) return u.hero and u.owner - 1 or nil end)
 skills.init(); buffs.init(); cd.init()
 local function unit(id, x, y, owner)
@@ -241,6 +240,7 @@ end)
 check('selection and command card: instance-only label, including A001 CDR remount', function()
     local hero, other = unit('Hmkg', 0, 0, 1), unit('Hpal', 1800, 0, 2)
     roster = {hero, other}
+    entity.bindHero(0, hero); entity.bindHero(1, other)
     local option
     for _, o in ipairs(cfg.heroSelect.options) do if o.id == 'Hmkg' then option = o end end
     assert(option and option.desc:find('Q', 1, true) and option.desc:find('直线', 1, true), 'selection still hides true Q')
@@ -255,6 +255,7 @@ end)
 check('KK tooltip functions unavailable: selection and gameplay still work', function()
     local hero, t = unit('Hmkg', 0, 0, 1), unit('hfoo', 120, 0, 2)
     roster = {hero}
+    entity.bindHero(0, hero)
     japi.DzSetUnitAbilityArt, japi.DzSetUnitAbilityTip, japi.DzSetUnitAbilityUberTip = nil, nil, nil
     bus.emitWaveState(1, 'prepare', {}, 20); cast(hero, 700, 0); advance(1)
     assert(next(hero.card) == nil and count(hits, t) == 1 and not t.paused)

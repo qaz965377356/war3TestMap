@@ -7,18 +7,61 @@
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
 local Match = require "core.match_state"
-local SkillsConfig = require "config.skills_cfg"
-local ItemsConfig = require "config.items_cfg"
+local AttrManager = require "core.attr_manager"
+local Entity = require "core.entity"
 
 ---@class CdrManager
 local CdrManager = {}
 
----@type fun(pid:integer):table|nil 属性聚合器（equip_system.init 注入 buildStats）
+---@type fun(pid:integer):table|nil 属性聚合器
 local _getStats = nil
----@type fun(hero:unit):integer|nil 英雄->玩家索引（equip_system 注入）
+---@type fun(hero:unit):integer|nil 英雄->玩家索引
 local _getHeroPid = nil
+---@type table<string, number>|nil 基础冷却表
+local _skillCooldowns = nil
+local _maxCdr = 40
 
----由 equip_system.init 注入属性查询通道
+---配置冷却表与 CDR 上限（由模式或技能包注入）
+---@param opts { skillCooldowns:table<string, number>|nil, maxCdr:number|nil }
+function CdrManager.configure(opts)
+    if type(opts) ~= "table" then
+        return
+    end
+    if type(opts.skillCooldowns) == "table" then
+        _skillCooldowns = opts.skillCooldowns
+    end
+    if type(opts.maxCdr) == "number" then
+        _maxCdr = opts.maxCdr
+    end
+end
+
+---动态注册单个技能的基础冷却
+---@param idStr string
+---@param cooldown number
+function CdrManager.registerCooldown(idStr, cooldown)
+    if type(idStr) ~= "string" or type(cooldown) ~= "number" then
+        return
+    end
+    if _skillCooldowns == nil then
+        _skillCooldowns = {}
+    end
+    _skillCooldowns[idStr] = cooldown
+end
+
+local function lookupCooldown(idStr)
+    if _skillCooldowns ~= nil and _skillCooldowns[idStr] ~= nil then
+        return _skillCooldowns[idStr]
+    end
+    -- 仅当未显式 configure 时兼容旧配置（避免 core 层静态绑定业务 config）
+    local loader = require
+    local ok, cfg = pcall(loader, "config.skills_cfg")
+    if ok and type(cfg) == "table" and type(cfg.skillCooldowns) == "table" then
+        return cfg.skillCooldowns[idStr]
+    end
+    return nil
+end
+
+---注入属性查询通道
 ---@param getStats fun(pid:integer):table
 ---@param getHeroPid fun(hero:unit):integer|nil
 function CdrManager.bind(getStats, getHeroPid)
@@ -30,14 +73,18 @@ end
 local _plans = {}
 
 ---读取英雄当前 CDR 百分比（含上限截断）
----@param pid integer
----@return number cdr 0~maxCooldownReduction
-function CdrManager.getHeroCdr(pid)
-    if _getStats == nil or pid == nil then
+---@param target any pid 或 unit
+---@return number cdr 0~maxCdr
+function CdrManager.getHeroCdr(target)
+    if target == nil then
         return 0
     end
-    local s = _getStats(pid)
-    return math.min(s.cdr or 0, ItemsConfig.maxCooldownReduction)
+    if _getStats ~= nil then
+        local s = _getStats(target)
+        return math.min((s and s.cdr) or 0, _maxCdr)
+    end
+    local s = AttrManager.getTotal(target)
+    return math.min((s and s.cdr) or 0, _maxCdr)
 end
 
 ---初始化：施法监听 + CDR 重挂计划 + 施法事件派发
@@ -45,10 +92,10 @@ function CdrManager.init()
     Bridge.Event.onSpellEffect(nil, function(caster, abilId)
         if Match.isOver() then return end
         local idStr = Bridge.Util.id2s(abilId)
-        local baseCd = SkillsConfig.skillCooldowns[idStr]
-        local pid = _getHeroPid ~= nil and _getHeroPid(caster) or nil
+        local baseCd = lookupCooldown(idStr)
+        local pid = (_getHeroPid ~= nil and _getHeroPid(caster)) or Entity.getHeroPid(caster)
 
-        -- 派发 ON_SPELL_CAST（施法联动天赋 / 白板技能派发 / 统计的统一挂点）
+        -- 派发 ON_SPELL_CAST（施法联动天赋 / 遗物 / 白板技能派发 / 统计的统一挂点）
         EventBus.emit("ON_SPELL_CAST", {
             caster = caster,
             abilityId = abilId,
@@ -58,10 +105,17 @@ function CdrManager.init()
         })
 
         -- CDR 兜底：仅对已知基础冷却的自定义技能生效
-        if pid == nil or baseCd == nil or Match.isOver() then
+        if baseCd == nil or Match.isOver() then
             return
         end
-        local cdr = CdrManager.getHeroCdr(pid)
+        local cdr = 0
+        if pid ~= nil and _getStats ~= nil then
+            cdr = CdrManager.getHeroCdr(pid)
+        elseif AttrManager.sourceCount(caster) > 0 then
+            cdr = CdrManager.getHeroCdr(caster)
+        elseif pid ~= nil then
+            cdr = CdrManager.getHeroCdr(pid)
+        end
         if cdr <= 0 then
             return
         end

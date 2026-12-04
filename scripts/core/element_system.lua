@@ -22,32 +22,37 @@ local KEY_ATTACH = "element_attach"
 local KEY_ICD    = "element_react_icd"
 local KEY_FROZEN = "element_frozen"
 
----元素定义（显示名 / 颜色 / 头顶与周身常驻绑定模型；均为 1.27a MPQ 已验证路径）
+---元素定义（显示名 / 颜色 / 定制 3D 头顶徽记与轻量化周身缠绕/武器附魔模型）
 local ELEMENTS = {
     fire = {
         name = "火", color = "ff6a3d", tag = "[火]",
-        overheadFx = [[Abilities\Weapons\PhoenixMissile\Phoenix_Missile.mdx]],
-        bodyFx     = [[Abilities\Spells\Other\ImmolationRed\ImmolationRedTarget.mdl]],
+        overheadFx = [[elements\models\ElementMarkFire.mdx]],
+        bodyFx     = [[elements\models\ElementEnchantFire.mdx]],
+        enchantFx  = [[elements\models\ElementEnchantFire.mdx]],
     },
     frost = {
         name = "冰", color = "7ad8ff", tag = "[冰]",
-        overheadFx = [[Abilities\Weapons\FrostWyrm\FrostWyrmMissile.mdl]],
-        bodyFx     = [[Abilities\Spells\Undead\FrostArmor\FrostArmorTarget.mdl]],
+        overheadFx = [[elements\models\ElementMarkFrost.mdx]],
+        bodyFx     = [[elements\models\ElementEnchantFrost.mdx]],
+        enchantFx  = [[elements\models\ElementEnchantFrost.mdx]],
     },
     water = {
         name = "水", color = "4fa8ff", tag = "[水]",
-        overheadFx = [[Abilities\Weapons\WaterElementalMissile\WaterElementalMissile.mdl]],
-        bodyFx     = [[Abilities\Spells\Human\ManaShield\ManaShieldCaster.mdl]],
+        overheadFx = [[elements\models\ElementMarkWater.mdx]],
+        bodyFx     = [[elements\models\ElementEnchantWater.mdx]],
+        enchantFx  = [[elements\models\ElementEnchantWater.mdx]],
     },
     thunder = {
         name = "雷", color = "ffe45c", tag = "[雷]",
-        overheadFx = [[Abilities\Spells\Orc\Purge\PurgeBuffTarget.mdl]],
-        bodyFx     = [[Abilities\Spells\Orc\LightningShield\LightningShieldTarget.mdl]],
+        overheadFx = [[elements\models\ElementMarkThunder.mdx]],
+        bodyFx     = [[elements\models\ElementEnchantThunder.mdx]],
+        enchantFx  = [[elements\models\ElementEnchantThunder.mdx]],
     },
     light = {
         name = "光", color = "fff3b0", tag = "[光]",
-        overheadFx = [[Abilities\Spells\Human\InnerFire\InnerFireTarget.mdl]],
-        bodyFx     = [[Abilities\Spells\Human\Brilliance\Brilliance.mdl]],
+        overheadFx = [[elements\models\ElementMarkLight.mdx]],
+        bodyFx     = [[elements\models\ElementEnchantLight.mdx]],
+        enchantFx  = [[elements\models\ElementEnchantLight.mdx]],
     },
 }
 
@@ -106,9 +111,18 @@ local REACTIONS = {
 }
 
 local REACTION_NEUTRAL_FX = [[Abilities\Spells\Human\HolyBolt\HolyBoltSpecialArt.mdx]]
+local REACTION_BURST_FX = [[elements\models\ElementReactBurst.mdx]]
 
 Elements.ELEMENTS = ELEMENTS
 Elements.REACTIONS = REACTIONS
+
+---查询指定元素对应的武器/周身附魔特效路径
+---@param element string|nil
+---@return string|nil
+function Elements.getEnchantFx(element)
+    local def = element ~= nil and ELEMENTS[element] or nil
+    return def ~= nil and def.enchantFx or nil
+end
 
 local function hexToRgb(hex)
     return tonumber(string.sub(hex, 1, 2), 16) or 255,
@@ -229,6 +243,7 @@ function Elements.beforeDamage(target, element, source)
 
     if el == "none" then
         consumeBuff(target)
+        Bridge.Effect.timed(REACTION_BURST_FX, x, y, 0.85, 1.15, { core = true })
         Bridge.Effect.timed(REACTION_NEUTRAL_FX, x, y, 1.0, 1.5, { core = true })
         Bridge.Effect.floatText(string.format("【灵息 x%.2f】%s!", NEUTRAL_MULT, attachName), x, y,
             { r = 255, g = 240, b = 150, size = 0.028, z = 66, lifespan = 2.1, vy = 0.04 })
@@ -244,6 +259,7 @@ function Elements.beforeDamage(target, element, source)
         return 1
     end
     consumeBuff(target)
+    Bridge.Effect.timed(REACTION_BURST_FX, x, y, 0.85, 1.35, { core = true })
     Bridge.Effect.timed(reaction.fx, x, y, 1.2, 1.9, { core = true })
     if reaction.fx2 ~= nil then
         Bridge.Effect.timed(reaction.fx2, x, y, 1.0, 1.4, { core = true })
@@ -300,9 +316,29 @@ function Elements.getBuff(target)
     return getAttached(target)
 end
 
+---启用元素系统并挂接到伤害管线
+function Elements.enable()
+    local ok, Damage = pcall(require, "core.damage_pipeline")
+    if ok and type(Damage) == "table" and type(Damage.setElementHandler) == "function" then
+        Damage.setElementHandler(Elements)
+    end
+end
+
+---从伤害管线卸载元素系统
+function Elements.disable()
+    local ok, Damage = pcall(require, "core.damage_pipeline")
+    if ok and type(Damage) == "table" and type(Damage.setElementHandler) == "function" then
+        Damage.setElementHandler(nil)
+    end
+end
+
 function Elements.init()
     BuffManager.init()
+    Elements.enable()
     Bridge.Log.info("[Elements] 元素反应已启用：火/冰/水/雷/光 常驻头顶/周身附着 + 双层反应爆发")
 end
+
+-- 加载即自动向伤害管线挂接适配器（不加载本模块时，伤害管线默认无元素系统）
+Elements.enable()
 
 return Elements

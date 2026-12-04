@@ -2,16 +2,14 @@
 ---白板通魔 + Lua 蓝图技能（A013~A016）+ 可见被动（A027 元素共鸣）。
 ---核心机制：头顶常驻当前元素法球；W 切换当前元素（火→冰→雷），反应触发共鸣叠层（每层 +1.2%CDR +1.8%法爆，
 ---上限 10 层，经源追踪属性池挂载），共鸣达 5/10 层充能棱镜（R 消耗 2 棱镜升级三元素连射天象）。
----专属微件数据：Defense.state.heroSpec[pid].vela = { element, resonance, prism }
+---专属微件数据：Entity.ensureHeroSpec(pid, "vela", ...) = { element, resonance, prism }
 
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
-local Config = require "config.init"
-local Defense = require "modules.defense"
-local Equipment = require "modules.equip_system"
+local Match = require "core.match_state"
+local Entity = require "core.entity"
 local Damage = require "core.damage_pipeline"
 local AttrManager = require "core.attr_manager"
-local Elements = require "core.element_system"
 
 ---@class HeroVela
 local Vela = {}
@@ -113,6 +111,18 @@ local function syncElementIcons(hero, element)
     Bridge.setAbilityArt(hero, Bridge.Util.s2id(ABIL.e), icons.e)
 end
 
+local function resolveHeroPid(hero)
+    if hero == nil or hero == 0 then
+        return nil
+    end
+    local pid = Entity.getHeroPid(hero)
+    if pid ~= nil then
+        return pid
+    end
+    local owner = Bridge.Player.owner(hero)
+    return owner ~= nil and Bridge.Player.idOf(owner) or nil
+end
+
 ---同步挂载当前元素法球到维拉头顶/武器
 ---@param hero unit|nil
 ---@param element string|nil
@@ -122,7 +132,7 @@ function Vela.syncOrb(hero, element)
         return
     end
     clearVelaOrb(hero)
-    local pid = Equipment.getHeroPid(hero)
+    local pid = resolveHeroPid(hero)
     local el = element or (pid ~= nil and Vela.getState(pid).element) or "fire"
     syncElementIcons(hero, el)
     local model = ELEMENT_ORB_FX[el] or ELEMENT_ORB_FX.fire
@@ -133,11 +143,7 @@ end
 ---@param pid integer
 ---@return table
 function Vela.getState(pid)
-    Defense.state.heroSpec = Defense.state.heroSpec or {}
-    Defense.state.heroSpec[pid] = Defense.state.heroSpec[pid] or {}
-    Defense.state.heroSpec[pid].vela = Defense.state.heroSpec[pid].vela
-        or { element = ELEMENT_CYCLE[1], resonance = 0, prism = 0 }
-    return Defense.state.heroSpec[pid].vela
+    return Entity.ensureHeroSpec(pid, "vela", { element = ELEMENT_CYCLE[1], resonance = 0, prism = 0 })
 end
 
 ---把共鸣层数写入源追踪属性池
@@ -146,17 +152,15 @@ local function applyResonanceAttrs(pid, resonance)
         cdr = math.floor(resonance * RESONANCE_CDR_PER * 10) / 10,
         spellCrit = math.floor(resonance * RESONANCE_SPELLCRIT_PER * 10) / 10,
     })
-    Equipment.applyHeroStats(pid)
+    AttrManager.recalc(pid)
 end
 
 ---维拉被动：元素反应共鸣（全场反应均计数，限维拉在场）
 local function onElementReact(ctx)
     local _ = ctx
-    local HeroReg = require "modules.hero_system"
-    local widgets = Defense.state.heroSpecWidget or {}
-    for pid = 0, 3 do
-        if widgets[pid] == "vela" then
-            local h = HeroReg.get(Bridge.Player.get(pid))
+    local function handlePid(pid)
+        if Entity.getHeroSpecWidget(pid) == "vela" then
+            local h = Entity.getHero(pid)
             if h ~= nil and Bridge.Unit.isAlive(h) then
                 local st = Vela.getState(pid)
                 if st.resonance < MAX_RESONANCE then
@@ -173,6 +177,16 @@ local function onElementReact(ctx)
             end
         end
     end
+    if type(Bridge.Player.activeUsers) == "function" then
+        local users = Bridge.Player.activeUsers()
+        for i = 1, #users do
+            handlePid(Bridge.Player.idOf(users[i]))
+        end
+    elseif type(Bridge.Player.forEachUser) == "function" then
+        Bridge.Player.forEachUser(function(_, pid)
+            handlePid(pid)
+        end)
+    end
 end
 
 local function playHitEffect(element, targets, attachPoint)
@@ -184,12 +198,12 @@ end
 ---Q：元素裂弹（六符文环 + 元素绽放 + 原版中心爆裂 + 限量命中火花）
 local function castElementBurst(caster, tx, ty)
     local owner = Bridge.Player.owner(caster)
-    local pid = Equipment.getHeroPid(caster)
+    local pid = resolveHeroPid(caster)
     local st = pid ~= nil and Vela.getState(pid) or nil
     local element = st ~= nil and st.element or "fire"
     local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
     local intVal = math.max(0, Bridge.Hero.getInt(caster, true) or 0)
-    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local critMult = Damage.rollSpellCrit(caster, tx, ty)
     local dmg = 135 + lv * 24 + intVal * 2.6
 
     pcall(Bridge.Unit.setAnimation, caster, "spell")
@@ -218,7 +232,7 @@ end
 
 ---W：灵枢切换（火 → 冰 → 雷循环 + 符文环 + 小型元素绽放 + 同步图标与法球）
 local function castElementShift(caster)
-    local pid = Equipment.getHeroPid(caster)
+    local pid = resolveHeroPid(caster)
     if pid == nil then
         return
     end
@@ -246,12 +260,12 @@ end
 ---E：共鸣新星（外圈收缩 + 元素绽放 + 中心重爆 + 聚怪牵引）
 local function castResonanceNova(caster)
     local owner = Bridge.Player.owner(caster)
-    local pid = Equipment.getHeroPid(caster)
+    local pid = resolveHeroPid(caster)
     local st = pid ~= nil and Vela.getState(pid) or nil
     local element = st ~= nil and st.element or "fire"
     local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
     local intVal = math.max(0, Bridge.Hero.getInt(caster, true) or 0)
-    local critMult = Equipment.rollSpellCrit(caster)
+    local critMult = Damage.rollSpellCrit(caster)
     local dmg = 105 + lv * 18 + intVal * 2.2
     local cx, cy = Bridge.Unit.getXY(caster)
 
@@ -291,11 +305,11 @@ end
 ---R：棱镜天象（八点星阵 + 天柱 + 元素绽放/爆裂 + 地爆）
 local function castPrismStorm(caster, tx, ty)
     local owner = Bridge.Player.owner(caster)
-    local pid = Equipment.getHeroPid(caster)
+    local pid = resolveHeroPid(caster)
     local st = pid ~= nil and Vela.getState(pid) or nil
     local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
     local intVal = math.max(0, Bridge.Hero.getInt(caster, true) or 0)
-    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local critMult = Damage.rollSpellCrit(caster, tx, ty)
     local empowered = st ~= nil and st.prism >= 2
     if empowered and st ~= nil then
         st.prism = st.prism - 2
@@ -315,7 +329,7 @@ local function castPrismStorm(caster, tx, ty)
     for w = 1, #waves do
         local element = waves[w]
         Bridge.Timer.after(0.35 * (w - 1), function()
-            if Defense.state.isGameOver then
+            if Match.isOver() then
                 return
             end
             Bridge.Effect.timed(ELEMENT_PILLAR_FX[element] or ELEMENT_PILLAR_FX.fire, tx, ty, 1.1, 2.0, { core = true })

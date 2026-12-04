@@ -8,11 +8,10 @@
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
 local Match = require "core.match_state"
+local Entity = require "core.entity"
 local Damage = require "core.damage_pipeline"
 local BuffManager = require "core.buff_manager"
 local AttrManager = require "core.attr_manager"
-local Defense = require "modules.defense"
-local Equipment = require "modules.equip_system"
 
 ---@class HeroWarlord
 local Warlord = {}
@@ -75,8 +74,9 @@ local function heroPidOf(u)
     if u == nil or u == 0 then
         return nil
     end
-    if type(Equipment) == "table" and type(Equipment.getHeroPid) == "function" then
-        return Equipment.getHeroPid(u)
+    local pid = Entity.getHeroPid(u)
+    if pid ~= nil then
+        return pid
     end
     local owner = Bridge.Player.owner(u)
     if owner == nil then
@@ -86,28 +86,24 @@ local function heroPidOf(u)
 end
 
 local function isGameEnded()
-    return Match.isOver() or Defense.state.isGameOver == true
+    return Match.isOver()
 end
 
 local function isWarlordActiveForPid(pid)
     if pid == nil then
         return false
     end
-    local w = Defense.state.heroSpecWidget
-    if w ~= nil and w[pid] == "warlord" then
+    if Entity.getHeroSpecWidget(pid) == "warlord" then
         return true
     end
-    local pk = Defense.state.heroPassiveKey
-    return pk ~= nil and pk[pid] == "warlord"
+    return Entity.getHeroPassiveKey(pid) == "warlord"
 end
 
 ---读取破军状态栏数据（HUD 微件数据源）
 ---@param pid integer
 ---@return table
 function Warlord.getState(pid)
-    Defense.state.heroSpec = Defense.state.heroSpec or {}
-    Defense.state.heroSpec[pid] = Defense.state.heroSpec[pid] or {}
-    Defense.state.heroSpec[pid].warlord = Defense.state.heroSpec[pid].warlord or {
+    return Entity.ensureHeroSpec(pid, "warlord", {
         tiers = 0,
         drPct = 0,
         ampPct = 0,
@@ -117,8 +113,7 @@ function Warlord.getState(pid)
         charging = false,
         chargeRatio = 0,
         chargeTier = 1,
-    }
-    return Defense.state.heroSpec[pid].warlord
+    })
 end
 
 local function getHeroPower(caster)
@@ -234,7 +229,7 @@ local function syncBloodState(pid, hero)
         else
             AttrManager.removeSource(pid, ATTR_BLOOD)
         end
-        Equipment.applyHeroStats(pid)
+        AttrManager.recalc(pid)
     end
 
     if hero ~= nil and hero ~= 0 and Bridge.Unit.isAlive(hero) then
@@ -300,7 +295,7 @@ local function cleanupSessions(hero)
         _chargeState[hero] = nil
         destroyFxList(cst.fx)
         safeSetTimeScale(hero, 1.0)
-        local pid = Equipment.getHeroPid(hero)
+        local pid = heroPidOf(hero)
         if pid ~= nil then
             local st = Warlord.getState(pid)
             st.charging = false
@@ -333,7 +328,7 @@ end
 -- WL2: Q 断岳蓄力斩（可随时打断的三档蓄力）
 ------------------------------------------------------------------
 local function updateChargeVisuals(cst, tier, ratio)
-    local pid = Equipment.getHeroPid(cst.caster)
+    local pid = heroPidOf(cst.caster)
     if pid ~= nil then
         local st = Warlord.getState(pid)
         st.charging = true
@@ -358,7 +353,7 @@ local function abortCharge(caster)
     _chargeState[caster] = nil
     destroyFxList(cst.fx)
     safeSetTimeScale(caster, 1.0)
-    local pid = Equipment.getHeroPid(caster)
+    local pid = heroPidOf(caster)
     if pid ~= nil then
         local st = Warlord.getState(pid)
         st.charging = false
@@ -376,7 +371,7 @@ local function releaseCharge(caster, reason)
     _chargeState[caster] = nil
     destroyFxList(cst.fx)
 
-    local pid = Equipment.getHeroPid(caster)
+    local pid = heroPidOf(caster)
     if pid ~= nil then
         local st = Warlord.getState(pid)
         st.charging = false
@@ -720,7 +715,7 @@ function Warlord.castE(caster)
         return
     end
     local e = cfg().e
-    local pid = Equipment.getHeroPid(caster)
+    local pid = heroPidOf(caster)
     local lv, strVal = getHeroPower(caster)
     local curHp = math.max(1, Bridge.Unit.getHp(caster) or 1)
     local spend = math.min(math.max(0, curHp - 1), math.floor(curHp * e.hpCostPct))
@@ -779,7 +774,7 @@ function Warlord.castE(caster)
                 AttrManager.setSource(h.data.pid, ATTR_STANCE, {
                     armor = e.armor, leech = e.leech, spd = e.spd,
                 })
-                Equipment.applyHeroStats(h.data.pid)
+                AttrManager.recalc(h.data.pid)
                 syncBloodState(h.data.pid, h.target)
             end
         end,
@@ -794,7 +789,7 @@ function Warlord.castE(caster)
             safeSetScale(h.target, 1.0)
             if h.data.pid ~= nil then
                 AttrManager.removeSource(h.data.pid, ATTR_STANCE)
-                Equipment.applyHeroStats(h.data.pid)
+                AttrManager.recalc(h.data.pid)
                 syncBloodState(h.data.pid, h.target)
             end
         end,
@@ -1061,15 +1056,17 @@ function Warlord.init()
 
     EventBus.on("ON_WAVE_STATE", function(wave, phase)
         if wave == 1 and phase == "prepare" then
-            local okHero, Hero = pcall(require, "modules.hero_system")
-            if okHero and type(Hero) == "table" and type(Hero.get) == "function" then
-                Bridge.Player.forEachUser(function(p)
-                    local h = Hero.get(p)
-                    if isWarlordUnit(h) then
-                        labelHero(h)
-                    end
-                end)
-            end
+            Bridge.Player.forEachUser(function(_, pid)
+                local h = Entity.getHero(pid)
+                if isWarlordUnit(h) then
+                    labelHero(h)
+                end
+            end)
+        end
+    end)
+    EventBus.on("ON_HERO_CREATED", function(ctx)
+        if ctx ~= nil and isWarlordUnit(ctx.hero) then
+            labelHero(ctx.hero)
         end
     end)
 
@@ -1094,17 +1091,23 @@ function Warlord.init()
         if isGameEnded() then
             return false
         end
-        local okHero, Hero = pcall(require, "modules.hero_system")
-        if not okHero or type(Hero) ~= "table" or type(Hero.get) ~= "function" then
-            return
-        end
-        for pid = 0, 3 do
+        local function tickPid(pid)
             if isWarlordActiveForPid(pid) then
-                local hero = Hero.get(Bridge.Player.get(pid))
+                local hero = Entity.getHero(pid)
                 if hero ~= nil then
                     syncBloodState(pid, hero)
                 end
             end
+        end
+        if type(Bridge.Player.activeUsers) == "function" then
+            local users = Bridge.Player.activeUsers()
+            for i = 1, #users do
+                tickPid(Bridge.Player.idOf(users[i]))
+            end
+        elseif type(Bridge.Player.forEachUser) == "function" then
+            Bridge.Player.forEachUser(function(_, pid)
+                tickPid(pid)
+            end)
         end
     end)
 

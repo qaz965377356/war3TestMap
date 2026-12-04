@@ -9,11 +9,10 @@
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
 local Match = require "core.match_state"
+local Entity = require "core.entity"
 local Damage = require "core.damage_pipeline"
 local BuffManager = require "core.buff_manager"
 local AttrManager = require "core.attr_manager"
-local Defense = require "modules.defense"
-local Equipment = require "modules.equip_system"
 local Skills = require "modules.skills"
 
 ---@class HeroDragonKnight
@@ -85,7 +84,7 @@ local function skillsCfg()
 end
 
 local function isGameEnded()
-    return Match.isOver() or Defense.state.isGameOver == true
+    return Match.isOver()
 end
 
 local function isDragonKnightUnit(u)
@@ -100,11 +99,9 @@ local function heroPidOf(u)
     if u == nil or u == 0 then
         return nil
     end
-    if type(Equipment) == "table" and type(Equipment.getHeroPid) == "function" then
-        local pid = Equipment.getHeroPid(u)
-        if pid ~= nil then
-            return pid
-        end
+    local pid = Entity.getHeroPid(u)
+    if pid ~= nil then
+        return pid
     end
     local owner = Bridge.Player.owner(u)
     if owner == nil then
@@ -117,12 +114,10 @@ local function isDragonKnightActiveForPid(pid)
     if pid == nil then
         return false
     end
-    local w = Defense.state.heroSpecWidget
-    if w ~= nil and w[pid] == "dragonknight" then
+    if Entity.getHeroSpecWidget(pid) == "dragonknight" then
         return true
     end
-    local pk = Defense.state.heroPassiveKey
-    return pk ~= nil and pk[pid] == "dragonknight"
+    return Entity.getHeroPassiveKey(pid) == "dragonknight"
 end
 
 local function ensureSession(hero)
@@ -148,9 +143,7 @@ end
 ---@param pid integer
 ---@return table
 function DragonKnight.getState(pid)
-    Defense.state.heroSpec = Defense.state.heroSpec or {}
-    Defense.state.heroSpec[pid] = Defense.state.heroSpec[pid] or {}
-    Defense.state.heroSpec[pid].dragonknight = Defense.state.heroSpec[pid].dragonknight or {
+    return Entity.ensureHeroSpec(pid, "dragonknight", {
         isDragon = false,
         manaPct = 100,
         canTransform = true,
@@ -160,8 +153,7 @@ function DragonKnight.getState(pid)
         shieldRemain = 0,
         shieldMax = 0,
         domainActive = false,
-    }
-    return Defense.state.heroSpec[pid].dragonknight
+    })
 end
 
 local function customYaw(worldDeg)
@@ -506,7 +498,7 @@ local function exitDragonForm(hero, reason)
     syncFormAbilities(hero, false)
 
     if pid ~= nil then
-        Equipment.applyHeroStats(pid)
+        AttrManager.recalc(pid)
     end
     if Bridge.Unit.isAlive(hero) then
         local newMaxHp = math.max(1, Bridge.Unit.getMaxHp(hero) or 1)
@@ -568,7 +560,7 @@ local function enterDragonForm(hero)
     syncFormAbilities(hero, true)
 
     if pid ~= nil then
-        Equipment.applyHeroStats(pid)
+        AttrManager.recalc(pid)
     end
     local newMaxHp = math.max(1, Bridge.Unit.getMaxHp(hero) or 1)
     Bridge.Unit.setHp(hero, math.max(1, newMaxHp * hpRatio))
@@ -909,7 +901,7 @@ function DragonKnight.castHumanE(caster)
                     aspd = he.aspd,
                     spd = he.spd,
                 })
-                Equipment.applyHeroStats(pid)
+                AttrManager.recalc(pid)
             end
         end,
         onTick = function(h)
@@ -929,7 +921,7 @@ function DragonKnight.castHumanE(caster)
             end
             if pid ~= nil then
                 AttrManager.removeSource(pid, ATTR_SCALE)
-                Equipment.applyHeroStats(pid)
+                AttrManager.recalc(pid)
                 syncHudState(pid, caster)
             end
         end,
@@ -997,14 +989,14 @@ function DragonKnight.castDragonE(caster)
                             aspd = de.allyAspd,
                             armor = de.allyArmor,
                         })
-                        Equipment.applyHeroStats(allyPid)
+                        AttrManager.recalc(allyPid)
                     end
                 end,
                 onDetach = function()
                     _allyAuraHandles[ally] = nil
                     if allyPid ~= nil then
                         AttrManager.removeSource(allyPid, attrKey)
-                        Equipment.applyHeroStats(allyPid)
+                        AttrManager.recalc(allyPid)
                     end
                 end,
             })
@@ -1199,7 +1191,7 @@ local function stackFurnace(hero, pid)
                     aspd = nextStacks * p.furnaceAspdPerStack,
                     int = nextStacks * p.furnaceIntPerStack,
                 })
-                Equipment.applyHeroStats(pid)
+                AttrManager.recalc(pid)
             end
         end,
         onRefresh = function(h)
@@ -1209,13 +1201,13 @@ local function stackFurnace(hero, pid)
                     aspd = nextStacks * p.furnaceAspdPerStack,
                     int = nextStacks * p.furnaceIntPerStack,
                 })
-                Equipment.applyHeroStats(pid)
+                AttrManager.recalc(pid)
             end
         end,
         onDetach = function()
             if pid ~= nil then
                 AttrManager.removeSource(pid, ATTR_FURNACE)
-                Equipment.applyHeroStats(pid)
+                AttrManager.recalc(pid)
                 syncHudState(pid, hero)
             end
         end,
@@ -1437,17 +1429,23 @@ function DragonKnight.init()
             end
             return false
         end
-        local okHero, Hero = pcall(require, "modules.hero_system")
-        if not okHero or type(Hero) ~= "table" or type(Hero.get) ~= "function" then
-            return
-        end
-        for pid = 0, 3 do
+        local function tickPid(pid)
             if isDragonKnightActiveForPid(pid) then
-                local hero = Hero.get(Bridge.Player.get(pid))
+                local hero = Entity.getHero(pid)
                 if hero ~= nil and hero ~= 0 then
                     syncHudState(pid, hero)
                 end
             end
+        end
+        if type(Bridge.Player.activeUsers) == "function" then
+            local users = Bridge.Player.activeUsers()
+            for i = 1, #users do
+                tickPid(Bridge.Player.idOf(users[i]))
+            end
+        elseif type(Bridge.Player.forEachUser) == "function" then
+            Bridge.Player.forEachUser(function(_, pid)
+                tickPid(pid)
+            end)
         end
     end)
 

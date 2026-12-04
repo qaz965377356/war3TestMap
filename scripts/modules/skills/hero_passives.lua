@@ -9,8 +9,8 @@
 
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
-local Defense = require "modules.defense"
-local Equipment = require "modules.equip_system"
+local Match = require "core.match_state"
+local Entity = require "core.entity"
 local Damage = require "core.damage_pipeline"
 local BuffManager = require "core.buff_manager"
 local AttrManager = require "core.attr_manager"
@@ -22,23 +22,37 @@ local _inited = false
 local _galeHits = {} -- pid -> 0..3
 local _shieldFxByHero = {} -- unit -> effect handle
 
+local function forEachActivePid(fn)
+    if type(Bridge.Player.activeUsers) == "function" then
+        local users = Bridge.Player.activeUsers()
+        for i = 1, #users do
+            fn(Bridge.Player.idOf(users[i]))
+        end
+    elseif type(Bridge.Player.forEachUser) == "function" then
+        Bridge.Player.forEachUser(function(_, pid)
+            fn(pid)
+        end)
+    end
+end
+
 local function setPassiveHud(pid, title, ratio, text, icon)
-    Defense.state.heroSpec = Defense.state.heroSpec or {}
-    Defense.state.heroSpec[pid] = Defense.state.heroSpec[pid] or {}
-    Defense.state.heroSpec[pid].passive = {
-        title = title,
-        ratio = math.max(0, math.min(1, ratio or 0)),
-        text = text,
-        icon = icon,
-    }
+    local p = Entity.ensureHeroSpec(pid, "passive", {})
+    p.title = title
+    p.ratio = math.max(0, math.min(1, ratio or 0))
+    p.text = text
+    p.icon = icon
 end
 
 local function passiveKeyOf(pid)
-    return Defense.state.heroPassiveKey ~= nil and Defense.state.heroPassiveKey[pid] or nil
+    return Entity.getHeroPassiveKey(pid)
 end
 
 local function heroOptionOf(pid)
-    return Defense.state.heroOptionByPid ~= nil and Defense.state.heroOptionByPid[pid] or nil
+    return Entity.getHeroOption(pid)
+end
+
+local function resolveHeroPid(u)
+    return Entity.getHeroPid(u)
 end
 
 local function clearPaladinShieldFx(u)
@@ -58,8 +72,7 @@ function HeroPassives.setupForPlayer(pid, option)
         return
     end
     local icon = option ~= nil and option.passiveIcon or [[ReplaceableTextures\PassiveButtons\PASBTNEvasion.blp]]
-    local HeroReg = require "modules.hero_system"
-    local hero = HeroReg.get(Bridge.Player.get(pid))
+    local hero = Entity.getHero(pid)
 
     if key == "solar" then
         setPassiveHud(pid, "星炎炽核 0/5", 0, "施法叠层 +6%法爆/+5%法伤，满5层引爆", icon)
@@ -70,13 +83,13 @@ function HeroPassives.setupForPlayer(pid, option)
         local baseHp = option ~= nil and option.stats ~= nil and option.stats.maxHp or 1100
         local hpBonus = math.floor(baseHp * 0.15)
         AttrManager.setSource(pid, "passive_mountain", { armor = 6, hp = hpBonus })
-        Equipment.applyHeroStats(pid)
+        AttrManager.recalc(pid)
         setPassiveHud(pid, "泰山磐石 +6甲", 1, string.format("常驻 +%d生命 +6甲 | 受击25%%震地反击", hpBonus), icon)
     elseif key == "paladin" then
         setPassiveHud(pid, "圣光庇护 就绪", 1, "每3s群疗3%生命 | HP<30%自动25%护盾", icon)
     elseif key == "archmage" then
         AttrManager.setSource(pid, "passive_archmage", { cdr = 10 })
-        Equipment.applyHeroStats(pid)
+        AttrManager.recalc(pid)
         setPassiveHud(pid, "奥术涌泉 +10%CDR", 1, "每秒回2.5%蓝 | 元素反应+12%蓝/+25%法爆伤", icon)
     end
     local _ = hero
@@ -178,16 +191,16 @@ function HeroPassives.init()
             data = { stacks = nextStacks },
             onAttach = function()
                 AttrManager.setSource(pid, "passive_solar", { spellCrit = nextStacks * 6 })
-                Equipment.applyHeroStats(pid)
+                AttrManager.recalc(pid)
             end,
             onRefresh = function(h)
                 h.data.stacks = nextStacks
                 AttrManager.setSource(pid, "passive_solar", { spellCrit = nextStacks * 6 })
-                Equipment.applyHeroStats(pid)
+                AttrManager.recalc(pid)
             end,
             onDetach = function()
                 AttrManager.removeSource(pid, "passive_solar")
-                Equipment.applyHeroStats(pid)
+                AttrManager.recalc(pid)
                 if passiveKeyOf(pid) == "solar" then
                     setPassiveHud(pid, "星炎炽核 0/5", 0, "施法叠层 +6%法爆/+5%法伤，满5层引爆", icon)
                 end
@@ -203,7 +216,7 @@ function HeroPassives.init()
     -- 伤害前置放大：烈阳星术师印记 +5%/层；圣骑士自动盾拦截 Damage.fire
     EventBus.on("ON_DAMAGE_PRE", function(ctx)
         if not ctx.isSecondary then
-            local srcPid = ctx.source ~= nil and Equipment.getHeroPid(ctx.source) or nil
+            local srcPid = resolveHeroPid(ctx.source)
             if srcPid ~= nil and passiveKeyOf(srcPid) == "solar" and ctx.damageType == Damage.TYPE_MAGIC then
                 local b = BuffManager.get(ctx.source, "passive_solar_stack")
                 local stacks = b ~= nil and (b.data.stacks or 0) or 0
@@ -233,7 +246,7 @@ function HeroPassives.init()
         if hero == nil then
             return
         end
-        local pid = Equipment.getHeroPid(hero)
+        local pid = resolveHeroPid(hero)
         if pid == nil then
             return
         end
@@ -253,7 +266,7 @@ function HeroPassives.init()
     ---@param source unit
     ---@param target unit
     local function addGaleHit(source, target)
-        local srcPid = source ~= nil and Equipment.getHeroPid(source) or nil
+        local srcPid = resolveHeroPid(source)
         if srcPid == nil or passiveKeyOf(srcPid) ~= "gale"
             or not Bridge.Unit.isAlive(source) or target == nil
             or not Bridge.Unit.isAlive(target) then
@@ -302,7 +315,7 @@ function HeroPassives.init()
         end
         addGaleHit(ctx.source, ctx.target)
 
-        local tgtPid = ctx.target ~= nil and Equipment.getHeroPid(ctx.target) or nil
+        local tgtPid = resolveHeroPid(ctx.target)
         if tgtPid ~= nil then
             tryMountainCounter(ctx.target, tgtPid, ctx.source)
         end
@@ -310,10 +323,9 @@ function HeroPassives.init()
 
     -- 3) 大法师元素反应回蓝 + 4s 法爆伤加成（斗神被动已收编至 modules/skills/hero_warlord.lua）
     EventBus.on("ON_ELEMENT_REACT", function()
-        local HeroReg = require "modules.hero_system"
-        for pid = 0, 3 do
+        forEachActivePid(function(pid)
             if passiveKeyOf(pid) == "archmage" then
-                local hero = HeroReg.get(Bridge.Player.get(pid))
+                local hero = Entity.getHero(pid)
                 if hero ~= nil and Bridge.Unit.isAlive(hero) then
                     local maxMp = Bridge.Unit.getState(hero, Bridge.CONST.UNIT_STATE_MAX_MANA) or 0
                     local curMp = Bridge.Unit.getState(hero, Bridge.CONST.UNIT_STATE_MANA) or 0
@@ -329,31 +341,30 @@ function HeroPassives.init()
                         duration = 4.0,
                         onAttach = function()
                             AttrManager.setSource(pid, "passive_archmage_react", { spellCritDmg = 25 })
-                            Equipment.applyHeroStats(pid)
+                            AttrManager.recalc(pid)
                         end,
                         onDetach = function()
                             AttrManager.removeSource(pid, "passive_archmage_react")
-                            Equipment.applyHeroStats(pid)
+                            AttrManager.recalc(pid)
                         end,
                     })
                     setPassiveHud(pid, "奥术涌泉 +25%法爆伤", 1, "反应增益激活中 (4s) | 常驻+10%CDR", icon)
                 end
             end
-        end
+        end)
     end)
 
     -- 5) 1 秒周期被动心跳：斗神低血狂战 / 圣骑士群疗+低血盾 / 大法师回蓝
     local tickSec = 0
     Bridge.Timer.every(1.0, function()
-        if Defense.state.isGameOver then
+        if Match.isOver() then
             return false
         end
         tickSec = tickSec + 1
-        local HeroReg = require "modules.hero_system"
-        for pid = 0, 3 do
+        forEachActivePid(function(pid)
             local key = passiveKeyOf(pid)
             if key ~= nil and key ~= "vela" and key ~= "hawke" and key ~= "warlord" then
-                local hero = HeroReg.get(Bridge.Player.get(pid))
+                local hero = Entity.getHero(pid)
                 local opt = heroOptionOf(pid)
                 local icon = opt ~= nil and opt.passiveIcon or nil
                 if hero ~= nil and Bridge.Unit.isAlive(hero) then
@@ -415,7 +426,7 @@ function HeroPassives.init()
                     end
                 end
             end
-        end
+        end)
     end)
 
     Bridge.Log.info("[HeroPassives] 6 名经典英雄被动机制初始化完成（A021~A026）")

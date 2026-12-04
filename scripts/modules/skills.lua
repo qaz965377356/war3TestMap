@@ -2,9 +2,8 @@
 ---所有特效路径均已在 War3 1.27a MPQ 实测存在，并严格回收持久句柄防止泄露
 
 local Bridge = require "bridge.engine_bridge"
-local Config = require "config.init"
-local Defense = require "modules.defense"
-local Equipment = require "modules.equip_system"
+local SkillsConfig = require "config.skills_cfg"
+local Match = require "core.match_state"
 local Damage = require "core.damage_pipeline"
 local BuffManager = require "core.buff_manager"
 
@@ -149,7 +148,7 @@ end
 ---@param radius number 半径
 ---@param dmg number 伤害值
 ---@param onHitFn (fun(target:unit))|nil 命中回调
----@param critMult number|nil 法术暴击倍率（Equipment.rollSpellCrit 判定结果，默认 1）
+---@param critMult number|nil 法术暴击倍率（Damage.rollSpellCrit 判定结果，默认 1）
 ---@param element string|nil 伤害元素（"fire"/"frost"/nil=无属性；参与元素反应）
 ---@return unit[] 命中单位列表
 local function damageEnemiesInRange(caster, owner, x, y, radius, dmg, onHitFn, critMult, element)
@@ -200,7 +199,7 @@ end
 local function castBlazingMeteor(caster, tx, ty)
     local owner = Bridge.Player.owner(caster)
     local lv, intVal = getHeroPower(caster)
-    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local critMult = Damage.rollSpellCrit(caster, tx, ty)
     local burstDmg = 90 + lv * 18 + intVal * 2.8
     local dotDmg = 25 + lv * 5 + intVal * 0.7
 
@@ -213,7 +212,7 @@ local function castBlazingMeteor(caster, tx, ty)
 
     -- 0.35s 中心剧烈爆裂与主伤害
     Bridge.Timer.after(0.35, function()
-        if Defense.state.isGameOver then
+        if Match.isOver() then
             return
         end
         Bridge.Effect.timed(VFX.fireExplode, tx, ty, 1.2, 1.7, { core = true })
@@ -235,7 +234,7 @@ local function castBlazingMeteor(caster, tx, ty)
     Bridge.Timer.after(0.45, function()
         Bridge.Timer.every(0.15, function()
             ringStep = ringStep + 1
-            if ringStep > 4 or Defense.state.isGameOver then
+            if ringStep > 4 or Match.isOver() then
                 return false
             end
             local radius = 110 + (ringStep - 1) * 60
@@ -256,7 +255,7 @@ local function castBlazingMeteor(caster, tx, ty)
     Bridge.Timer.after(0.75, function()
         Bridge.Timer.every(0.4, function()
             burnTick = burnTick + 1
-            if burnTick > 3 or Defense.state.isGameOver then
+            if burnTick > 3 or Match.isOver() then
                 return false
             end
             for i = 1, 5 do
@@ -279,7 +278,7 @@ end
 local function castFrostArray(caster, tx, ty)
     local owner = Bridge.Player.owner(caster)
     local lv, intVal = getHeroPower(caster)
-    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local critMult = Damage.rollSpellCrit(caster, tx, ty)
     local waveDmg = 42 + lv * 8 + intVal * 1.2
     local shatterDmg = 65 + lv * 12 + intVal * 1.5
 
@@ -298,7 +297,7 @@ local function castFrostArray(caster, tx, ty)
     Bridge.Timer.after(0.15, function()
         Bridge.Timer.every(0.3, function()
             waveStep = waveStep + 1
-            if waveStep > 4 or Defense.state.isGameOver then
+            if waveStep > 4 or Match.isOver() then
                 return false
             end
 
@@ -327,7 +326,7 @@ local function castFrostArray(caster, tx, ty)
 
     -- 1.40s 终结冰晶碎裂
     Bridge.Timer.after(1.40, function()
-        if Defense.state.isGameOver then
+        if Match.isOver() then
             return
         end
         Bridge.Effect.timed(VFX.frostNova, tx, ty, 1.1, 1.85, { core = true })
@@ -361,7 +360,7 @@ local function castHolyFlameShield(caster)
     clearShieldState(caster)
 
     local hx, hy = Bridge.Unit.getXY(caster)
-    local critMult = Equipment.rollSpellCrit(caster, hx, hy)
+    local critMult = Damage.rollSpellCrit(caster, hx, hy)
     pcall(Bridge.Unit.setAnimation, caster, "spell")
     Bridge.Unit.heal(caster, healAmount)
     Bridge.Effect.onUnit(VFX.holyBolt, caster, "origin", 1.1)
@@ -445,7 +444,7 @@ end
 local function castAstralJudgment(caster, tx, ty)
     local owner = Bridge.Player.owner(caster)
     local lv, intVal = getHeroPower(caster)
-    local critMult = Equipment.rollSpellCrit(caster, tx, ty)
+    local critMult = Damage.rollSpellCrit(caster, tx, ty)
     local tickDmg = 58 + lv * 14 + intVal * 1.8
     local finaleDmg = 160 + lv * 35 + intVal * 4.5
 
@@ -468,7 +467,7 @@ local function castAstralJudgment(caster, tx, ty)
     Bridge.Timer.after(0.2, function()
         Bridge.Timer.every(0.2, function()
             frameIdx = frameIdx + 1
-            if frameIdx > 12 or Defense.state.isGameOver then
+            if frameIdx > 12 or Match.isOver() then
                 return false
             end
 
@@ -502,7 +501,7 @@ local function castAstralJudgment(caster, tx, ty)
 
     -- 2.75s 终焉超新星大爆裂
     Bridge.Timer.after(2.75, function()
-        if Defense.state.isGameOver then
+        if Match.isOver() then
             return
         end
         Bridge.Effect.timed(VFX.doomDeath, tx, ty, 1.5, 1.85, { core = true })
@@ -539,20 +538,20 @@ function Skills.init()
     warlord.init()
     local dragonknight = require "modules.skills.hero_dragonknight"
     dragonknight.init()
-    Bridge.Event.onSpellEffect(Config.skills.q, function(caster, _, tx, ty)
+    Bridge.Event.onSpellEffect(SkillsConfig.skills.q, function(caster, _, tx, ty)
         -- 共用通魔槽和冷却，只在山丘之王自己的施法事件上替换陨星。
         if Bridge.Unit.typeId(caster) == mountainType then
             return mountain.cast(caster, tx, ty)
         end
         castBlazingMeteor(caster, tx, ty)
     end)
-    Bridge.Event.onSpellEffect(Config.skills.w, function(caster, _, tx, ty)
+    Bridge.Event.onSpellEffect(SkillsConfig.skills.w, function(caster, _, tx, ty)
         castFrostArray(caster, tx, ty)
     end)
-    Bridge.Event.onSpellEffect(Config.skills.e, function(caster)
+    Bridge.Event.onSpellEffect(SkillsConfig.skills.e, function(caster)
         castHolyFlameShield(caster)
     end)
-    Bridge.Event.onSpellEffect(Config.skills.r, function(caster, _, tx, ty)
+    Bridge.Event.onSpellEffect(SkillsConfig.skills.r, function(caster, _, tx, ty)
         castAstralJudgment(caster, tx, ty)
     end)
 

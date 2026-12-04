@@ -1,63 +1,105 @@
----[L1] 源追踪属性池
----禁止业务代码对英雄属性做裸加减：一切属性加成（装备 / 肉鸽天赋 / 属性强化 /
----Buff / 未来词缀）按唯一 sourceKey 挂载属性表，本模块统一汇总、做上限截断，
----再单向同步到原生单位面板（应用器由 equip_system 注入，走既有差量写入通道）。
+---[L1] 源追踪属性池（支持 unit 句柄与 pid 索引 + 基础加算/百分比乘区 + 可配置上限）
+---禁止业务代码对英雄/单位属性做裸加减：一切属性加成（装备 / 肉鸽天赋 / 遗物 / 属性强化 /
+---Buff / 局外成长）按唯一 sourceKey 挂载属性表，本模块统一汇总、计算百分比乘区与上限截断，
+---再单向同步到原生单位面板。
 ---
 ---用法：
----   AttrManager.setSource(pid, "equip", equipAttrTable)
----   AttrManager.setSource(pid, "talent", talentAttrTable)
----   AttrManager.removeSource(pid, "talent")
----   AttrManager.markDirty(pid)              -- 原地修改已挂载属性表后标脏
----   AttrManager.recalc(pid)                 -- 重算 + 上限截断 + 触发应用器
----   local total = AttrManager.getTotal(pid)  -- 只读查询（懒重算，不触发应用器）
+---   AttrManager.setSource(target, "equip", equipAttrTable)
+---   AttrManager.setSource(target, "relics", relicAttrTable)
+---   AttrManager.removeSource(target, "talent")
+---   AttrManager.markDirty(target)              -- 原地修改已挂载属性表后标脏
+---   AttrManager.recalc(target)                 -- 前置刷新 + 重算 + 上限截断 + 触发应用器
+---   local total = AttrManager.getTotal(target) -- 只读查询（懒重算，不触发应用器）
 ---
 ---联机确定性：来源与属性键均按有序数组/排序后累加，各端结果一致（防异步铁律）。
 
 local Bridge = require "bridge.engine_bridge"
-local ItemsConfig = require "config.items_cfg"
 
 ---@class AttrManager
 local AttrManager = {}
 
----@type table<integer, { keys:string[], byKey:table<string, table>, dirty:boolean, total:table|nil }>
+---@type table<any, { keys:string[], byKey:table<string, table>, dirty:boolean, total:table|nil }>
 local _pools = {}
 
----@type fun(pid:integer, total:table)|nil 单向应用器（equip_system.init 注入）
+---@type fun(target:any, total:table)|nil 单向应用器
 local _applier = nil
 
----默认汇总表形状（与装备聚合字段一致；汇总表始终包含全部键，缺失按 0）
+---@type fun(target:any)[] 前置刷新钩子列表（有序）
+local _preRecalcHooks = {}
+
+---默认汇总表形状（包含基础与可选百分比乘区，缺失按 0）
 local DEFAULT_KEYS = {
     "str", "agi", "int",
     "hp", "dmg", "armor", "spd",
     "crit", "critDmg", "spellCrit", "spellCritDmg",
     "leech", "thorn", "regen", "cdr",
     "cleave", "split",
+    "hpPct", "dmgPct", "armorPct", "spdPct",
 }
 
----百分比属性上限截断表（有序数组，防无序遍历）
-local CAPS = {
-    { key = "cdr", cap = ItemsConfig.maxCooldownReduction },
+local PCT_BASE_MAP = {
+    { pctKey = "hpPct", baseKey = "hp" },
+    { pctKey = "dmgPct", baseKey = "dmg" },
+    { pctKey = "armorPct", baseKey = "armor" },
+    { pctKey = "spdPct", baseKey = "spd" },
 }
 
----确保 pid 的池存在
-local function ensurePool(pid)
-    local pool = _pools[pid]
+---默认百分比属性上限截断表（可通过 AttrManager.setCaps 覆盖）
+local _caps = {
+    { key = "cdr", cap = 40 },
+    { key = "crit", cap = 100 },
+    { key = "spellCrit", cap = 100 },
+}
+
+---配置属性上限截断表（由模式或业务初始化注入）
+---@param capsList { key:string, cap:number }[]
+function AttrManager.setCaps(capsList)
+    if type(capsList) ~= "table" then
+        return
+    end
+    local nextCaps = {}
+    for i = 1, #capsList do
+        local item = capsList[i]
+        if type(item) == "table" and type(item.key) == "string" and type(item.cap) == "number" then
+            nextCaps[#nextCaps + 1] = { key = item.key, cap = item.cap }
+        end
+    end
+    _caps = nextCaps
+end
+
+---注册前置刷新钩子（AttrManager.recalc 执行汇总前依次调用）
+---@param fn fun(target:any)
+function AttrManager.addPreRecalcHook(fn)
+    if type(fn) ~= "function" then
+        return
+    end
+    for i = 1, #_preRecalcHooks do
+        if _preRecalcHooks[i] == fn then
+            return
+        end
+    end
+    _preRecalcHooks[#_preRecalcHooks + 1] = fn
+end
+
+---确保 target（unit 或 pid）的池存在
+local function ensurePool(target)
+    local pool = _pools[target]
     if pool == nil then
         pool = { keys = {}, byKey = {}, dirty = true, total = nil }
-        _pools[pid] = pool
+        _pools[target] = pool
     end
     return pool
 end
 
 ---挂载/替换属性来源（sourceKey 同名再挂载则替换属性表）
----@param pid integer 玩家索引
----@param sourceKey string 来源唯一标识（如 "equip" / "talent" / "upgrade"）
----@param attrTable table 属性表（引擎内引用保持；原地修改后调用 markDirty）
-function AttrManager.setSource(pid, sourceKey, attrTable)
-    if type(pid) ~= "number" or type(sourceKey) ~= "string" or type(attrTable) ~= "table" then
+---@param target any 玩家索引或单位句柄
+---@param sourceKey string 来源唯一标识（如 "equip" / "talent" / "upgrade" / "meta" / "relics"）
+---@param attrTable table 属性表（引用保持；原地修改后调用 markDirty）
+function AttrManager.setSource(target, sourceKey, attrTable)
+    if target == nil or target == false or type(sourceKey) ~= "string" or type(attrTable) ~= "table" then
         return
     end
-    local pool = ensurePool(pid)
+    local pool = ensurePool(target)
     if pool.byKey[sourceKey] == nil then
         pool.keys[#pool.keys + 1] = sourceKey
     end
@@ -66,10 +108,10 @@ function AttrManager.setSource(pid, sourceKey, attrTable)
 end
 
 ---移除属性来源
----@param pid integer
+---@param target any
 ---@param sourceKey string
-function AttrManager.removeSource(pid, sourceKey)
-    local pool = _pools[pid]
+function AttrManager.removeSource(target, sourceKey)
+    local pool = target ~= nil and _pools[target] or nil
     if pool == nil or pool.byKey[sourceKey] == nil then
         return
     end
@@ -84,15 +126,15 @@ function AttrManager.removeSource(pid, sourceKey)
 end
 
 ---标脏（原地修改已挂载属性表后调用；重算延迟到下次 recalc / getTotal）
----@param pid integer
-function AttrManager.markDirty(pid)
-    local pool = _pools[pid]
+---@param target any
+function AttrManager.markDirty(target)
+    local pool = target ~= nil and _pools[target] or nil
     if pool ~= nil then
         pool.dirty = true
     end
 end
 
----汇总来源（有序遍历 + 属性键排序累加，不做截断不触发应用器）
+---汇总来源（有序遍历 + 属性键排序累加 + 百分比乘区，不做截断不触发应用器）
 ---@param pool table
 ---@return table
 local function sumSources(pool)
@@ -100,7 +142,6 @@ local function sumSources(pool)
     for i = 1, #DEFAULT_KEYS do
         total[DEFAULT_KEYS[i]] = 0
     end
-    -- 来源数组有序：各端累加顺序一致（整数属性无浮点差异，兼顾规范）
     for i = 1, #pool.keys do
         local src = pool.byKey[pool.keys[i]]
         if src ~= nil then
@@ -118,40 +159,50 @@ local function sumSources(pool)
             end
         end
     end
+    for i = 1, #PCT_BASE_MAP do
+        local entry = PCT_BASE_MAP[i]
+        local pct = total[entry.pctKey] or 0
+        if pct ~= 0 then
+            total[entry.baseKey] = math.floor((total[entry.baseKey] or 0) * math.max(0, 1 + pct / 100) + 0.5)
+        end
+    end
     return total
 end
 
 ---截断上限（有序数组遍历）
 ---@param total table
 local function applyCaps(total)
-    for i = 1, #CAPS do
-        local key = CAPS[i].key
-        if total[key] ~= nil and total[key] > CAPS[i].cap then
-            total[key] = CAPS[i].cap
+    for i = 1, #_caps do
+        local key = _caps[i].key
+        if total[key] ~= nil and total[key] > _caps[i].cap then
+            total[key] = _caps[i].cap
         end
     end
 end
 
----重算汇总（+ 上限截断），并触发单向应用器
----@param pid integer
+---重算汇总（+ 前置刷新 + 上限截断），并触发单向应用器
+---@param target any
 ---@return table total
-function AttrManager.recalc(pid)
-    local pool = ensurePool(pid)
+function AttrManager.recalc(target)
+    for i = 1, #_preRecalcHooks do
+        pcall(_preRecalcHooks[i], target)
+    end
+    local pool = ensurePool(target)
     local total = sumSources(pool)
     applyCaps(total)
     pool.total = total
     pool.dirty = false
     if _applier ~= nil then
-        _applier(pid, total)
+        _applier(target, total)
     end
     return total
 end
 
 ---读取截断后的汇总表（脏则重算；只读查询不触发应用器）
----@param pid integer
+---@param target any
 ---@return table
-function AttrManager.getTotal(pid)
-    local pool = ensurePool(pid)
+function AttrManager.getTotal(target)
+    local pool = ensurePool(target)
     if pool.dirty or pool.total == nil then
         local total = sumSources(pool)
         applyCaps(total)
@@ -161,17 +212,25 @@ function AttrManager.getTotal(pid)
     return pool.total
 end
 
----注入单向应用器（equip_system.init 调用；应用器收到截断后的 total）
----@param applier fun(pid:integer, total:table)
+---注入单向应用器（如 StatApplier 或装备适配器）
+---@param applier fun(target:any, total:table)
 function AttrManager.setApplier(applier)
     _applier = applier
 end
 
+---清理目标属性池（切房/单位注销/测试清理用）
+---@param target any
+function AttrManager.clearTarget(target)
+    if target ~= nil then
+        _pools[target] = nil
+    end
+end
+
 ---读取来源数（审计/测试用）
----@param pid integer
+---@param target any
 ---@return integer
-function AttrManager.sourceCount(pid)
-    local pool = _pools[pid]
+function AttrManager.sourceCount(target)
+    local pool = target ~= nil and _pools[target] or nil
     return pool ~= nil and #pool.keys or 0
 end
 

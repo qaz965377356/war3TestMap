@@ -1,6 +1,6 @@
 ---[L1] 开发期配置热重载（仅本地单人调试开启，联机/发布环境严格关闭）
----约定 config/*.lua 为纯无状态数据表：聊天输入 -reload 自动清除对应 package.loaded
----并重载，随后通知 UI 层重读坐标/配色表，实现不重启魔兽调平衡与调界面。
+---由各模式/系统自行登记可热重载的纯数据配置模块；聊天输入 -reload 自动清除
+---package.loaded 并重载，随后派发 config_reloaded 事件通知 UI 刷新。
 ---
 ---开关来源：Bridge.DEBUG_MODE（开发环境手动置 true；多人模式强制忽略）。
 
@@ -9,29 +9,50 @@ local Bridge = require "bridge.engine_bridge"
 ---@class HotReload
 local HotReload = {}
 
----@type string[] 可热重载的模块名（与 config/ 目录一一对应）
-local RELOADABLE = {
-    "config.heroes_cfg",
-    "config.skills_cfg",
-    "config.upgrades_cfg",
-    "config.waves_cfg",
-    "config.talents_cfg",
-    "config.challenges_cfg",
-    "config.items_cfg",
-    "config.ui_layout_cfg",
-    "config.balance_cfg",
-    "config.buff_vfx_cfg",
-    "config.init",
-}
+---@type string[] 动态注册的可热重载模块名（有序去重）
+local _reloadable = {}
+local _registered = {}
 
----重载全部 config 表
+---注册单个可热重载模块名
+---@param modName string
+function HotReload.register(modName)
+    if type(modName) ~= "string" or modName == "" or _registered[modName] then
+        return
+    end
+    _registered[modName] = true
+    _reloadable[#_reloadable + 1] = modName
+end
+
+---批量注册可热重载模块名列表
+---@param list string[]
+function HotReload.registerList(list)
+    if type(list) ~= "table" then
+        return
+    end
+    for i = 1, #list do
+        HotReload.register(list[i])
+    end
+end
+
+---查询已注册模块名列表快照
+---@return string[]
+function HotReload.list()
+    local out = {}
+    for i = 1, #_reloadable do
+        out[i] = _reloadable[i]
+    end
+    return out
+end
+
+---重载全部已注册配置表
 ---@return integer 成功重载数量
 function HotReload.reloadConfig()
     local count = 0
-    for i = 1, #RELOADABLE do
-        local name = RELOADABLE[i]
+    local loader = require
+    for i = 1, #_reloadable do
+        local name = _reloadable[i]
         package.loaded[name] = nil
-        local ok, result = pcall(require, name)
+        local ok, result = pcall(loader, name)
         if ok then
             count = count + 1
         else

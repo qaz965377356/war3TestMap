@@ -8,13 +8,12 @@
 ---  * E 威慑破甲：强嘲 + 物理伤害 + 破甲印记（受友军伤害增加）+ 命中回血。
 ---  * R 全军总攻：圣光震击 + 范围群疗，持续期间全队伤害提升、AI 部队额外提升攻速移速，
 ---    范围内友军与全部友军英雄/AI 部队挂「全军总攻」状态（hawke_rally，全程可见），自身减伤并每秒战意脉冲。
----专属状态数据：Defense.state.heroSpec[pid].hawke = { shieldRemain, shieldMax, rallyRemain, allyCount, armorBonus, dmgBonus, thornsEst }
+---专属状态数据：Entity.ensureHeroSpec(pid, "hawke", ...) = { shieldRemain, shieldMax, rallyRemain, allyCount, armorBonus, dmgBonus, thornsEst }
 
 local Bridge = require "bridge.engine_bridge"
 local EventBus = require "core.event_bus"
-local Config = require "config.init"
-local Defense = require "modules.defense"
-local Equipment = require "modules.equip_system"
+local Match = require "core.match_state"
+local Entity = require "core.entity"
 local Damage = require "core.damage_pipeline"
 local BuffManager = require "core.buff_manager"
 local AttrManager = require "core.attr_manager"
@@ -59,15 +58,26 @@ end
 ---@param pid integer
 ---@return table
 function Hawke.getState(pid)
-    Defense.state.heroSpec = Defense.state.heroSpec or {}
-    Defense.state.heroSpec[pid] = Defense.state.heroSpec[pid] or {}
-    Defense.state.heroSpec[pid].hawke = Defense.state.heroSpec[pid].hawke
-        or { shieldRemain = 0, shieldMax = 0, rallyRemain = 0, allyCount = 0, armorBonus = 0, dmgBonus = 0, thornsEst = 0 }
-    return Defense.state.heroSpec[pid].hawke
+    return Entity.ensureHeroSpec(pid, "hawke", {
+        shieldRemain = 0, shieldMax = 0, rallyRemain = 0,
+        allyCount = 0, armorBonus = 0, dmgBonus = 0, thornsEst = 0,
+    })
+end
+
+local function resolveHeroPid(hero)
+    if hero == nil or hero == 0 then
+        return nil
+    end
+    local pid = Entity.getHeroPid(hero)
+    if pid ~= nil then
+        return pid
+    end
+    local owner = Bridge.Player.owner(hero)
+    return owner ~= nil and Bridge.Player.idOf(owner) or nil
 end
 
 local function heroArmorTotal(hero, pid)
-    local stats = pid ~= nil and Equipment.getStats(Bridge.Player.get(pid)) or nil
+    local stats = pid ~= nil and AttrManager.getTotal(pid) or nil
     local equipArmor = stats ~= nil and (stats.armor or 0) or 0
     local unitArmor = Bridge.Unit.getArmor(hero) or 0
     return math.max(equipArmor, unitArmor)
@@ -75,7 +85,7 @@ end
 
 ---同步霍克护盾数值到状态栏数据
 local function syncShieldState(hero, shieldMaxHint)
-    local pid = Equipment.getHeroPid(hero)
+    local pid = resolveHeroPid(hero)
     if pid == nil then
         return
     end
@@ -170,25 +180,41 @@ local function applySlowSafe(target, ratio, duration)
     require("modules.skills").applySlow(target, ratio, duration)
 end
 
+local function activePidList()
+    local out = {}
+    if type(Bridge.Player.activeUsers) == "function" then
+        local users = Bridge.Player.activeUsers()
+        for i = 1, #users do
+            out[#out + 1] = Bridge.Player.idOf(users[i])
+        end
+    elseif type(Bridge.Player.forEachUser) == "function" then
+        Bridge.Player.forEachUser(function(_, pid)
+            out[#out + 1] = pid
+        end)
+    end
+    return out
+end
+
 ---遍历全部友军玩家英雄（不含霍克自身）与 AI 部队
 ---@param fn fun(unit:unit)
 local function forEachRallyTarget(fn)
-    local HeroReg = require "modules.hero_system"
-    local widgets = Defense.state.heroSpecWidget or {}
-    for pid = 0, 3 do
-        if widgets[pid] ~= "hawke" then
-            local h = HeroReg.get(Bridge.Player.get(pid))
+    local pids = activePidList()
+    for i = 1, #pids do
+        local pid = pids[i]
+        if Entity.getHeroSpecWidget(pid) ~= "hawke" then
+            local h = Entity.getHero(pid)
             if h ~= nil and Bridge.Unit.isAlive(h) then
                 fn(h)
             end
         end
     end
-    require("modules.ally_ai").forEachFighter(function(rec)
-        local u = rec.unit
+    local fighters = Entity.listByTag("ally_fighter")
+    for i = 1, #fighters do
+        local u = fighters[i]
         if u ~= nil and u ~= 0 and Bridge.Unit.isAlive(u) then
             fn(u)
         end
-    end)
+    end
 end
 
 ---总攻期间为尚未带有「全军总攻」状态的友军英雄/AI 部队补挂（新参战单位、施放时不在范围内的英雄）
@@ -198,6 +224,7 @@ local function refreshRallyBuffs(remainSeconds)
             BuffManager.apply(u, { key = KEY_RALLY_ALLY, duration = remainSeconds })
         end
     end)
+    EventBus.emit("ON_HAWKE_RALLY_SYNC", { action = "apply", remain = remainSeconds })
 end
 
 ---总攻结束：移除全部友军身上的「全军总攻」状态
@@ -205,6 +232,7 @@ local function removeRallyBuffs()
     forEachRallyTarget(function(u)
         BuffManager.remove(u, KEY_RALLY_ALLY)
     end)
+    EventBus.emit("ON_HAWKE_RALLY_SYNC", { action = "remove" })
 end
 
 ---Q：裂阵盾击（突进冲击高额物理伤害 + 减速 + 自身护盾 + 群疗友军）
@@ -212,7 +240,7 @@ local function castShieldBash(caster, tx, ty)
     local c = cfg()
     local q = c.q
     local owner = Bridge.Player.owner(caster)
-    local pid = Equipment.getHeroPid(caster)
+    local pid = resolveHeroPid(caster)
     local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
     local strVal = math.max(0, Bridge.Hero.getStr(caster, true) or 0)
     local ap = heroAttackPower(caster)
@@ -260,7 +288,7 @@ local function castShockWall(caster)
     local c = cfg()
     local w = c.w
     local owner = Bridge.Player.owner(caster)
-    local pid = Equipment.getHeroPid(caster)
+    local pid = resolveHeroPid(caster)
     local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
     local strVal = math.max(0, Bridge.Hero.getStr(caster, true) or 0)
     local armor = heroArmorTotal(caster, pid)
@@ -354,13 +382,14 @@ local function castRally(caster)
     local c = cfg()
     local r = c.r
     local owner = Bridge.Player.owner(caster)
-    local pid = Equipment.getHeroPid(caster)
+    local pid = resolveHeroPid(caster)
     local lv = math.max(1, Bridge.Hero.getLevel(caster) or 1)
     local strVal = math.max(0, Bridge.Hero.getStr(caster, true) or 0)
     local cx, cy = Bridge.Unit.getXY(caster)
 
     pcall(Bridge.Unit.setAnimation, caster, "spell")
-    Defense.state.hawkeRallyTicks = r.rallyTicks
+    Entity.setGlobal("hawkeOwner", owner)
+    Entity.setGlobal("hawkeRallyTicks", r.rallyTicks)
     if pid ~= nil then
         Hawke.getState(pid).rallyRemain = r.rallyTicks
     end
@@ -415,7 +444,7 @@ local function castRally(caster)
             if e2 ~= nil then h.data.fx[#h.data.fx + 1] = e2 end
         end,
         onTick = function(h)
-            if Defense.state.isGameOver or not Bridge.Unit.isAlive(h.target) then
+            if Match.isOver() or not Bridge.Unit.isAlive(h.target) then
                 return false
             end
             local ux, uy = Bridge.Unit.getXY(h.target)
@@ -441,7 +470,7 @@ local function castRally(caster)
         end,
     })
 
-    require("modules.ally_ai").refreshAllFighters()
+    EventBus.emit("ON_ALLY_BUFF_CHANGED", { source = "hawke_rally" })
     Bridge.Effect.floatText("全军总攻! 全队+" .. math.floor((r.teamMult - 1) * 100 + 0.5) .. "%伤害", cx, cy,
         { r = 255, g = 215, b = 70, size = 0.030, z = 70 })
     Bridge.Player.broadcast(Bridge.Util.colorText("ff6a3d",
@@ -522,17 +551,16 @@ function Hawke.init()
         if BuffManager.get(ctx.target, KEY_RALLY_SELF) ~= nil then
             ctx.amount = ctx.amount * (1 - c.r.selfDr)
         end
-        local enemyPlayer = Bridge.Player.get(Config.enemyPlayerIndex)
-        if (Defense.state.hawkeRallyTicks or 0) > 0 then
-            local srcOwner = Bridge.Player.owner(ctx.source)
-            if srcOwner ~= nil and srcOwner ~= enemyPlayer then
+        local hawkeOwner = Entity.getGlobal("hawkeOwner")
+        if (Entity.getGlobal("hawkeRallyTicks") or 0) > 0 then
+            if ctx.source ~= nil and hawkeOwner ~= nil and not Bridge.Unit.isEnemy(ctx.source, hawkeOwner) then
                 ctx.amount = ctx.amount * c.r.teamMult
             end
         end
         local vuln = BuffManager.get(ctx.target, KEY_VULN)
         if vuln ~= nil then
-            local srcOwner = Bridge.Player.owner(ctx.source)
-            if srcOwner ~= nil and srcOwner ~= enemyPlayer then
+            local srcOwner = ctx.source ~= nil and Bridge.Player.owner(ctx.source) or nil
+            if srcOwner ~= nil and Bridge.Unit.isEnemy(ctx.target, srcOwner) then
                 ctx.amount = ctx.amount * (vuln.data.mult or c.e.vulnMult)
             end
         end
@@ -578,35 +606,41 @@ function Hawke.init()
     -- 1s 心跳：全军总攻倒计时与状态补挂/回收 + 钢铁阵线常驻光环 + 群疗 + 友军英雄增益
     local heartTick = 0
     Bridge.Timer.every(1.0, function()
+        if Match.isOver() then
+            return false
+        end
         heartTick = heartTick + 1
         local c = cfg()
         local p = c.passive
         local rallyEnded = false
-        if (Defense.state.hawkeRallyTicks or 0) > 0 then
-            Defense.state.hawkeRallyTicks = Defense.state.hawkeRallyTicks - 1
-            if Defense.state.hawkeRallyTicks <= 0 then
-                Defense.state.hawkeRallyTicks = nil
+        local rallyTicks = Entity.getGlobal("hawkeRallyTicks") or 0
+        if rallyTicks > 0 then
+            rallyTicks = rallyTicks - 1
+            if rallyTicks <= 0 then
+                Entity.setGlobal("hawkeRallyTicks", nil)
                 rallyEnded = true
             else
+                Entity.setGlobal("hawkeRallyTicks", rallyTicks)
                 -- 总攻进行中：新参战部队/新复活英雄补挂状态
-                refreshRallyBuffs(Defense.state.hawkeRallyTicks)
+                refreshRallyBuffs(rallyTicks)
             end
         end
         if rallyEnded then
             removeRallyBuffs()
         end
 
-        local HeroReg = require "modules.hero_system"
-        local widgets = Defense.state.heroSpecWidget or {}
+        local pids = activePidList()
         local anyHawkeAlive = false
         local aliveHawkes = {}
 
-        for pid = 0, 3 do
-            if widgets[pid] == "hawke" then
+        for ui = 1, #pids do
+            local pid = pids[ui]
+            if Entity.getHeroSpecWidget(pid) == "hawke" then
                 local hk = Hawke.getState(pid)
-                local hero = HeroReg.get(Bridge.Player.get(pid))
+                local hero = Entity.getHero(pid)
                 if hero ~= nil and Bridge.Unit.isAlive(hero) then
                     anyHawkeAlive = true
+                    Entity.setGlobal("hawkeOwner", Bridge.Player.owner(hero))
                     local hx, hy = Bridge.Unit.getXY(hero)
                     local hLv = math.max(1, Bridge.Hero.getLevel(hero) or 1)
                     aliveHawkes[#aliveHawkes + 1] = { pid = pid, hero = hero, x = hx, y = hy, lv = hLv }
@@ -622,7 +656,7 @@ function Hawke.init()
                     local dmgBonus = math.min(p.allyDmgCap, allyCount * p.allyDmgPer)
                     if hk.armorBonus ~= armorBonus or hk.dmgBonus ~= dmgBonus then
                         AttrManager.setSource(pid, "hawke_frontline", { armor = armorBonus, dmg = dmgBonus })
-                        Equipment.applyHeroStats(pid)
+                        AttrManager.recalc(pid)
                     end
                     hk.allyCount = allyCount
                     hk.armorBonus = armorBonus
@@ -645,14 +679,15 @@ function Hawke.init()
 
                     syncShieldState(hero)
                 end
-                hk.rallyRemain = Defense.state.hawkeRallyTicks or 0
+                hk.rallyRemain = Entity.getGlobal("hawkeRallyTicks") or 0
             end
         end
 
         -- 友军玩家英雄增益（半径内 +护甲 / +攻击）
-        for pid2 = 0, 3 do
-            if widgets[pid2] ~= "hawke" then
-                local h2 = HeroReg.get(Bridge.Player.get(pid2))
+        for ui = 1, #pids do
+            local pid2 = pids[ui]
+            if Entity.getHeroSpecWidget(pid2) ~= "hawke" then
+                local h2 = Entity.getHero(pid2)
                 local bestArmor, bestDmg = 0, 0
                 if h2 ~= nil and Bridge.Unit.isAlive(h2) then
                     local x2, y2 = Bridge.Unit.getXY(h2)
@@ -668,21 +703,21 @@ function Hawke.init()
                 if bestArmor > 0 then
                     if prev == nil or prev.armor ~= bestArmor or prev.dmg ~= bestDmg then
                         AttrManager.setSource(pid2, "hawke_aura", { armor = bestArmor, dmg = bestDmg })
-                        Equipment.applyHeroStats(pid2)
+                        AttrManager.recalc(pid2)
                         _auraAppliedByPid[pid2] = { armor = bestArmor, dmg = bestDmg }
                     end
                 elseif prev ~= nil then
                     AttrManager.removeSource(pid2, "hawke_aura")
-                    Equipment.applyHeroStats(pid2)
+                    AttrManager.recalc(pid2)
                     _auraAppliedByPid[pid2] = nil
                 end
             end
         end
 
-        local presenceFlipped = (Defense.state.hawkePresence == true) ~= anyHawkeAlive
-        Defense.state.hawkePresence = anyHawkeAlive
+        local presenceFlipped = (Entity.getGlobal("hawkePresence") == true) ~= anyHawkeAlive
+        Entity.setGlobal("hawkePresence", anyHawkeAlive)
         if rallyEnded or presenceFlipped then
-            require("modules.ally_ai").refreshAllFighters()
+            EventBus.emit("ON_ALLY_BUFF_CHANGED", { source = "hawke" })
         end
     end)
 

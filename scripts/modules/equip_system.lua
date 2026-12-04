@@ -14,6 +14,10 @@ local CdrManager = require "core.cdr_manager"
 local AttrManager = require "core.attr_manager"
 local EventBus = require "core.event_bus"
 local BuffManager = require "core.buff_manager"
+local Match = require "core.match_state"
+local Entity = require "core.entity"
+local StatApplier = require "core.stat_applier"
+local CombatNative = require "core.combat_native"
 
 ---@class GameEquipment
 local Equipment = {}
@@ -50,6 +54,8 @@ local _reconcileTick = 0
 local _cfgIdByItemTypeInt = {}
 ---@type table<integer, string> pid -> 原生 6 格签名（变化时重算属性）
 local _nativeSig = {}
+---@type table<integer, { handle:effect, hero:unit, enchant:string }> 英雄武器附魔常驻特效
+local _enchantFx = {}
 local _devourSeq = 0
 ---@type unit|nil 装备宠物 NPC
 local _petUnit = nil
@@ -171,10 +177,13 @@ local function rollAffixes(rarity)
         local j = math.random(i)
         bag[i], bag[j] = bag[j], bag[i]
     end
+    local floorRatio = (EquipConfig.affixFloorRatioByRarity and EquipConfig.affixFloorRatioByRarity[rarity]) or 0
     local affixes = {}
     for i = 1, math.min(count, #bag) do
         local def = bag[i]
-        local val = def.min + math.random(0, math.floor(def.max - def.min))
+        local low = math.floor(def.min + (def.max - def.min) * floorRatio + 0.5)
+        low = math.max(def.min, math.min(def.max, low))
+        local val = low + math.random(0, math.floor(def.max - low))
         affixes[i] = { key = def.key, val = val }
     end
     return affixes
@@ -899,8 +908,7 @@ local function applyArmorAbilities(hero, armorTotal)
 end
 
 
----单向应用器：把源追踪池截断后的汇总属性写到英雄（幂等，可重复刷新）
----由 AttrManager.recalc 触发；业务代码一律调 Equipment.applyHeroStats
+---单向应用器：把源追踪池截断后的汇总属性写到英雄（委托 StatApplier，再同步武器附魔光效）
 ---@param pid integer
 ---@param s table 截断后的汇总属性
 local function applyTotalToHero(pid, s)
@@ -913,55 +921,25 @@ local function applyTotalToHero(pid, s)
         return
     end
 
-    -- 1. 三维属性：永久基础值 + 差量跟踪（与 -up 强化同一通道）
-    --    注意：本引擎 SetHeroStr(h, v, false) 是“临时总值=v”语义而非加绿字，
-    --    直接传装备值会把英雄本体属性抹掉，故必须走永久模式写差量
-    local applied = _appliedAttrs[pid] or { str = 0, agi = 0, int = 0 }
-    if s.str ~= applied.str then
-        Bridge.Hero.setStr(hero, (Bridge.Hero.getStr(hero, false) or 0) + s.str - applied.str, true)
-    end
-    if s.agi ~= applied.agi then
-        Bridge.Hero.setAgi(hero, (Bridge.Hero.getAgi(hero, false) or 0) + s.agi - applied.agi, true)
-    end
-    if s.int ~= applied.int then
-        Bridge.Hero.setInt(hero, (Bridge.Hero.getInt(hero, false) or 0) + s.int - applied.int, true)
-    end
-    _appliedAttrs[pid] = { str = s.str, agi = s.agi, int = s.int }
+    StatApplier.apply(hero, s)
 
-    -- 2. 最大生命（增量法：兼容英雄升级/强化的原生成长，不会覆盖）
-    local prevHp = _appliedHp[pid] or 0
-    if s.hp ~= prevHp then
-        local curMax = Bridge.Unit.getMaxHp(hero)
-        local newMax = math.max(1, curMax - prevHp + s.hp)
-        Bridge.Unit.setMaxHp(hero, newMax, false)
-        if Bridge.Unit.getHp(hero) > newMax then
-            Bridge.Unit.setHp(hero, newMax)
+    -- 英雄武器附魔微光同步（与当前 data.weaponEnchant 一致；同英雄同附魔幂等保留）
+    local clearOrSync = _enchantFx[pid]
+    local enchant = data.weaponEnchant
+    local wantFx = (not Defense.state.isGameOver) and Bridge.Unit.isAlive(hero) and Elements.getEnchantFx(enchant) or nil
+    if wantFx == nil then
+        if clearOrSync ~= nil then
+            if clearOrSync.handle ~= nil then
+                Bridge.Effect.destroy(clearOrSync.handle)
+            end
+            _enchantFx[pid] = nil
         end
-        _appliedHp[pid] = s.hp
-    end
-
-    -- 3. 基础攻击（基线 + 装备加值 + 主属性×2 显式加成，幂等覆盖。
-    --    主属性成长直接转化为攻击力：法师堆智力、战士堆力量都会显著提升攻击）
-    local baseline = _heroBaseline[hero]
-    if baseline ~= nil then
-        local primary = getHeroPrimary(hero)
-        local primaryVal
-        if primary == "int" then
-            primaryVal = Bridge.Hero.getInt(hero, false) or 0
-        elseif primary == "agi" then
-            primaryVal = Bridge.Hero.getAgi(hero, false) or 0
-        else
-            primaryVal = Bridge.Hero.getStr(hero, false) or 0
+    elseif clearOrSync == nil or clearOrSync.hero ~= hero or clearOrSync.enchant ~= enchant then
+        if clearOrSync ~= nil and clearOrSync.handle ~= nil then
+            Bridge.Effect.destroy(clearOrSync.handle)
         end
-        Bridge.Unit.setBaseDamage(hero, baseline.dmg + s.dmg + primaryVal * 2)
-    end
-
-    -- 4. 护甲（原生物品护甲技能组合）
-    applyArmorAbilities(hero, s.armor)
-
-    -- 5. 移速（基线 + 装备加值，封顶引擎上限）
-    if baseline ~= nil then
-        Bridge.Unit.setMoveSpeed(hero, math.min(EquipConfig.maxMoveSpeed, baseline.spd + s.spd))
+        local handle = Bridge.Effect.attach(wantFx, hero, "weapon")
+        _enchantFx[pid] = handle ~= nil and { handle = handle, hero = hero, enchant = enchant } or nil
     end
 end
 
@@ -1013,17 +991,8 @@ function Equipment.rollSpellCrit(hero, fx, fy)
     if pid == nil then
         return 1
     end
-    local s = buildStats(pid)
-    if (s.spellCrit or 0) <= 0 or math.random(10000) > s.spellCrit * 100 then
-        return 1
-    end
-    local mult = (EquipConfig.baseCritDamage + (s.spellCritDmg or 0)) / 100
-    local x, y = fx, fy
-    if x == nil then
-        x, y = Bridge.Unit.getXY(hero)
-    end
-    Bridge.Effect.floatText("法术暴击!", x, y, { r = 80, g = 170, b = 255, size = 0.036, lifespan = 2.0 })
-    return mult
+    buildStats(pid)
+    return Damage.rollSpellCrit(hero, fx, fy)
 end
 
     local onHeroDamaged -- 前向声明
@@ -1040,12 +1009,13 @@ function Equipment.registerHero(p, hero)
     local data = getData(p)
     data.hero = hero
     _pidByHero[hero] = pid
-    _heroBaseline[hero] = {
-        spd = Bridge.Unit.getMoveSpeed(hero) or 280,
-        dmg = Bridge.Unit.getState(hero, Bridge.Unit.baseDamageState()),
-    }
-    _appliedHp[pid] = nil
-    _appliedAttrs[pid] = nil
+    Entity.bindHero(pid, hero, Entity.getHeroOption(pid))
+    StatApplier.registerUnit(hero, {
+        primary = getHeroPrimary(hero),
+        maxMoveSpeed = EquipConfig.maxMoveSpeed,
+        maxArmorBonus = EquipConfig.maxArmorBonus,
+        resetBaseline = true,
+    })
     _nativeSig[pid] = nil
     if _heroDamagedUnsubs[hero] ~= nil then
         _heroDamagedUnsubs[hero]()
@@ -1065,10 +1035,9 @@ function Equipment.onHeroRevived(p)
     local pid = Bridge.Player.idOf(p)
     local data = _players[pid]
     if data ~= nil and data.hero ~= nil then
-        -- 复活后最大生命可能被引擎重算，重置增量记录后全量重放
-        -- （三维走永久基础值，死亡/复活不会丢失，无需重置 _appliedAttrs）
-        _appliedHp[pid] = nil
-        Equipment.applyHeroStats(pid)
+        refreshAttrSources(pid)
+        StatApplier.onRevived(data.hero, AttrManager.getTotal(pid))
+        applyTotalToHero(pid, AttrManager.getTotal(pid))
     end
 end
 
@@ -2352,6 +2321,25 @@ function Equipment.getCollectionStats(p)
     return total
 end
 
+---查询玩家当前购买吞噬丹的价格（3000 + 500 × (已吞噬数 + 已持有虚拟丹数)）
+---@param p player|nil
+---@return integer
+function Equipment.getDevourPillPrice(p)
+    local pillCfg = EquipConfig.devourPill or {}
+    local base = pillCfg.price or 3000
+    local step = pillCfg.priceStep or 500
+    p = resolvePlayer(p)
+    if p == nil then
+        return base
+    end
+    local data = _players[Bridge.Player.idOf(p)]
+    if data == nil then
+        return base
+    end
+    local used = #(data.collection or {}) + (data.pills or 0)
+    return base + used * step
+end
+
 ---购买吞噬丹（纯虚拟计数，永不占用英雄原生 6 格装备栏）
 ---@param p player
 ---@return boolean
@@ -2359,23 +2347,24 @@ function Equipment.buyDevourPill(p)
     if p == nil or Defense.state.isGameOver then
         return false
     end
-    local pillCfg = EquipConfig.devourPill
     local data = getData(p)
     local hero = data.hero
     if hero == nil or not Bridge.Unit.isAlive(hero) then
         Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "英雄存活时才能购买吞噬丹！"), 4)
         return false
     end
-    if not Bridge.Player.spendGold(p, pillCfg.price) then
+    local price = Equipment.getDevourPillPrice(p)
+    if not Bridge.Player.spendGold(p, price) then
         Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
-            string.format("金币不足（吞噬丹需要 %d 金币）。", pillCfg.price)), 4)
+            string.format("金币不足（吞噬丹需要 %d 金币）。", price)), 4)
         return false
     end
     data.pills = (data.pills or 0) + 1
+    local nextPrice = Equipment.getDevourPillPrice(p)
     EventBus.emit("ON_EQUIP_CHANGED", Bridge.Player.idOf(p), "buyPill", nil, nil)
     Bridge.Player.msg(p, Bridge.Util.colorText("c084fc",
-        string.format("购买吞噬丹成功（-%d 金币，当前共 %d 颗，不占装备栏）；按 F3 装备中心即可吞噬装备。",
-            pillCfg.price, Equipment.getPillCount(p))), 5)
+        string.format("购买吞噬丹成功（-%d 金币，当前共 %d 颗，下颗 %d 金币）；按 F3 装备中心即可吞噬装备。",
+            price, Equipment.getPillCount(p), nextPrice)), 5)
     return true
 end
 
@@ -2804,11 +2793,7 @@ local _guardDepth = 0
 ---供 skills.lua / damage.lua 在系统伤害结算期间开启/关闭守卫
 ---@param flag boolean
 function Equipment.markSystemDamage(flag)
-    if flag == true then
-        _guardDepth = _guardDepth + 1
-    elseif _guardDepth > 0 then
-        _guardDepth = _guardDepth - 1
-    end
+    CombatNative.markSystemDamage(flag)
 end
 
 ---伤害事件结算：物理暴击与吸血在伤害真正落地时判定
@@ -2817,7 +2802,7 @@ end
 ---引擎普攻无法进入 Damage.fire，此处复用框架的同一套子计算（rollPhysicalCrit/applyLifesteal）
 ---经 Bridge.onUnitDamaged 派发：fn(damage, source, triggeredUnit)
 local function onUnitDamaged(amount, source, target)
-    if Defense.state.isGameOver or _guardDepth > 0 then
+    if Defense.state.isGameOver or CombatNative.isSystemDamage() then
         return
     end
     local pid = source ~= nil and _pidByHero[source] or nil
@@ -2961,7 +2946,7 @@ end
 
 ---玩家英雄受击事件（敌方原生普攻路径：同步派发 ON_HERO_ATTACK_DAMAGED 给护盾/反伤/死战与暗金特效）
 onHeroDamaged = function(amount, source, target)
-    if Defense.state.isGameOver or _guardDepth > 0 then
+    if Defense.state.isGameOver or CombatNative.isSystemDamage() then
         return
     end
     local pid = target ~= nil and _pidByHero[target] or nil
@@ -3005,40 +2990,7 @@ onHeroDamaged = function(amount, source, target)
     end
     EventBus.emit("ON_HERO_ATTACK_DAMAGED", ctx)
     -- 补偿护盾/减伤/免死吸收量（规避受伤事件前扣血与满血钳制）
-    local absorbed = math.min(amount, math.max(0, ctx.absorbed or 0))
-    if absorbed <= 0 and not ctx.preventLethal then
-        return
-    end
-    local curHp = Bridge.Unit.getHp(target)
-    local maxHp = Bridge.Unit.getMaxHp(target)
-    local effective = amount - absorbed
-    if ctx.preventLethal or curHp - effective <= 0.5 then
-        local targetHp = ctx.preventLethal and 1 or math.min(maxHp, math.max(1, curHp - effective))
-        local oldMax = maxHp
-        local raised = false
-        if amount + 2 > maxHp then
-            raised = true
-            Bridge.Unit.setMaxHp(target, amount + 10, true)
-        else
-            Bridge.Unit.setHp(target, math.min(maxHp, amount + 2))
-        end
-        Bridge.Timer.after(0, function()
-            if Bridge.Unit.isAlive(target) then
-                if raised then
-                    Bridge.Unit.setMaxHp(target, oldMax, false)
-                end
-                Bridge.Unit.setHp(target, targetHp)
-            end
-        end)
-    elseif curHp + absorbed <= maxHp then
-        Bridge.Unit.heal(target, absorbed)
-    else
-        Bridge.Timer.after(0, function()
-            if Bridge.Unit.isAlive(target) then
-                Bridge.Unit.heal(target, absorbed)
-            end
-        end)
-    end
+    CombatNative.applyDamageAbsorption(target, amount, ctx.absorbed or 0, ctx.preventLethal)
 end
 
 ---攻击事件结算：仅处理英雄被攻击时的反伤（敌方 AI 不会取消攻击，无刷取风险）
@@ -3159,12 +3111,22 @@ function Equipment.init()
     end
 
     -- 向统一伤害框架注入属性查询通道（暴击/吸血/攻击力估算共用一套计算）
+    Damage.configure({ baseCritDamage = EquipConfig.baseCritDamage })
     Damage.bind(buildStats, Equipment.getHeroPid, computeAttackPower, Equipment.markSystemDamage)
 
     -- 冷却缩减（CDR）移交 core.cdr_manager 统一实现（含 ON_SPELL_CAST 事件派发）
+    CdrManager.configure({
+        skillCooldowns = Config.skillCooldowns,
+        maxCdr = EquipConfig.maxCooldownReduction,
+    })
     CdrManager.bind(buildStats, Equipment.getHeroPid)
 
-    -- 源追踪属性池：注入单向应用器（所有属性加成经 AttrManager 汇总后写入英雄）
+    -- 源追踪属性池：注册前置装备刷新 + 单向应用器（外部直接调 AttrManager.recalc 也能自动同步装备）
+    AttrManager.addPreRecalcHook(function(target)
+        if type(target) == "number" and _players[target] ~= nil then
+            refreshAttrSources(target)
+        end
+    end)
     AttrManager.setApplier(applyTotalToHero)
 
     Bridge.Event.onUnitAttacked(onUnitAttacked)
@@ -3179,7 +3141,7 @@ function Equipment.init()
     Bridge.Event.on("eq_armor_restore", function(hero)
         local pid = _pidByHero[hero]
         if pid ~= nil and _players[pid] ~= nil then
-            applyArmorAbilities(hero, buildStats(pid).armor)
+            StatApplier.applyArmor(hero, buildStats(pid).armor, EquipConfig.maxArmorBonus)
         end
     end)
 
@@ -3367,6 +3329,31 @@ function Equipment.init()
     Bridge.Timer.every(1.0, regenTick)
     Bridge.Timer.every(0.5, Equipment.reconcileAll)
     Bridge.Timer.every(2.0, refreshBoardScore)
+
+    -- 英雄死亡或对局结束时立即清理武器附魔特效句柄（复活后由 onHeroRevived 重挂）
+    Bridge.Event.onUnitDeath(function(dyingUnit)
+        local pid = dyingUnit ~= nil and _pidByHero[dyingUnit] or nil
+        if pid ~= nil and _enchantFx[pid] ~= nil then
+            if _enchantFx[pid].handle ~= nil then
+                Bridge.Effect.destroy(_enchantFx[pid].handle)
+            end
+            _enchantFx[pid] = nil
+        end
+    end)
+    Match.onFinish(function()
+        local pids = {}
+        for pid in Bridge.Util.safePairs(_enchantFx) do
+            pids[#pids + 1] = pid
+        end
+        table.sort(pids)
+        for i = 1, #pids do
+            local rec = _enchantFx[pids[i]]
+            if rec ~= nil and rec.handle ~= nil then
+                Bridge.Effect.destroy(rec.handle)
+            end
+            _enchantFx[pids[i]] = nil
+        end
+    end)
 
     Bridge.Log.info("[Equipment] 装备系统初始化完成，目录装备数:", #EquipConfig.items)
 end
