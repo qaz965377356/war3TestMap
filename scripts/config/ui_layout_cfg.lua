@@ -107,9 +107,9 @@ UiLayoutCfg.hud = {
     -- 待选天赋角标（最小化入口）
     talentBadge = { anchor = "TOP", x = 0.40, y = 0.480, w = 0.148, h = 0.030 },
     -- 左侧精简战术指令栏
-    tacticsDock = { left = 0.006, top = 0.515, w = 0.162, fullH = 0.305, miniH = 0.026 },
+    tacticsDock = { left = 0.006, top = 0.515, w = 0.162, fullH = 0.352, miniH = 0.026 },
     -- 右上角自绘战局情报卡（替代原生多面板）
-    battleCard = { right = 0.794, top = 0.568, w = 0.186, fullH = 0.174, miniH = 0.026 },
+    battleCard = { right = 0.794, top = 0.568, w = 0.186, fullH = 0.214, miniH = 0.026 },
     -- 底部英雄状态栏上方 6 键系统功能横条
     sysRibbon = { left = 0.196, bottom = 0.148, w = 0.314, h = 0.026 },
     -- 自绘英雄状态栏（100% 铺满原版底部信息槽 x: 0.196~0.510, y: 0.000~0.145）

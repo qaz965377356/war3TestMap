@@ -24,6 +24,8 @@ local _phaseBox = nil
 local _phaseText = nil
 local _collapseBtn = nil
 local _baseBar = nil
+local _enemyBar = nil
+local _enemyProdText = nil
 local _monstersVal = nil
 local _killsVal = nil
 local _towersVal = nil
@@ -97,6 +99,34 @@ local function refresh()
         _baseBar.setFillTex(UiLayoutCfg.tex.accentRed)
         _baseBar.setRatio(0)
         _baseBar.setText(ct("f87171", "基地已摧毁"))
+    end
+
+    -- 北境要塞进度条
+    if _enemyBar ~= nil then
+        local okEb, EnemyBase = pcall(require, "modules.enemy_base")
+        if okEb and type(EnemyBase) == "table" and type(EnemyBase.getFortressStatus) == "function" then
+            local fs = EnemyBase.getFortressStatus()
+            if fs.necropolisAlive then
+                local ratio = fs.necropolisHp / math.max(1, fs.necropolisMaxHp)
+                if fs.shieldState == "locked" then
+                    _enemyBar.setFillTex(UiLayoutCfg.tex.barGold)
+                    _enemyBar.setRatio(ratio)
+                    _enemyBar.setText(ct("ffd166", "魔神护盾·击杀魔王破盾"))
+                else
+                    _enemyBar.setFillTex(UiLayoutCfg.tex.accentRed)
+                    _enemyBar.setRatio(ratio)
+                    _enemyBar.setText(ct("ffffff", string.format("敌主城 %d/%d", fs.necropolisHp, fs.necropolisMaxHp)))
+                end
+            else
+                _enemyBar.setFillTex(UiLayoutCfg.tex.barHp)
+                _enemyBar.setRatio(0)
+                _enemyBar.setText(ct("4ade80", "亡灵主城已摧毁"))
+            end
+            if _enemyProdText ~= nil then
+                _enemyProdText.setText(ct(fs.aliveProduction > 0 and "fb923c" or "4ade80",
+                    string.format("产线 %d/%d", fs.aliveProduction, fs.totalProduction)))
+            end
+        end
     end
 
     Bridge.UI.setText(_monstersVal, ct("f87171", tostring(st.aliveMonsters or 0)))
@@ -207,7 +237,7 @@ function BattleCard.init()
     end
     local parentBox = (_content ~= nil and _content ~= 0) and _content or _root
 
-    -- 基地生命进度条
+    -- 基地生命进度条（点击定位己方基地）
     _baseBar = UiKit.CreateProgressBar({
         name = "hud_bc_base_bar",
         parent = parentBox,
@@ -218,6 +248,20 @@ function BattleCard.init()
         fontSize = 0.0104,
     })
     Bridge.UI.setRelPos(_baseBar.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0, -0.002)
+    local baseClickBtn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "hud_bc_base_btn", _baseBar.root, "", 0)
+    if baseClickBtn ~= nil and baseClickBtn ~= 0 then
+        Bridge.japi.DzFrameSetSize(baseClickBtn, cw, 0.020)
+        if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
+            Bridge.japi.DzFrameSetAllPoints(baseClickBtn, _baseBar.root)
+        end
+        Bridge.UI.onEvent(baseClickBtn, Bridge.UI.Event.CLICK, function()
+            local lp = Bridge.Player.localPlayer()
+            local cfgBase = require("config.init").base
+            if lp ~= nil and cfgBase ~= nil then
+                Bridge.Player.panCamera(lp, cfgBase.x, cfgBase.y, 0.35)
+            end
+        end)
+    end
 
     -- 2×2 关键战况指标
     local cellW = (cw - 0.004) / 2
@@ -238,6 +282,51 @@ function BattleCard.init()
     Bridge.UI.setRelPos(c4.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, cellW + 0.004, -0.053)
     _powerVal = v4
 
+    -- 北境要塞进度条 + 残余产线计数（点击定位敌方主城）
+    local enemyW = cw - 0.056
+    _enemyBar = UiKit.CreateProgressBar({
+        name = "hud_bc_enemy_bar",
+        parent = parentBox,
+        w = enemyW,
+        h = 0.018,
+        fillTex = UiLayoutCfg.tex.accentRed,
+        text = "敌主城",
+        fontSize = 0.0094,
+    })
+    Bridge.UI.setRelPos(_enemyBar.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0, -0.082)
+    local enemyClickBtn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "hud_bc_enemy_btn", _enemyBar.root, "", 0)
+    if enemyClickBtn ~= nil and enemyClickBtn ~= 0 then
+        Bridge.japi.DzFrameSetSize(enemyClickBtn, enemyW, 0.018)
+        if type(Bridge.japi.DzFrameSetAllPoints) == "function" then
+            Bridge.japi.DzFrameSetAllPoints(enemyClickBtn, _enemyBar.root)
+        end
+        Bridge.UI.onEvent(enemyClickBtn, Bridge.UI.Event.CLICK, function()
+            local lp = Bridge.Player.localPlayer()
+            local cfgEnemy = require("config.init").enemyBase
+            if lp ~= nil and cfgEnemy ~= nil then
+                Bridge.Player.panCamera(lp, cfgEnemy.x, cfgEnemy.y + 220, 0.35)
+            end
+        end)
+    end
+    local prodCell = UiKit.CreateBox({
+        name = "hud_bc_prod_box",
+        parent = parentBox,
+        w = 0.052,
+        h = 0.018,
+        borderTex = UiLayoutCfg.tex.borderDim,
+        fillTex = UiLayoutCfg.tex.fillInset,
+        inset = 0.0010,
+        ignoreTrack = true,
+    })
+    Bridge.UI.setRelPos(prodCell.root, Bridge.UI.Anchor.TOP_RIGHT, parentBox, Bridge.UI.Anchor.TOP_RIGHT, 0, -0.082)
+    local prodTxt = Bridge.UI.createText("hud_bc_prod_txt", prodCell.root, "产线 8/8", 0.0088,
+        Bridge.UI.Align.CENTER, 0.050, 0.016)
+    Bridge.UI.setRelPos(prodTxt, Bridge.UI.Anchor.CENTER, prodCell.root, Bridge.UI.Anchor.CENTER, 0, 0)
+    Bridge.UI.setIgnoreTrackEvents(prodTxt, true)
+    _enemyProdText = {
+        setText = function(t) Bridge.UI.setText(prodTxt, t) end,
+    }
+
     -- 悬赏任务卡片
     local questBox = UiKit.CreateBox({
         name = "hud_bc_quest",
@@ -249,7 +338,7 @@ function BattleCard.init()
         inset = 0.0012,
         ignoreTrack = true,
     })
-    Bridge.UI.setRelPos(questBox.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0, -0.082)
+    Bridge.UI.setRelPos(questBox.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0, -0.105)
 
     _questName = Bridge.UI.createText("hud_bc_qname", questBox.root, "", 0.0104,
         Bridge.UI.Align.LEFT, cw - 0.054, 0.016)

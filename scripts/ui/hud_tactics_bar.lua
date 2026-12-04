@@ -22,6 +22,13 @@ local _buttonsById = {}
 local _laneCountsText = nil
 local _goldText = nil
 local _challengeDot = nil
+local _camBtn = nil
+local _camIdx = 1
+local CAM_DISTANCES = { 1650, 2150, 2650 }
+local CAM_LABELS = { "标准", "战术", "广角" }
+local _towerModeBtns = {}
+local _focusLaneBtns = {}
+local _repairFullBtn = nil
 local _hoveredId = nil
 local _isCollapsed = false
 
@@ -45,12 +52,11 @@ local _tooltipBuilders = {}
 local function buildHelpContent()
     return table.concat({
         "|cffffd166【胜利目标】|r  保护基地城堡，抵御 10 波亡灵进攻；与 AI 队友协同推进，摧毁北方亡灵主城即可获胜。",
-        "|n|n|cff38bdf8【全局热键（绝不冲突 QWER / F6 / Alt+F4）】|r  |cffffd166F2|r 立即回城 | |cffffd166F3|r 装备中心 | |cffffd166F5|r 装备商城 | |cffffd166F7|r 战场挑战 | |cffffd166F8|r 局外成长 | |cffffd166V|r 军团强化 | |cffffd166T|r 天赋三选一 | |cffffd166ESC|r 关闭当前窗口。",
-        "|n|n|cff4ade80【路线 A · 装备中心】|r  装备直接进入原生 6 格（满格入备用背包；满格右键地面装备或点「拾取地面」也能直接收进备用背包）；支持 6 格↔背包一键替换、锁定保护、跨栏 3 合 1（继承最高星级 + 同部位定向）、一键/自动熔炼、出售返还强化石、4 组流派套装共鸣及虚拟吞噬丹图鉴。",
-        "|n|n|cffc084fc【升级三选一（不打断激战）】|r  激战期获得天赋自动收入顶部角标，按 |cffffd166T|r 或点击角标安全选择；支持强化自己 / 强化军团 / 削弱敌人。",
-        "|n|n|cfffb923c【元素反应与防御塔】|r  五系元素触发 10 种强力反应；防御塔随波次与军团强化同步成长，自建箭塔自带寒霜减速与 3 目标多重齐射！",
-        "|n|n|cffffd166【挑战与批量强化】|r  挑战面板（F7）整合全部 6 大挑战并默认「开启后自动传送」，打完按 F2 一秒回防；强属性与军团均支持 ×5 批量升级。",
-        "|n|n|cffc5d0e0【聊天指令】|r  -hg 回城 | -up / -up5 强属性 | -tower 建塔 | -repair 修基地 | -next 提前出怪 | -eq/-pet 装备中心 | -loot 拾取地面 | -army 军团 | -talent 天赋 | -meta 局外成长",
+        "|n|n|cff38bdf8【全局热键（绝不冲突 QWER / F6 / Alt+F4）】|r  |cffffd166F2|r 立即回城 | |cffffd166G|r 一键捡地装 | |cffffd166F3|r 装备中心 | |cffffd166F5|r 装备商城 | |cffffd166F7|r 战场挑战 | |cffffd166F8|r 局外成长 | |cffffd166V|r 军团强化 | |cffffd166T|r 天赋三选一 | |cffffd166ESC|r 关窗。",
+        "|n|n|cff4ade80【路线 A · 装备中心】|r  洗炼支持新旧词条对比保留；支持一键满星、全部合成、智能换装、自动吸装开关与多人赠队友；备用背包角标提示「↑可提升 / 套可凑套装」。",
+        "|n|n|cffc084fc【开局难度与专属天赋】|r  选人阶段可设 N1~N4 难度；金卡三选一优先提供英雄专属金卡；通关解锁永久属性与里程碑特权。",
+        "|n|n|cfffb923c【防御塔模组与 AI 分路】|r  自建箭塔支持切换「寒霜多重 / 破甲狙击 / 元素增幅」；AI 军团支持「均衡 / 左 / 中 / 右」分路集火；第10波后可开启无尽试炼！",
+        "|n|n|cffffd166【聊天指令】|r  -hg 回城 | -up/-up5 强属性 | -repairfull 修满 | -cam 视距 | -autoloot 吸装 | -towermode 塔模组 | -lane 0..3 | -endless 无尽 | -meta 成长",
     })
 end
 
@@ -119,35 +125,57 @@ local function refreshPanel()
         btnTower.setEnabledStyle(ok)
     end
 
-    -- 4. 修基地
+    -- 4. 修基地 + 修满（残血 <40% 高亮）
     local btnRepair = _buttonsById["repair"]
+    local repairOk = false
     if btnRepair ~= nil then
         local base = Defense.state.baseUnit
         local rCost = Config.costs.repairBase
         if not Bridge.Unit.isAlive(base) then
             btnRepair.setSubText(Bridge.Util.colorText("94a3b8", "已摧毁"))
             btnRepair.setEnabledStyle(false)
-        elseif Bridge.Unit.getHp(base) >= Bridge.Unit.getMaxHp(base) - 1 then
-            btnRepair.setSubText(Bridge.Util.colorText("c5d0e0", "满血"))
-            btnRepair.setEnabledStyle(false)
         else
-            local ok = (not gameOver) and gold >= rCost
-            local color = ok and "4ade80" or "f87171"
-            btnRepair.setSubText(Bridge.Util.colorText(color, string.format("%dG +%d", rCost, Config.costs.repairAmount)))
-            btnRepair.setEnabledStyle(ok)
+            local hp = Bridge.Unit.getHp(base) or 0
+            local maxHp = math.max(1, Bridge.Unit.getMaxHp(base) or 1)
+            if hp >= maxHp - 1 then
+                btnRepair.setSubText(Bridge.Util.colorText("c5d0e0", "满血"))
+                btnRepair.setEnabledStyle(false)
+            else
+                local ok = (not gameOver) and gold >= rCost
+                repairOk = ok
+                local lowHp = (hp / maxHp) < 0.40
+                local color = not ok and "f87171" or (lowHp and "ffd166" or "4ade80")
+                local label = lowHp and string.format("!危险 %dG", rCost) or string.format("%dG +%d", rCost, Config.costs.repairAmount)
+                btnRepair.setSubText(Bridge.Util.colorText(color, label))
+                btnRepair.setEnabledStyle(ok)
+            end
         end
     end
+    if _repairFullBtn ~= nil and type(_repairFullBtn.setEnabledStyle) == "function" then
+        _repairFullBtn.setEnabledStyle(repairOk)
+    end
 
-    -- 5. 提前出怪
+    -- 5. 提前出怪 / 第10波后开启无尽
     local btnNext = _buttonsById["next"]
     if btnNext ~= nil then
         local counting = Waves.isCountingDown()
-        if counting then
-            btnNext.setSubText(Bridge.Util.colorText("38bdf8", string.format("立即提前 +%dG", Config.costs.skipWaveBonus)))
+        if Defense.state.canStartEndless and not Defense.state.endlessMode and not gameOver then
+            btnNext.setSubText(Bridge.Util.colorText("c084fc", "开启无尽"))
+            btnNext.setEnabledStyle(true)
+        elseif counting then
+            btnNext.setSubText(Bridge.Util.colorText("38bdf8", string.format("提前 +%dG", Config.costs.skipWaveBonus)))
             btnNext.setEnabledStyle(true)
         else
             btnNext.setSubText(Bridge.Util.colorText("94a3b8", "战斗中"))
             btnNext.setEnabledStyle(false)
+        end
+    end
+
+    -- 6. 防御塔模组 & AI 分路集火高亮同步
+    local curTowerMode = Commands.getTowerMode(lp)
+    for mKey, b in pairs(_towerModeBtns) do
+        if type(b.setActive) == "function" then
+            b.setActive(mKey == curTowerMode)
         end
     end
 
@@ -164,6 +192,12 @@ local function refreshPanel()
     end
 
     local ts = AITeam.getTacticState()
+    local curFocus = ts.focusLane or 0
+    for laneIdx, b in pairs(_focusLaneBtns) do
+        if type(b.setActive) == "function" then
+            b.setActive(laneIdx == curFocus)
+        end
+    end
     local defs = {
         { id = "tacticHold",   key = "hold" },
         { id = "tacticPush",   key = "push_all" },
@@ -506,9 +540,30 @@ function UIPanel.init()
     Bridge.UI.setIgnoreTrackEvents(_headerBar, true)
 
     local headerTitle = Bridge.UI.createText("def_ui_header", _headerBar,
-        UiKit.Color("gold", "战术指令"), 0.0118, Bridge.UI.Align.LEFT, 0.090, 0.018)
-    Bridge.UI.setRelPos(headerTitle, Bridge.UI.Anchor.LEFT, _headerBar, Bridge.UI.Anchor.LEFT, 0.006, 0)
+        UiKit.Color("gold", "战术指令"), 0.0114, Bridge.UI.Align.LEFT, 0.062, 0.018)
+    Bridge.UI.setRelPos(headerTitle, Bridge.UI.Anchor.LEFT, _headerBar, Bridge.UI.Anchor.LEFT, 0.005, 0)
     Bridge.UI.setIgnoreTrackEvents(headerTitle, true)
+
+    _camBtn = UiKit.CreateButton({
+        name = "def_ui_cam",
+        parent = _headerBar,
+        w = 0.044,
+        h = 0.018,
+        text = UiKit.Color("cyan", "视:标准"),
+        fontSize = 0.0090,
+        style = "slate",
+        onClick = function()
+            _camIdx = (_camIdx % #CAM_DISTANCES) + 1
+            local lp = Bridge.Player.localPlayer()
+            if lp ~= nil and type(Bridge.Player.setCameraDistance) == "function" then
+                Bridge.Player.setCameraDistance(lp, CAM_DISTANCES[_camIdx], 0.25)
+            end
+            if type(_camBtn.setText) == "function" then
+                _camBtn.setText(UiKit.Color("cyan", "视:" .. CAM_LABELS[_camIdx]))
+            end
+        end,
+    })
+    Bridge.UI.setRelPos(_camBtn.root, Bridge.UI.Anchor.RIGHT, _headerBar, Bridge.UI.Anchor.RIGHT, -0.044, 0)
 
     _collapseBtn = UiKit.CreateButton({
         name = "def_ui_collapse",
@@ -597,17 +652,22 @@ function UIPanel.init()
         _buttonsById[item.id] = btn
     end
 
-    -- 提前出怪 + 强属性×5 双栏快捷行
-    local up5W = 0.044
+    -- 提前出怪/无尽 + 强属性×5 + 修满基地 三栏快捷行
+    local up5W = 0.034
+    local repFullW = 0.034
     local nextBtn = createTacticRow({
         name = "def_ui_act_next",
         parent = parentBox,
-        w = cw - up5W - 0.004,
-        h = 0.028,
+        w = cw - up5W - repFullW - 0.006,
+        h = 0.026,
         icon = [[ReplaceableTextures\CommandButtons\BTNHornOfFog.blp]],
-        title = "提前出怪",
+        title = "出怪",
         onClick = function()
-            UiSync.request("next")
+            if Defense.state.canStartEndless and not Defense.state.endlessMode then
+                UiSync.request("startEndless")
+            else
+                UiSync.request("next")
+            end
         end,
         onEnter = function()
             _hoveredId = "next"
@@ -628,9 +688,9 @@ function UIPanel.init()
         name = "def_ui_act_up5",
         parent = parentBox,
         w = up5W,
-        h = 0.028,
-        text = UiKit.Color("gold", "强×5"),
-        fontSize = 0.0102,
+        h = 0.026,
+        text = UiKit.Color("gold", "强5"),
+        fontSize = 0.0094,
         style = "gold",
         onClick = function()
             UiSync.request("upgrade", "5")
@@ -647,36 +707,116 @@ function UIPanel.init()
             end
         end,
     })
-    Bridge.UI.setRelPos(up5Btn.root, Bridge.UI.Anchor.TOP_RIGHT, parentBox, Bridge.UI.Anchor.TOP_RIGHT, 0, -0.095)
+    Bridge.UI.setRelPos(up5Btn.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, cw - up5W - repFullW - 0.003, -0.095)
     _buttonsById["upgrade5"] = up5Btn
+
+    _repairFullBtn = UiKit.CreateButton({
+        name = "def_ui_act_repfull",
+        parent = parentBox,
+        w = repFullW,
+        h = 0.026,
+        text = UiKit.Color("ok", "修满"),
+        fontSize = 0.0094,
+        style = "green",
+        onClick = function()
+            UiSync.request("repairFull")
+        end,
+        onEnter = function()
+            _hoveredId = "repair"
+            updateHoveredTooltip(Bridge.Player.localPlayer())
+            _tipBox.setVisible(true)
+        end,
+        onLeave = function()
+            if _hoveredId == "repair" then
+                _hoveredId = nil
+                _tipBox.setVisible(false)
+            end
+        end,
+    })
+    Bridge.UI.setRelPos(_repairFullBtn.root, Bridge.UI.Anchor.TOP_RIGHT, parentBox, Bridge.UI.Anchor.TOP_RIGHT, 0, -0.095)
+
+    -- 自建塔模组切换行（霜 / 狙 / 元）
+    local tmDefs = {
+        { key = "frost",   label = "塔:霜" },
+        { key = "sniper",  label = "塔:狙" },
+        { key = "element", label = "塔:元" },
+    }
+    local tmW = (cw - 0.006) / 3
+    for i = 1, #tmDefs do
+        local td = tmDefs[i]
+        local b = UiKit.CreateButton({
+            name = "def_ui_tm_" .. td.key,
+            parent = parentBox,
+            w = tmW,
+            h = 0.020,
+            text = UiKit.Color("cyan", td.label),
+            fontSize = 0.0090,
+            style = "tab",
+            active = (td.key == "frost"),
+            onClick = function()
+                UiSync.request("towerMode", td.key)
+            end,
+        })
+        Bridge.UI.setRelPos(b.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT,
+            (i - 1) * (tmW + 0.003), -0.125)
+        _towerModeBtns[td.key] = b
+    end
 
     -- 三路军团区
     local sec2 = Bridge.UI.createText("def_ui_sec2", parentBox, UiKit.Color("textSub", "三路军团"),
         0.0102, Bridge.UI.Align.LEFT, 0.080, 0.015)
-    Bridge.UI.setRelPos(sec2, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0.002, -0.129)
+    Bridge.UI.setRelPos(sec2, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0.002, -0.150)
     Bridge.UI.setIgnoreTrackEvents(sec2, true)
 
     local sec2r = Bridge.UI.createText("def_ui_sec2r", parentBox, UiKit.Color("textSub", "兵力"),
         0.0102, Bridge.UI.Align.RIGHT, 0.050, 0.015)
-    Bridge.UI.setRelPos(sec2r, Bridge.UI.Anchor.TOP_RIGHT, parentBox, Bridge.UI.Anchor.TOP_RIGHT, -0.002, -0.129)
+    Bridge.UI.setRelPos(sec2r, Bridge.UI.Anchor.TOP_RIGHT, parentBox, Bridge.UI.Anchor.TOP_RIGHT, -0.002, -0.150)
     Bridge.UI.setIgnoreTrackEvents(sec2r, true)
 
     local laneBox = UiKit.CreateBox({
         name = "def_ui_lane_box",
         parent = parentBox,
         w = cw,
-        h = 0.020,
+        h = 0.019,
         borderTex = UiLayoutCfg.tex.borderDim,
         fillTex = UiLayoutCfg.tex.fillInset,
         inset = 0.0010,
         ignoreTrack = true,
     })
-    Bridge.UI.setRelPos(laneBox.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0, -0.146)
+    Bridge.UI.setRelPos(laneBox.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT, 0, -0.167)
 
-    _laneCountsText = Bridge.UI.createText("def_ui_lanes", laneBox.root, "", 0.0106,
+    _laneCountsText = Bridge.UI.createText("def_ui_lanes", laneBox.root, "", 0.0104,
         Bridge.UI.Align.CENTER, cw - 0.006, 0.016)
     Bridge.UI.setRelPos(_laneCountsText, Bridge.UI.Anchor.CENTER, laneBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
     Bridge.UI.setIgnoreTrackEvents(_laneCountsText, true)
+
+    -- AI 集火分路按钮行（均衡 / 左 / 中 / 右）
+    local laneDefs = {
+        { idx = 0, label = "全路" },
+        { idx = 1, label = "集左" },
+        { idx = 2, label = "集中" },
+        { idx = 3, label = "集右" },
+    }
+    local lnW = (cw - 0.006) / 4
+    for i = 1, #laneDefs do
+        local ld = laneDefs[i]
+        local b = UiKit.CreateButton({
+            name = "def_ui_lane_focus_" .. ld.idx,
+            parent = parentBox,
+            w = lnW,
+            h = 0.020,
+            text = UiKit.Color("textMain", ld.label),
+            fontSize = 0.0088,
+            style = "tab",
+            active = (ld.idx == 0),
+            onClick = function()
+                UiSync.request("tacticLane", tostring(ld.idx))
+            end,
+        })
+        Bridge.UI.setRelPos(b.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT,
+            (i - 1) * (lnW + 0.002), -0.190)
+        _focusLaneBtns[ld.idx] = b
+    end
 
     -- 3 行军团战术指令
     local tacticItems = {
@@ -690,7 +830,7 @@ function UIPanel.init()
             name = "def_ui_act_" .. t.id,
             parent = parentBox,
             w = cw,
-            h = 0.028,
+            h = 0.027,
             icon = t.icon,
             title = t.title,
             onClick = function()
@@ -709,7 +849,7 @@ function UIPanel.init()
             end,
         })
         Bridge.UI.setRelPos(rowBtn.root, Bridge.UI.Anchor.TOP_LEFT, parentBox, Bridge.UI.Anchor.TOP_LEFT,
-            0, -0.171 - (i - 1) * 0.032)
+            0, -0.214 - (i - 1) * 0.031)
         _buttonsById[t.id] = rowBtn
     end
 
@@ -737,6 +877,7 @@ function UIPanel.init()
     -- 绑定全局安全无冲突热键（彻底避开 Alt+F4 与 F6 快速保存；经 Bridge.Event.onKeyDown 过滤修饰键与聊天框）
     if Bridge.Event ~= nil and type(Bridge.Event.onKeyDown) == "function" then
         Bridge.Event.onKeyDown(0x71, function() UiSync.request("recall") end)                          -- F2 回城
+        Bridge.Event.onKeyDown(0x47, function() UiSync.request("bagLootGround", "") end)               -- G  一键捡地装
         Bridge.Event.onKeyDown(0x72, function() require("ui.panel_pet").toggleModal() end)             -- F3 装备中心
         Bridge.Event.onKeyDown(0x74, function() Shop.toggleEquipShop() end)                            -- F5 装备商城
         Bridge.Event.onKeyDown(0x76, function() require("ui.panel_challenge").toggleModal() end)       -- F7 战场挑战
@@ -762,7 +903,7 @@ function UIPanel.init()
         end)
     end
 
-    Bridge.Log.info("[UIPanel] 左侧精简战术栏、底部快捷横条与安全热键（F2/F3/F5/F7/F8/V/T/ESC）就绪")
+    Bridge.Log.info("[UIPanel] 左侧精简战术栏、底部快捷横条与安全热键（F2/G/F3/F5/F7/F8/V/T/ESC）就绪")
 end
 
 return UIPanel

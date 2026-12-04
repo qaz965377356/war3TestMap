@@ -119,6 +119,23 @@ function Player.panCamera(p, x, y, duration)
     end
 end
 
+---设置指定玩家的镜头视距（仅在本地玩家分支执行，保持异步安全；钳制到 1200..3000）
+---@param p player 目标玩家
+---@param distance number 目标视距（1200..3000）
+---@param duration number|nil 过渡时间（默认 0.25）
+function Player.setCameraDistance(p, distance, duration)
+    local dist = math.max(1200, math.min(3000, tonumber(distance) or 1650))
+    if jass.GetLocalPlayer() == p then
+        local field = jass.CAMERA_FIELD_TARGET_DISTANCE
+        if field == nil and type(jass.ConvertCameraField) == "function" then
+            field = jass.ConvertCameraField(0)
+        end
+        if type(jass.SetCameraField) == "function" and field ~= nil then
+            pcall(jass.SetCameraField, field, dist, duration or 0.25)
+        end
+    end
+end
+
 ---让指定玩家单独选中目标单位（仅在本地玩家分支执行，保持异步安全）
 ---@param p player 目标玩家
 ---@param u unit|nil 目标单位

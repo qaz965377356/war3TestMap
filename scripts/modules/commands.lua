@@ -16,7 +16,10 @@ local Commands = {}
 -- 本图的 hgtw 来自开局建筑与 buildTower。按真实句柄登记，false 表示赠塔（不占个人名额）。
 local _builderByTower = {}
 local _towerDmgByHandle = {}
+local _towerModeByPid = {}
+local _towerElemTick = 0
 local _inited = false
+local TOWER_ELEMENTS = { "fire", "frost", "thunder" }
 
 -- 建塔确定性 8 方向候选偏移（正右/正左/正上/正下 + 四个斜向，减少单一方向地形卡死）
 local TOWER_OFFSETS = {
@@ -129,7 +132,50 @@ function Commands.refreshAllTowers(fillLife)
     end
 end
 
----防御塔攻击战术效果：全塔附带寒霜减速，自建箭塔额外触发 3 目标寒霜多重齐射
+---切换或查询玩家自建防御塔的战术模组（"frost" | "sniper" | "element"；GP4）
+---@param p player|nil
+---@param mode string|nil 缺省则按 frost -> sniper -> element 轮换
+---@return string
+function Commands.setTowerMode(p, mode)
+    if p == nil or Defense.state.isGameOver then
+        return "frost"
+    end
+    local pid = Bridge.Player.idOf(p)
+    local order = { "frost", "sniper", "element" }
+    local nextMode = mode
+    if nextMode == nil or nextMode == "" then
+        local cur = _towerModeByPid[pid] or "frost"
+        for i = 1, #order do
+            if order[i] == cur then
+                nextMode = order[(i % #order) + 1]
+                break
+            end
+        end
+        nextMode = nextMode or "frost"
+    end
+    if nextMode ~= "frost" and nextMode ~= "sniper" and nextMode ~= "element" then
+        nextMode = "frost"
+    end
+    _towerModeByPid[pid] = nextMode
+    local modeCfg = Config.towerModes and Config.towerModes[nextMode] or nil
+    Bridge.Player.msg(p, Bridge.Util.colorText("38bdf8",
+        string.format("自建防御塔战术模组已切换为：%s（%s）",
+            modeCfg ~= nil and modeCfg.name or nextMode,
+            modeCfg ~= nil and modeCfg.desc or "")), 5)
+    return nextMode
+end
+
+---读取玩家当前自建防御塔战术模组
+---@param p player|nil
+---@return string
+function Commands.getTowerMode(p)
+    if p == nil then
+        return "frost"
+    end
+    return _towerModeByPid[Bridge.Player.idOf(p)] or "frost"
+end
+
+---防御塔攻击战术效果：全塔附带寒霜减速，自建箭塔按建造者当前模组触发战术特效
 local function onTowerAttacked(attackedUnit, attackerUnit)
     if Defense.state.isGameOver or attackerUnit == nil or attackedUnit == nil then
         return
@@ -158,12 +204,76 @@ local function onTowerAttacked(attackedUnit, attackerUnit)
         applySlow(attackedUnit, sc.slowRatio or 0.22, sc.slowDuration or 1.8)
     end
 
-    -- 仅玩家自建箭塔具备寒霜多重齐射（开局赠塔保持单体减速，维护前期破阵节奏）
+    -- 仅玩家自建箭塔具备战术模组特效（开局赠塔保持基础单体减速，维护前期破阵节奏）
     if builder == false then
         return
     end
 
+    local mode = _towerModeByPid[builder] or "frost"
+    local towerDmg = _towerDmgByHandle[attackerUnit]
+    if towerDmg == nil then
+        towerDmg = Commands.computeTowerStats(true).damage
+    end
+    local Damage = require "core.damage_pipeline"
     local tx, ty = Bridge.Unit.getXY(attackedUnit)
+
+    if mode == "sniper" then
+        local mCfg = (Config.towerModes and Config.towerModes.sniper) or {}
+        local bonusDmg = math.max(1, math.floor(towerDmg * (mCfg.dmgRatio or 0.85) + 0.5))
+        if Bridge.Effect ~= nil and type(Bridge.Effect.timed) == "function" then
+            Bridge.Effect.timed([[Abilities\Spells\Human\Thunderclap\ThunderClapCaster.mdx]], tx, ty, 0.40, 0.65)
+        end
+        if okBuff and type(BuffManager) == "table" and type(BuffManager.apply) == "function" then
+            BuffManager.apply(attackedUnit, { key = "tower_sunder", duration = mCfg.sunderDuration or 4.0 })
+        end
+        Damage.fire {
+            source = attackerUnit,
+            target = attackedUnit,
+            amount = bonusDmg,
+            type = Damage.TYPE_PHYSICAL or "physical",
+            isSecondary = true,
+            silent = true,
+        }
+        return
+    end
+
+    if mode == "element" then
+        local mCfg = (Config.towerModes and Config.towerModes.element) or {}
+        _towerElemTick = (_towerElemTick % #TOWER_ELEMENTS) + 1
+        local elem = TOWER_ELEMENTS[_towerElemTick]
+        local okEl, ElementSystem = pcall(require, "core.element_system")
+        if okEl and type(ElementSystem) == "table" and type(ElementSystem.apply) == "function" then
+            ElementSystem.apply(attackedUnit, elem, attackerUnit)
+        end
+        local radius = mCfg.radius or 240
+        local nearby = Bridge.Unit.enumInRange(tx, ty, radius, function(u)
+            return Bridge.Unit.isAlive(u)
+                and (type(Bridge.Unit.isStructure) ~= "function" or not Bridge.Unit.isStructure(u))
+                and Bridge.Unit.isEnemy(u, owner)
+        end)
+        table.sort(nearby, function(a, b)
+            return Bridge.Unit.handleId(a) < Bridge.Unit.handleId(b)
+        end)
+        local splashDmg = math.max(1, math.floor(towerDmg * (mCfg.dmgRatio or 0.45) + 0.5))
+        local maxCount = math.min((mCfg.extraTargets or 2) + 1, #nearby)
+        for i = 1, maxCount do
+            local target = nearby[i]
+            if target ~= attackedUnit and okEl and type(ElementSystem) == "table" and type(ElementSystem.apply) == "function" then
+                ElementSystem.apply(target, elem, attackerUnit)
+            end
+            Damage.fire {
+                source = attackerUnit,
+                target = target,
+                amount = splashDmg,
+                type = Damage.TYPE_MAGIC or "magic",
+                element = elem,
+                isSecondary = true,
+                silent = true,
+            }
+        end
+        return
+    end
+
     local radius = sc.multishotRadius or 360
     local extraMax = sc.multishotExtraTargets or 2
     local nearby = Bridge.Unit.enumInRange(tx, ty, radius, function(u)
@@ -179,12 +289,7 @@ local function onTowerAttacked(attackedUnit, attackerUnit)
         return Bridge.Unit.handleId(a) < Bridge.Unit.handleId(b)
     end)
 
-    local towerDmg = _towerDmgByHandle[attackerUnit]
-    if towerDmg == nil then
-        towerDmg = Commands.computeTowerStats(true).damage
-    end
     local splitDmg = math.max(1, math.floor(towerDmg * (sc.multishotDamageRatio or 0.65) + 0.5))
-    local Damage = require "core.damage_pipeline"
     local count = math.min(extraMax, #nearby)
     for i = 1, count do
         local target = nearby[i]
@@ -263,15 +368,16 @@ function Commands.sendHelp(p)
     )
     Bridge.Player.msg(
         p,
-        string.format("-repair  : 花费 %d 金币修理基地 +%d 生命",
+        string.format("-repair  : 花费 %d 金币修理基地 +%d 生命（-repairfull 一键修满）",
             Config.costs.repairBase, Config.costs.repairAmount),
         10
     )
     Bridge.Player.msg(
         p,
-        string.format("-next    : 跳过准备倒计时立即出怪（全员 +%d 金币）", Config.costs.skipWaveBonus),
+        string.format("-next    : 跳过准备倒计时立即出怪（全员 +%d 金币，连跳递增） | -cam 1200..3000 调整视距", Config.costs.skipWaveBonus),
         10
     )
+    Bridge.Player.msg(p, "-autoloot 开关自动吸装 | -towermode 切塔模组 | -lane 0..3 AI集火 | -endless 开启无尽", 10)
     Bridge.Player.msg(p, string.format("-gold    : 测试指令，增加 %d 金币", Config.costs.testGold), 10)
 end
 
@@ -389,21 +495,89 @@ function Commands.repairBase(p)
     )
 end
 
----提前开启下一波并提供勇敢奖励
+---一键将基地修理至满血或金币耗尽（UX12）
+---@param p player|nil
+---@return integer 修城次数
+function Commands.repairBaseFull(p)
+    if p == nil or Defense.state.isGameOver then
+        return 0
+    end
+    local base = Defense.state.baseUnit
+    if not Bridge.Unit.isAlive(base) then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "基地已被摧毁，无法修理！"), 4)
+        return 0
+    end
+    local maxHp = Bridge.Unit.getMaxHp(base) or 1
+    if Bridge.Unit.getHp(base) >= maxHp - 1 then
+        Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "基地当前为满血状态，无需修理。"), 4)
+        return 0
+    end
+    local cost = Config.costs.repairBase
+    local amount = Config.costs.repairAmount
+    local count = 0
+    local totalSpent = 0
+    while Bridge.Unit.getHp(base) < maxHp - 1 and count < 40 do
+        if not Bridge.Player.spendGold(p, cost) then
+            break
+        end
+        Bridge.Unit.heal(base, amount)
+        count = count + 1
+        totalSpent = totalSpent + cost
+    end
+    if count <= 0 then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", string.format("金币不足（需要 %d 金币）。", cost)), 4)
+        return 0
+    end
+    Bridge.Effect.burst(Config.hero.reviveModel, Config.base.x, Config.base.y)
+    Bridge.Player.broadcast(
+        Bridge.Util.colorText("66ff66", string.format("基地已连续维修 %d 次（消耗 %dG，共 +%d 生命）！",
+            count, totalSpent, count * amount)),
+        5
+    )
+    return count
+end
+
+---异步安全设置本地视距（UX12）
+---@param p player|nil
+---@param distance number
+function Commands.setCameraDistance(p, distance)
+    if p == nil then
+        return
+    end
+    local dist = math.max(1200, math.min(3000, math.floor(tonumber(distance) or 1650)))
+    if type(Bridge.Player.setCameraDistance) == "function" then
+        Bridge.Player.setCameraDistance(p, dist, 0.25)
+    end
+    Bridge.Player.msg(p, Bridge.Util.colorText("38bdf8", string.format("镜头视距已调整为 %d。", dist)), 3)
+end
+
+---提前开启下一波并提供勇敢奖励（连跳递增；3 连及以上附赠强化石；GP6）
 ---@param p player|nil
 function Commands.nextWave(p)
     if p == nil or Defense.state.isGameOver then
         return
     end
     if Waves.skipCountdown() then
-        local bonus = Config.costs.skipWaveBonus or 0
+        local streak = math.max(1, Defense.state.skipStreak or 1)
+        local baseBonus = Config.costs.skipWaveBonus or 0
+        local bonus = math.floor(baseBonus * (1 + 0.25 * math.min(streak - 1, 4)) + 0.5)
         if bonus > 0 then
             Bridge.Player.forEachUser(function(user)
                 Bridge.Player.addGold(user, bonus)
             end)
         end
+        local stoneNote = ""
+        if streak >= 3 then
+            local okEq, Equipment = pcall(require, "modules.equip_system")
+            if okEq and type(Equipment) == "table" and type(Equipment.addForgeStones) == "function" then
+                Equipment.addForgeStones(1)
+                stoneNote = "（连战激励：全员强化石 +1！）"
+            end
+        end
+        local streakTag = streak >= 2 and string.format(" [连跳×%d]", streak) or ""
         Bridge.Player.broadcast(
-            Bridge.Util.colorText("66ccff", string.format("已跳过准备倒计时立即出怪！全员获得勇敢奖励 +%d 金币。", bonus)),
+            Bridge.Util.colorText("66ccff",
+                string.format("已跳过准备倒计时立即出怪%s！全员获得勇敢奖励 +%d 金币%s。", streakTag, bonus, stoneNote)),
             5
         )
     else
@@ -435,6 +609,12 @@ function Commands.init()
     UiSync.register("repair", function(p)
         Commands.repairBase(p)
     end)
+    UiSync.register("repairFull", function(p)
+        Commands.repairBaseFull(p)
+    end)
+    UiSync.register("towerMode", function(p, payload)
+        Commands.setTowerMode(p, payload)
+    end)
     UiSync.register("next", function(p)
         Commands.nextWave(p)
     end)
@@ -456,8 +636,19 @@ function Commands.init()
     local okBus, EventBus = pcall(require, "core.event_bus")
     if okBus and type(EventBus) == "table" and type(EventBus.on) == "function" then
         EventBus.on("ON_WAVE_STATE", function(_, phase)
-            if phase == "fighting" then
+            if phase == "spawn" or phase == "fighting" then
                 Commands.refreshAllTowers(false)
+            end
+        end)
+        EventBus.on("ON_DAMAGE_PRE", function(ctx)
+            if ctx == nil or ctx.cancel or ctx.target == nil then
+                return
+            end
+            local okBuff, BuffManager = pcall(require, "core.buff_manager")
+            if okBuff and type(BuffManager) == "table" and type(BuffManager.get) == "function"
+                and BuffManager.get(ctx.target, "tower_sunder") ~= nil then
+                local mCfg = (Config.towerModes and Config.towerModes.sniper) or {}
+                ctx.amount = (ctx.amount or 0) * (1 + (mCfg.sunderAmp or 0.20))
             end
         end)
     end
@@ -469,7 +660,29 @@ function Commands.init()
     Bridge.Event.onChat("-up5", true, function(p) Commands.upgrade(p, 5) end)
     Bridge.Event.onChat("-tower", true, Commands.buildTower)
     Bridge.Event.onChat("-repair", true, Commands.repairBase)
+    Bridge.Event.onChat("-repairfull", true, Commands.repairBaseFull)
     Bridge.Event.onChat("-next", true, Commands.nextWave)
+    Bridge.Event.onChat("-cam", false, function(p, msg)
+        local dist = string.match(tostring(msg or ""), "%-cam%s+(%d+)")
+        Commands.setCameraDistance(p, tonumber(dist) or 2150)
+    end)
+    Bridge.Event.onChat("-autoloot", true, function(p)
+        local okEq, Equipment = pcall(require, "modules.equip_system")
+        if okEq and type(Equipment) == "table" and type(Equipment.setAutoLoot) == "function" then
+            Equipment.setAutoLoot(p, nil)
+        end
+    end)
+    Bridge.Event.onChat("-towermode", false, function(p, msg)
+        local m = string.match(tostring(msg or ""), "%-towermode%s+(%a+)")
+        Commands.setTowerMode(p, m)
+    end)
+    Bridge.Event.onChat("-lane", false, function(p, msg)
+        local idx = string.match(tostring(msg or ""), "%-lane%s+(%d+)")
+        require("modules.ally_ai").setFocusLane(tonumber(idx) or 0, p)
+    end)
+    Bridge.Event.onChat("-endless", true, function(p)
+        Waves.startEndless(p)
+    end)
     Bridge.Event.onChat("-loot", true, function(p)
         local okEq, Equipment = pcall(require, "modules.equip_system")
         if okEq and type(Equipment) == "table" and type(Equipment.lootNearbyGroundItems) == "function" then

@@ -44,6 +44,8 @@ local _tacticMode = "auto"
 local _tacticExpireTick = 0
 ---@type table<string, integer> 各战术就绪 tick
 local _tacticReadyTick = { hold = 0, push_all = 0, volley = 0 }
+---@type integer 分路集火目标（0=均衡三路, 1=左路, 2=中路, 3=右路）
+local _focusLane = 0
 
 local SLOT_COUNT = 4
 local DEFEND_RANGE = 1300
@@ -428,7 +430,7 @@ function AITeam.ExecuteTactic(tacticId, p)
 end
 
 ---读取战术面板状态（HUD 渲染用）
----@return table { mode, remain, ready = {[id]=剩余冷却秒}, defs, order }
+---@return table { mode, remain, focusLane, ready = {[id]=剩余冷却秒}, defs, order }
 function AITeam.getTacticState()
     local ready = {}
     for i = 1, #TACTIC_ORDER do
@@ -439,10 +441,39 @@ function AITeam.getTacticState()
     return {
         mode = _tacticMode,
         remain = math.max(0, _tacticExpireTick - _tickCount),
+        focusLane = _focusLane,
         ready = ready,
         defs = TACTIC_DEFS,
         order = TACTIC_ORDER,
     }
+end
+
+---设定 AI 进攻部队的集火分路（0=均衡三路, 1=左路, 2=中路, 3=右路；GP4）
+---@param laneIdx integer
+---@param p player|nil
+---@return integer
+function AITeam.setFocusLane(laneIdx, p)
+    if Defense.state.isGameOver then
+        return _focusLane
+    end
+    local idx = math.floor(tonumber(laneIdx) or 0)
+    if idx < 0 or idx > 3 then
+        idx = 0
+    end
+    _focusLane = idx
+    local names = { [0] = "均衡三路", [1] = "集火左路", [2] = "集火中路", [3] = "集火右路" }
+    if p ~= nil then
+        Bridge.Player.broadcast(Bridge.Util.colorText("38bdf8",
+            string.format("【军团指挥】%s 切换友军进攻路线为：%s",
+                tostring(Bridge.Player.name(p) or "玩家"), names[idx])), 4)
+    end
+    return _focusLane
+end
+
+---读取当前 AI 集火分路（0=均衡, 1=左, 2=中, 3=右）
+---@return integer
+function AITeam.getFocusLane()
+    return _focusLane
 end
 
 ---读取三路推进兵团存活数（HUD 三路协防显示用；有序数组 0左 1中 2右）
@@ -858,8 +889,9 @@ local function updateRecord(rec)
         return
     end
 
-    -- 分路推进：先沿本路行军到刷怪点一带（沿途遇敌交战），再合围敌方主城
-    local laneWp = Config.spawnPoints[(rec.lane or 0) + 1]
+    -- 分路推进：若已指定集火分路（1..3）则优先全军压向该路，否则按自身分路行军
+    local targetLaneIdx = (_focusLane >= 1 and _focusLane <= 3) and _focusLane or ((rec.lane or 0) + 1)
+    local laneWp = Config.spawnPoints[targetLaneIdx]
     if laneWp ~= nil and Bridge.Util.distance(ux, uy, laneWp.x, laneWp.y) > 550 then
         if _tickCount % PUSH_INTERVAL == 0 then
             Bridge.Unit.issueAttackMove(unit, laneWp.x, laneWp.y)
@@ -1020,6 +1052,7 @@ function AITeam.init()
     UiSync.register("tacticHold", function(p) AITeam.ExecuteTactic("hold", p) end)
     UiSync.register("tacticPush", function(p) AITeam.ExecuteTactic("push_all", p) end)
     UiSync.register("tacticVolley", function(p) AITeam.ExecuteTactic("volley", p) end)
+    UiSync.register("tacticLane", function(p, payload) AITeam.setFocusLane(tonumber(payload) or 0, p) end)
 
     EventBus.on("ON_ALLY_BUFF_CHANGED", function()
         AITeam.refreshAllFighters()

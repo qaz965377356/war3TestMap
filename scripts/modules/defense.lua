@@ -26,7 +26,8 @@ Defense.state = {
     playerUpgradeCount = {},
 }
 
-local _lastAlertClock = -999
+local _lastAlertSec = -999
+local _elapsedSec = 0
 local _getLiveTowerCount
 
 ---由防守组合根注入全队存活塔查询，避免 Defense 与 Commands 相互加载。
@@ -227,20 +228,32 @@ Match.onFinish(function(result)
     end
 end)
 
+---获取本局同步已运行秒数（1s 步进，无 os.clock 客户端差异）
+---@return integer
+function Defense.getElapsedSeconds()
+    return _elapsedSec
+end
+
 ---初始化防守场景与全局事件
 function Defense.init()
     setupPlayers()
     spawnBaseStructures()
     createScoreBoard()
 
-    -- 基地受击警告（8秒节流）
+    Bridge.Timer.every(1.0, function()
+        if Defense.state.isGameOver then
+            return false
+        end
+        _elapsedSec = _elapsedSec + 1
+    end)
+
+    -- 基地受击警告（8秒节流，基于同步游戏时钟）
     Bridge.Event.onUnitAttacked(function(attackedUnit)
         if Defense.state.isGameOver or attackedUnit ~= Defense.state.baseUnit then
             return
         end
-        local now = os.clock()
-        if now - _lastAlertClock >= Config.base.alertCooldown then
-            _lastAlertClock = now
+        if _elapsedSec - _lastAlertSec >= (Config.base.alertCooldown or 8) then
+            _lastAlertSec = _elapsedSec
             Bridge.Player.broadcast(Bridge.Util.colorText("ff4444", "【警报】基地正在遭受攻击！"), 5)
             Bridge.Player.pingMinimap(Config.base.x, Config.base.y, 4, 255, 40, 40)
         end
@@ -255,7 +268,7 @@ function Defense.init()
 
     -- 波次开战时同步提升基地生命与护甲
     EventBus.on("ON_WAVE_STATE", function(_, phase)
-        if phase == "fighting" then
+        if phase == "spawn" or phase == "fighting" then
             Defense.refreshBaseStats(Defense.state.currentWave or 0)
         end
     end)
