@@ -57,6 +57,9 @@ local Config = {
     bossSkill = WavesCfg.bossSkill,
     -- 10 波怪物表
     waves = WavesCfg.waves,
+    -- 开局难度阶梯与自建塔战术模组
+    difficulties = WavesCfg.difficulties,
+    towerModes = WavesCfg.towerModes,
     -- 精英词缀与随机事件
     affixes = WavesCfg.affixes,
     affixStartWave = WavesCfg.affixStartWave,

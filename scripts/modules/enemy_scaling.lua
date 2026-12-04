@@ -27,9 +27,46 @@ local ARMOR_ABILITY_SET = {
 ---@type integer 当前进化档位
 local _tier = 0
 local _accum = 0
+---@type integer 开局难度（1=N1常规 .. 4=N4深渊；第1波开始后锁定）
+local _difficulty = 1
 ---@type table<unit, integer> 单位 -> 已应用的护甲档位
 local _armorTiers = {}
 local _inited = false
+
+---设置开局难度（1..4；仅第1波开始前或测试强制允许）
+---@param level integer
+---@param force boolean|nil
+---@return boolean
+function EnemyScaling.setDifficulty(level, force)
+    local lv = math.floor(tonumber(level) or 1)
+    lv = math.max(1, math.min(4, lv))
+    if not force and (Defense.state.currentWave or 0) > 0 then
+        return false
+    end
+    _difficulty = lv
+    Defense.state.difficulty = lv
+    return true
+end
+
+---读取当前难度编号（1..4）
+---@return integer
+function EnemyScaling.getDifficulty()
+    return _difficulty
+end
+
+---读取当前难度完整配置表
+---@return table
+function EnemyScaling.getDifficultyConfig()
+    local diffs = Config.difficulties
+    if type(diffs) == "table" and diffs[_difficulty] ~= nil then
+        return diffs[_difficulty]
+    end
+    return {
+        level = 1, key = "N1", name = "N1 常规",
+        hpMult = 1.00, dmgMult = 1.00, armorAdd = 0, extraAffix = 0, prodSpeedMult = 1.00,
+        dropBonus = 0, rerollBonus = 0,
+    }
+end
 
 ---获取当前进化档位
 ---@return integer
@@ -66,7 +103,7 @@ function EnemyScaling.getPlayerCountMult(userCount)
     return { hp = 1.0, dmg = 1.0, armor = 0 }
 end
 
----获取新生成敌方单位的属性乘区（含时间进化、人数缩放与玩家天赋减益）
+---获取新生成敌方单位的属性乘区（含时间进化、人数缩放、开局难度与玩家天赋减益）
 ---@return table { hp, dmg, armor }
 function EnemyScaling.getSpawnMult()
     local cfg = Config.enemyScaling
@@ -74,10 +111,11 @@ function EnemyScaling.getSpawnMult()
     local baseHp = cfg.baseHpMult or 1
     local baseDmg = cfg.baseDmgMult or 1
     local pm = EnemyScaling.getPlayerCountMult()
+    local dc = EnemyScaling.getDifficultyConfig()
     return {
-        hp = (baseHp + (cfg.spawnHpPerTier or 0.10) * _tier) * pm.hp * (debuff.hpMult or 1),
-        dmg = (baseDmg + (cfg.spawnDmgPerTier or 0.08) * _tier) * pm.dmg * (debuff.dmgMult or 1),
-        armor = math.floor(_tier / 2) * (cfg.spawnArmorPer2Tier or 1) + pm.armor,
+        hp = (baseHp + (cfg.spawnHpPerTier or 0.10) * _tier) * pm.hp * (dc.hpMult or 1.0) * (debuff.hpMult or 1),
+        dmg = (baseDmg + (cfg.spawnDmgPerTier or 0.08) * _tier) * pm.dmg * (dc.dmgMult or 1.0) * (debuff.dmgMult or 1),
+        armor = math.floor(_tier / 2) * (cfg.spawnArmorPer2Tier or 1) + pm.armor + (dc.armorAdd or 0),
     }
 end
 

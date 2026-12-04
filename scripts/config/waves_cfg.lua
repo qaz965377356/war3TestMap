@@ -472,4 +472,57 @@ WavesCfg.enemyFortress = {
     },
 }
 
+-- 开局难度阶梯（N1 常规严格保持 1.0× 基线；高难度提升敌方曲线与产线速率，并补偿掉落与洗炼石）
+WavesCfg.difficulties = {
+    [1] = {
+        level = 1, key = "N1", name = "N1 常规", desc = "标准防守节奏，适合首次开荒",
+        hpMult = 1.00, dmgMult = 1.00, armorAdd = 0, extraAffix = 0, prodSpeedMult = 1.00,
+        dropBonus = 0, rerollBonus = 0,
+    },
+    [2] = {
+        level = 2, key = "N2", name = "N2 噩梦", desc = "敌方血攻小幅强化，掉率 +15%，通关/哥布林额外 +1 洗炼石",
+        hpMult = 1.35, dmgMult = 1.20, armorAdd = 2, extraAffix = 0, prodSpeedMult = 1.15,
+        dropBonus = 15, rerollBonus = 1,
+    },
+    [3] = {
+        level = 3, key = "N3", name = "N3 炼狱", desc = "第2波提前词缀，敌方大幅强化，掉率 +30%，额外 +2 洗炼石",
+        hpMult = 1.80, dmgMult = 1.45, armorAdd = 4, extraAffix = 1, prodSpeedMult = 1.30,
+        dropBonus = 30, rerollBonus = 2,
+    },
+    [4] = {
+        level = 4, key = "N4", name = "N4 深渊", desc = "极限高压试炼，高双词缀率，掉率 +50%，额外 +3 洗炼石",
+        hpMult = 2.40, dmgMult = 1.75, armorAdd = 7, extraAffix = 1, prodSpeedMult = 1.45,
+        dropBonus = 50, rerollBonus = 3,
+    },
+}
+
+-- 自建箭塔可切换战术模组（开局赠塔始终保持基础寒霜减速）
+WavesCfg.towerModes = {
+    order = { "frost", "sniper", "element" },
+    frost = {
+        key = "frost",
+        name = "寒霜多重",
+        short = "霜",
+        desc = "3目标寒霜多重齐射与群体减速",
+    },
+    sniper = {
+        key = "sniper",
+        name = "破甲狙击",
+        short = "狙",
+        desc = "对主目标附加85%穿甲狙击伤害与4秒+20%易伤",
+        dmgRatio = 0.85,
+        sunderAmp = 0.20,
+        sunderDuration = 4.0,
+    },
+    element = {
+        key = "element",
+        name = "元素增幅",
+        short = "元",
+        desc = "轮转附着火/冰/雷元素并造成45%法术范围溅射",
+        dmgRatio = 0.45,
+        radius = 240,
+        extraTargets = 2,
+    },
+}
+
 return WavesCfg

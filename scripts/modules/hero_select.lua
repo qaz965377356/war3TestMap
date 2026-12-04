@@ -17,10 +17,17 @@ local _onReady, _createHero
 
 ---@type table<integer, integer> 玩家索引 -> 英雄选项序号
 local _picked = {}
+local _randomBonus = {}
 ---@type table[] 本地创建的界面句柄，用于统一销毁
 local _frames = {}
 ---@type table[] 本地英雄卡片控件
 local _cards = {}
+local _diffBtns = {}
+local _previewIdx = 1
+local _previewTitle = nil
+local _previewDesc = nil
+local _confirmBtn = nil
+local _randomBtn = nil
 
 local _started = false
 local _finished = false
@@ -196,7 +203,12 @@ local function createCard(parent, idx, option)
             if _finished or _picked[localPlayerId()] ~= nil then
                 return
             end
-            UiSync.request("heroPick", tostring(idx))
+            if _previewIdx == idx then
+                UiSync.request("heroPick", tostring(idx))
+            else
+                _previewIdx = idx
+                refreshLocalUI()
+            end
         end)
         Bridge.UI.onEvent(btn, Bridge.UI.Event.ENTER, function()
             if not _finished and _picked[localPlayerId()] == nil then
@@ -250,9 +262,10 @@ local function buildUI()
     end
     local colStep = 0.198
     local rowStep = 0.088
-    local headerH = 0.056
+    local headerH = 0.076
+    local previewH = 0.088
     local panelW = 0.612
-    local panelH = headerH + rows * rowStep + 0.036
+    local panelH = headerH + rows * rowStep + previewH + 0.030
 
     local rootBox = UiKit.CreateBox({
         name = "hero_pick_root",
@@ -268,12 +281,12 @@ local function buildUI()
     _uiRoot = rootBox.root
     Bridge.UI.setAbsPos(_uiRoot, Bridge.UI.Anchor.CENTER, 0.40, UIStyle.PANEL_CENTER_Y)
 
-    local headerBg = track(Bridge.UI.createBackdrop("hero_pick_header", _uiRoot, UiLayout.tex.fillHeader, panelW - 0.004, 0.048))
+    local headerBg = track(Bridge.UI.createBackdrop("hero_pick_header", _uiRoot, UiLayout.tex.fillHeader, panelW - 0.004, 0.070))
     Bridge.UI.setRelPos(headerBg, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.002)
     Bridge.UI.setIgnoreTrackEvents(headerBg, true)
 
     local headerLine = track(Bridge.UI.createBackdrop("hero_pick_hline", _uiRoot, UiLayout.tex.borderGold, panelW - 0.004, 0.0014))
-    Bridge.UI.setRelPos(headerLine, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.050)
+    Bridge.UI.setRelPos(headerLine, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.072)
     Bridge.UI.setIgnoreTrackEvents(headerLine, true)
 
     local title = track(Bridge.UI.createText(
@@ -285,10 +298,35 @@ local function buildUI()
         0.360,
         0.024
     ))
-    Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.007)
+    Bridge.UI.setRelPos(title, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.006)
 
-    _uiTimer = track(Bridge.UI.createText("hero_pick_timer", _uiRoot, "", 0.0118, Bridge.UI.Align.CENTER, 0.360, 0.018))
-    Bridge.UI.setRelPos(_uiTimer, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.031)
+    _uiTimer = track(Bridge.UI.createText("hero_pick_timer", _uiRoot, "", 0.0114, Bridge.UI.Align.CENTER, 0.360, 0.018))
+    Bridge.UI.setRelPos(_uiTimer, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -0.027)
+
+    -- 难度阶梯条（N1 ~ N4）
+    local diffNames = { "N1常规", "N2噩梦", "N3炼狱", "N4深渊" }
+    local dBtnW = 0.084
+    local dGap = 0.006
+    local dStartX = (panelW - (#diffNames * dBtnW + (#diffNames - 1) * dGap)) / 2
+    for lv = 1, #diffNames do
+        local db = UiKit.CreateButton({
+            name = "hero_pick_diff_" .. lv,
+            parent = _uiRoot,
+            w = dBtnW,
+            h = 0.020,
+            text = UiKit.Color("gold", diffNames[lv]),
+            fontSize = 0.0094,
+            style = "tab",
+            active = (lv == 1),
+            onClick = function()
+                UiSync.request("setDifficulty", tostring(lv))
+            end,
+        })
+        track(db.root)
+        Bridge.UI.setRelPos(db.root, Bridge.UI.Anchor.TOP_LEFT, _uiRoot, Bridge.UI.Anchor.TOP_LEFT,
+            dStartX + (lv - 1) * (dBtnW + dGap), -0.048)
+        _diffBtns[lv] = db
+    end
 
     do
         local idx = 1
@@ -314,8 +352,66 @@ local function buildUI()
         end
     end
 
-    _uiStatus = track(Bridge.UI.createText("hero_pick_status", _uiRoot, "", 0.0114, Bridge.UI.Align.CENTER, panelW - 0.020, 0.026))
-    Bridge.UI.setRelPos(_uiStatus, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, -(headerH + rows * rowStep + 0.004))
+    local previewY = -(headerH + rows * rowStep + 0.002)
+    local previewBox = UiKit.CreateBox({
+        name = "hero_pick_preview",
+        parent = _uiRoot,
+        w = panelW - 0.024,
+        h = 0.072,
+        borderTex = UiLayout.tex.borderDim,
+        fillTex = UiLayout.tex.fillInset,
+        inset = 0.0012,
+        ignoreTrack = true,
+    })
+    track(previewBox.root)
+    Bridge.UI.setRelPos(previewBox.root, Bridge.UI.Anchor.TOP_LEFT, _uiRoot, Bridge.UI.Anchor.TOP_LEFT, 0.012, previewY)
+
+    _previewTitle = track(Bridge.UI.createText("hero_pick_p_title", previewBox.root, "", 0.0112,
+        Bridge.UI.Align.LEFT, 0.360, 0.018))
+    Bridge.UI.setRelPos(_previewTitle, Bridge.UI.Anchor.TOP_LEFT, previewBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.008, -0.006)
+    Bridge.UI.setIgnoreTrackEvents(_previewTitle, true)
+
+    _previewDesc = track(Bridge.UI.createText("hero_pick_p_desc", previewBox.root, "", 0.0098,
+        Bridge.UI.Align.LEFT_TOP, 0.370, 0.042))
+    Bridge.UI.setRelPos(_previewDesc, Bridge.UI.Anchor.TOP_LEFT, previewBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.008, -0.025)
+    Bridge.UI.setIgnoreTrackEvents(_previewDesc, true)
+
+    _confirmBtn = UiKit.CreateButton({
+        name = "hero_pick_confirm",
+        parent = previewBox.root,
+        w = 0.096,
+        h = 0.026,
+        text = UiKit.Color("ok", "确认出战"),
+        fontSize = 0.0108,
+        style = "green",
+        onClick = function()
+            if not _finished and _picked[localPlayerId()] == nil then
+                UiSync.request("heroPick", tostring(_previewIdx or 1))
+            end
+        end,
+    })
+    track(_confirmBtn.root)
+    Bridge.UI.setRelPos(_confirmBtn.root, Bridge.UI.Anchor.RIGHT, previewBox.root, Bridge.UI.Anchor.RIGHT, -0.106, 0)
+
+    _randomBtn = UiKit.CreateButton({
+        name = "hero_pick_random",
+        parent = previewBox.root,
+        w = 0.096,
+        h = 0.026,
+        text = UiKit.Color("gold", "随机(+150G)"),
+        fontSize = 0.0098,
+        style = "gold",
+        onClick = function()
+            if not _finished and _picked[localPlayerId()] == nil then
+                UiSync.request("heroPick", "random")
+            end
+        end,
+    })
+    track(_randomBtn.root)
+    Bridge.UI.setRelPos(_randomBtn.root, Bridge.UI.Anchor.RIGHT, previewBox.root, Bridge.UI.Anchor.RIGHT, -0.006, 0)
+
+    _uiStatus = track(Bridge.UI.createText("hero_pick_status", _uiRoot, "", 0.0110, Bridge.UI.Align.CENTER, panelW - 0.020, 0.022))
+    Bridge.UI.setRelPos(_uiStatus, Bridge.UI.Anchor.TOP, _uiRoot, Bridge.UI.Anchor.TOP, 0, previewY - 0.078)
 end
 
 ---刷新本地选人界面（仅本机展示，不修改游戏状态）
@@ -344,12 +440,45 @@ refreshLocalUI = function()
         Bridge.UI.setText(_uiStatus, Bridge.Util.colorText(color, text))
     end
 
+    local okSc, EnemyScaling = pcall(require, "modules.enemy_scaling")
+    local curDiff = (okSc and type(EnemyScaling) == "table" and type(EnemyScaling.getDifficulty) == "function")
+        and EnemyScaling.getDifficulty() or 1
+    for lv = 1, #_diffBtns do
+        if type(_diffBtns[lv].setActive) == "function" then
+            _diffBtns[lv].setActive(lv == curDiff)
+        end
+    end
+
+    local pIdx = myPick or _previewIdx or 1
+    local pOpt = options[pIdx]
+    if pOpt ~= nil and _previewTitle ~= nil and _previewDesc ~= nil then
+        local priNames = { str = "力量", agi = "敏捷", int = "智力" }
+        local st = pOpt.stats or {}
+        Bridge.UI.setText(_previewTitle,
+            Bridge.Util.colorText(UiLayout.colors.gold, pOpt.name)
+            .. "  " .. Bridge.Util.colorText(UiLayout.colors.cyan,
+                string.format("[%s] 血%d 攻%d 甲%d",
+                    priNames[pOpt.primary] or "全能", st.maxHp or 0, st.damage or 0, st.armor or 0)))
+        Bridge.UI.setText(_previewDesc,
+            Bridge.Util.colorText("e2e8f0",
+                string.format("被动「%s」：%s|n提示：单击预览，双击卡片或点「确认出战」锁定",
+                    pOpt.passiveName or "专属被动", pOpt.desc or "")))
+    end
+    if _confirmBtn ~= nil and type(_confirmBtn.setEnabledStyle) == "function" then
+        _confirmBtn.setEnabledStyle(myPick == nil)
+    end
+    if _randomBtn ~= nil and type(_randomBtn.setEnabledStyle) == "function" then
+        _randomBtn.setEnabledStyle(myPick == nil)
+    end
+
     for idx = 1, #_cards do
         local card = _cards[idx]
         if card ~= nil then
             local selected = (myPick == idx)
-            card.box.setBorderTex(selected and UiLayout.tex.accentGreen or UiLayout.tex.borderSlate)
-            card.box.setFillTex(selected and UiLayout.tex.fillTabActive or UiLayout.tex.fillSlate)
+            local previewed = (myPick == nil and _previewIdx == idx)
+            card.box.setBorderTex(selected and UiLayout.tex.accentGreen
+                or (previewed and UiLayout.tex.borderGoldBright or UiLayout.tex.borderSlate))
+            card.box.setFillTex((selected or previewed) and UiLayout.tex.fillTabActive or UiLayout.tex.fillSlate)
             card.iconBox.setBorderTex(selected and UiLayout.tex.accentGreen or UiLayout.tex.borderGold)
             Bridge.UI.setVisible(card.mark, selected)
         end
@@ -368,6 +497,10 @@ local function handlePick(p, idx)
     end
 
     local options = getOptions()
+    local isRandom = (tostring(idx) == "random")
+    if isRandom then
+        idx = math.random(#options)
+    end
     if idx == nil or options[idx] == nil then
         Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", string.format("无效的英雄编号，请输入 -pick 1 ~ %d", #options)), 4)
         return
@@ -380,8 +513,12 @@ local function handlePick(p, idx)
     end
 
     _picked[pid] = idx
+    if isRandom then
+        _randomBonus[pid] = true
+    end
     Bridge.Player.broadcast(
-        Bridge.Util.colorText("66ccff", string.format("%s 选择了 %s", playerName(p), options[idx].name)),
+        Bridge.Util.colorText("66ccff", string.format("%s %s选择了 %s",
+            playerName(p), isRandom and "随机" or "", options[idx].name)),
         4
     )
     refreshLocalUI()
@@ -407,9 +544,14 @@ finishSelection = function(isTimeout)
     end
     _frames = {}
     _cards = {}
+    _diffBtns = {}
     _uiRoot = nil
     _uiTimer = nil
     _uiStatus = nil
+    _previewTitle = nil
+    _previewDesc = nil
+    _confirmBtn = nil
+    _randomBtn = nil
 
     local options = getOptions()
     local autoCount, total = 0, 0
@@ -424,6 +566,10 @@ finishSelection = function(isTimeout)
         local option = options[idx]
         if option ~= nil then
             _createHero(p, option)
+            if _randomBonus[pid] then
+                Bridge.Player.addGold(p, 150)
+                Bridge.Player.msg(p, Bridge.Util.colorText("ffd166", "随机英雄激励：开局额外获得 +150 金币！"), 5)
+            end
         end
     end)
 
@@ -495,12 +641,61 @@ function HeroSelect.start(onReady, createHero)
     _started = true
 
     UiSync.register("heroPick", function(p, payload)
-        handlePick(p, tonumber(payload))
+        if tostring(payload or "") == "random" then
+            handlePick(p, "random")
+        else
+            handlePick(p, tonumber(payload))
+        end
+    end)
+    UiSync.register("setDifficulty", function(p, payload)
+        if _finished then
+            return
+        end
+        local users = Bridge.Player.activeUsers()
+        if #users > 0 and p ~= users[1] then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "仅房主（1号在线玩家）可调整开局难度。"), 4)
+            return
+        end
+        local okSc, EnemyScaling = pcall(require, "modules.enemy_scaling")
+        if okSc and type(EnemyScaling) == "table" and type(EnemyScaling.setDifficulty) == "function" then
+            local lv = tonumber(payload) or 1
+            if EnemyScaling.setDifficulty(lv) then
+                local dc = EnemyScaling.getDifficultyConfig()
+                Bridge.Player.broadcast(Bridge.Util.colorText("ffd166",
+                    string.format("【难度设定】房主将本局难度调整为：%s（%s）", dc.name, dc.desc or "")), 5)
+                refreshLocalUI()
+            end
+        end
     end)
 
     Bridge.Event.onChat("-pick", false, function(p, msg)
-        local num = string.match(msg, "%-pick%s+(%d+)")
-        handlePick(p, tonumber(num))
+        local arg = string.match(msg, "%-pick%s+(%S+)")
+        if arg == "random" then
+            handlePick(p, "random")
+        else
+            handlePick(p, tonumber(arg))
+        end
+    end)
+    Bridge.Event.onChat("-diff", false, function(p, msg)
+        if _finished then
+            return
+        end
+        local lv = tonumber(string.match(msg, "%-diff%s+(%d+)"))
+        if lv ~= nil then
+            local users = Bridge.Player.activeUsers()
+            if #users > 0 and p ~= users[1] then
+                Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "仅房主（1号在线玩家）可调整开局难度。"), 4)
+                return
+            end
+            local okSc, EnemyScaling = pcall(require, "modules.enemy_scaling")
+            if okSc and type(EnemyScaling) == "table" and type(EnemyScaling.setDifficulty) == "function"
+                and EnemyScaling.setDifficulty(lv) then
+                local dc = EnemyScaling.getDifficultyConfig()
+                Bridge.Player.broadcast(Bridge.Util.colorText("ffd166",
+                    string.format("【难度设定】本局难度已切换为：%s", dc.name)), 5)
+                refreshLocalUI()
+            end
+        end
     end)
 
     Bridge.Event.onChat("-hero", true, function(p)

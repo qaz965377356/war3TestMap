@@ -216,16 +216,27 @@ end
 -- 精英词缀（8 种，第 3 波起 1 个 / 第 5 波起 1~2 个）
 ------------------------------------------------------------------
 
----按波次抽取本波词缀（不重复；有序数组）
+---按波次抽取本波词缀（不重复；有序数组；高难度可提前开放与提高双词缀概率）
 ---@param waveIdx integer
 ---@return table[]
 local function pickWaveAffixes(waveIdx)
-    if waveIdx < (Config.affixStartWave or 3) then
+    local startWave = Config.affixStartWave or 3
+    local multiChance = Config.affixMultiChance or 0.4
+    local extraAffix = 0
+    if type(EnemyScaling.getDifficultyConfig) == "function" then
+        local dc = EnemyScaling.getDifficultyConfig()
+        extraAffix = (dc ~= nil and dc.extraAffix) or 0
+    end
+    if extraAffix > 0 then
+        startWave = math.max(2, startWave - 1)
+        multiChance = math.min(0.85, multiChance + 0.25)
+    end
+    if waveIdx < startWave then
         return {}
     end
     local pool = Config.affixes
     local count = 1
-    if waveIdx >= (Config.affixMultiStartWave or 5) and math.random() < (Config.affixMultiChance or 0.4) then
+    if (waveIdx >= (Config.affixMultiStartWave or 5) or extraAffix > 0) and math.random() < multiChance then
         count = 2
     end
     -- 抽取不重复词缀（有序 bag 洗牌，防异步）
@@ -597,6 +608,53 @@ local function startBossSkillLoop(boss, cfg, windup)
     end)
 end
 
+local _skippingNow = false
+
+---获取指定波次配置（第 1..10 波读 Config.waves；第 11+ 波按无尽波次缩放生成）
+---@param waveIdx integer
+---@return table|nil
+local function getWaveConfig(waveIdx)
+    local base = Config.waves[waveIdx]
+    if base ~= nil then
+        return base
+    end
+    local normalTotal = #Config.waves
+    if not Defense.state.endlessMode or waveIdx <= normalTotal or normalTotal <= 0 then
+        return nil
+    end
+    local endlessIdx = waveIdx - normalTotal
+    local tplIdx = math.min(normalTotal, math.max(1, normalTotal - 2 + ((endlessIdx - 1) % 3)))
+    local tpl = Config.waves[tplIdx]
+    if tpl == nil then
+        return nil
+    end
+    local mult = 1 + 0.22 * endlessIdx
+    local groups = {}
+    for i = 1, #tpl.groups do
+        local g = tpl.groups[i]
+        groups[i] = {
+            typeId = g.typeId,
+            count = g.count,
+            hp = math.floor((g.hp or 1000) * mult + 0.5),
+            damage = math.floor((g.damage or 30) * mult + 0.5),
+            armor = (g.armor or 2) + endlessIdx * 2,
+            bounty = (g.bounty or 20) + endlessIdx * 6,
+            scale = g.scale,
+            isBoss = g.isBoss or (i == #tpl.groups and endlessIdx % 2 == 0),
+            elite = g.elite or (i == 1),
+            breacher = false,
+            bossCfg = g.bossCfg,
+            shockWindup = g.shockWindup,
+        }
+    end
+    return {
+        name = string.format("无尽第 %d 波", endlessIdx),
+        clearBonus = (tpl.clearBonus or 500) + endlessIdx * 120,
+        mainLane = tpl.mainLane or 2,
+        groups = groups,
+    }
+end
+
 ---检查当前波次是否全部清空
 local function checkWaveClear()
     local st = Defense.state
@@ -605,7 +663,7 @@ local function checkWaveClear()
     end
 
     local waveIdx = st.currentWave
-    local waveCfg = Config.waves[waveIdx]
+    local waveCfg = getWaveConfig(waveIdx)
     local bonus = waveCfg and waveCfg.clearBonus or 0
 
     EventBus.emitWaveState(waveIdx, "clear", Waves.getCurrentAffixKeys())
@@ -613,6 +671,22 @@ local function checkWaveClear()
         Bridge.Player.forEachUser(function(p)
             Bridge.Player.addGold(p, bonus)
         end)
+    end
+
+    -- 无尽波次额外清波资源与局外记录
+    local normalTotal = #Config.waves
+    if st.endlessMode and waveIdx > normalTotal then
+        local endlessIdx = waveIdx - normalTotal
+        Equipment.addForgeStones(endlessIdx + 1)
+        local okMeta, MetaProgression = pcall(require, "systems.meta_progression")
+        if okMeta and type(MetaProgression) == "table" and type(MetaProgression.recordMaxField) == "function" then
+            Bridge.Player.forEachUser(function(_, pid)
+                MetaProgression.recordMaxField(pid, "bestEndless", endlessIdx)
+            end)
+        end
+        if endlessIdx % 2 == 0 then
+            Talent.grantGoldToAll()
+        end
     end
 
     Bridge.Player.broadcast(
@@ -624,14 +698,17 @@ local function checkWaveClear()
     -- 清波三选一：全员额外获得一次天赋选择（15% 紫卡）
     Talent.grantWavePicks()
 
-    if waveIdx >= st.totalWaves then
+    if waveIdx >= normalTotal and not st.endlessMode then
         st.wavePhase = "波次结束"
+        st.canStartEndless = true
         Defense.refreshBoard()
         Bridge.Player.broadcast(
             Bridge.Util.colorText("ffcc00",
-                string.format("【波次结束】%d 波进攻已全部击退！摧毁地图上方亡灵主城即可获胜！", st.totalWaves)),
+                string.format("【波次结束】%d 波进攻已全部击退！摧毁北方亡灵主城即可获胜，或点击「开启无尽」/ 输入 -endless 挑战无尽试炼！", normalTotal)),
             12
         )
+    elseif st.endlessMode then
+        startCountdown(waveIdx + 1, 20)
     else
         startCountdown(waveIdx + 1, Config.prepareNextWave)
     end
@@ -644,7 +721,7 @@ local function spawnWave(waveIdx)
         return
     end
 
-    local waveCfg = Config.waves[waveIdx]
+    local waveCfg = getWaveConfig(waveIdx)
     if waveCfg == nil then
         return
     end
@@ -664,14 +741,12 @@ local function spawnWave(waveIdx)
         Bridge.Player.pingMinimap(pt.x, pt.y, 4, 255, 160, 40)
     end
 
-    -- 第 3 波起抽取本波词缀（第 3~4 波 1 个，第 5 波起 1~2 个）；若该波无精英标记，自动赋能 BOSS 或前 2 名先锋
-    if waveIdx >= (Config.affixStartWave or 3) then
-        _waveAffixes = pickWaveAffixes(waveIdx)
-        for i = 1, #_waveAffixes do
-            local affix = _waveAffixes[i]
-            Bridge.Player.broadcast(Bridge.Util.colorText(affix.color,
-                string.format("【精英词缀】本波出现「%s」强化部队！%s", affix.name, affix.counter or "")), 7)
-        end
+    -- 第 3 波起抽取本波词缀（高难度第 2 波起；若该波无精英标记，自动赋能 BOSS 或前 2 名先锋）
+    _waveAffixes = pickWaveAffixes(waveIdx)
+    for i = 1, #_waveAffixes do
+        local affix = _waveAffixes[i]
+        Bridge.Player.broadcast(Bridge.Util.colorText(affix.color,
+            string.format("【精英词缀】本波出现「%s」强化部队！%s", affix.name, affix.counter or "")), 7)
     end
     EventBus.emitWaveState(waveIdx, "spawn", Waves.getCurrentAffixKeys())
 
@@ -794,7 +869,7 @@ startCountdown = function(waveIdx, seconds)
     Defense.refreshBoard()
 
     local title = string.format("第 %d 波倒计时", waveIdx)
-    local waveCfg = Config.waves[waveIdx]
+    local waveCfg = getWaveConfig(waveIdx)
     local mainLane = waveCfg and Config.spawnPoints[waveCfg.mainLane]
     if mainLane then
         local count = 0
@@ -812,6 +887,9 @@ startCountdown = function(waveIdx, seconds)
 
     _countdownHandle = Bridge.Timer.countdown(seconds, title, function()
         _countdownHandle = nil
+        if not _skippingNow then
+            Defense.state.skipStreak = 0
+        end
         spawnWave(waveIdx)
     end)
 
@@ -931,7 +1009,7 @@ function Waves.isCountingDown()
     return not Defense.state.isGameOver and _countdownHandle ~= nil
 end
 
----跳过当前倒计时立即出怪
+---跳过当前倒计时立即出怪（递增 skipStreak 勇敢连击）
 ---@return boolean 是否成功跳过
 function Waves.skipCountdown()
     if Defense.state.isGameOver or _countdownHandle == nil then
@@ -939,7 +1017,39 @@ function Waves.skipCountdown()
     end
     local handle = _countdownHandle
     _countdownHandle = nil
+    Defense.state.skipStreak = (Defense.state.skipStreak or 0) + 1
+    _skippingNow = true
     handle.finishNow()
+    _skippingNow = false
+    return true
+end
+
+---第 10 波清波后手动开启无尽试炼波次（不影响摧毁亡灵主城触发一次性胜利）
+---@param p player|nil
+---@return boolean
+function Waves.startEndless(p)
+    local st = Defense.state
+    if st.isGameOver then
+        return false
+    end
+    if not st.canStartEndless then
+        if p ~= nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "需先击退第 10 波常规进攻后才能开启无尽试炼！"), 4)
+        end
+        return false
+    end
+    if st.endlessMode then
+        if p ~= nil then
+            Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "无尽试炼已在进行中。"), 4)
+        end
+        return false
+    end
+    st.endlessMode = true
+    st.canStartEndless = false
+    st.totalWaves = math.max(st.totalWaves or 10, (st.currentWave or 10) + 1)
+    Bridge.Player.broadcast(Bridge.Util.colorText("c084fc",
+        "【无尽试炼开启】虚空裂隙涌出无尽大军！每波掉落大量金币与强化石，摧毁亡灵主城仍可随时凯旋！"), 8)
+    startCountdown((st.currentWave or #Config.waves) + 1, 15)
     return true
 end
 
@@ -985,9 +1095,20 @@ end
 ---启动波次系统（已合并波次间隙随机事件）
 function Waves.start()
     Bridge.Event.onUnitDeath(onUnitDeath)
+    if Defense.state.endlessMode and (Defense.state.currentWave or 0) >= (Defense.state.totalWaves or 10) then
+        Defense.state.totalWaves = (Defense.state.currentWave or 10) + 1
+    end
     Bridge.Timer.every(Config.reissueInterval, reissueMonsterOrders)
     Bridge.Timer.every(1.0, eliteTick)
     registerAffixHooks()
+    if Bridge.Sync ~= nil and type(Bridge.Sync.on) == "function" then
+        local okSync, UiSync = pcall(require, "core.ui_sync")
+        if okSync and type(UiSync) == "table" and type(UiSync.register) == "function" then
+            UiSync.register("startEndless", function(p)
+                Waves.startEndless(p)
+            end)
+        end
+    end
     startCountdown(1, Config.prepareFirstWave)
 
     Bridge.Log.info("[Waves] 波次系统启动（8 词缀 / 每 4 波保底随机事件 / ON_WAVE_STATE 四态）")

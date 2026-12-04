@@ -336,21 +336,65 @@ local function onNecropolisDamaged(dmg, source)
     end
 end
 
----建立上方亡灵要塞（随真人玩家人数增强建筑血甲）
+---只读获取北境亡灵要塞状态（供右上角战局卡展示主城血量/残余产线/魔神锁血）
+---@return table
+function EnemyBase.getFortressStatus()
+    local aliveProd = 0
+    if _crypt ~= nil and Bridge.Unit.isAlive(_crypt) then aliveProd = aliveProd + 1 end
+    if _altar ~= nil and Bridge.Unit.isAlive(_altar) then aliveProd = aliveProd + 1 end
+    if _abattoir ~= nil and Bridge.Unit.isAlive(_abattoir) then aliveProd = aliveProd + 1 end
+    if _boneyard ~= nil and Bridge.Unit.isAlive(_boneyard) then aliveProd = aliveProd + 1 end
+    if _portal ~= nil and Bridge.Unit.isAlive(_portal) then aliveProd = aliveProd + 1 end
+    for i = 1, #_laneCrypts do
+        local u = _laneCrypts[i].unit
+        if u ~= nil and Bridge.Unit.isAlive(u) then
+            aliveProd = aliveProd + 1
+        end
+    end
+    local aliveTowers = 0
+    for i = 1, #_fortressTowers do
+        if _fortressTowers[i] ~= nil and Bridge.Unit.isAlive(_fortressTowers[i]) then
+            aliveTowers = aliveTowers + 1
+        end
+    end
+    local necAlive = _necropolis ~= nil and Bridge.Unit.isAlive(_necropolis)
+    local necHp = necAlive and math.floor((Bridge.Unit.getHp(_necropolis) or 0) + 0.5) or 0
+    local necMax = necAlive and math.max(1, math.floor((Bridge.Unit.getMaxHp(_necropolis) or 1) + 0.5)) or 1
+    return {
+        necropolisAlive = necAlive,
+        necropolisHp = necHp,
+        necropolisMaxHp = necMax,
+        shieldState = _necropolisPhaseState,
+        demonAlive = _necropolisDemonBoss ~= nil and Bridge.Unit.isAlive(_necropolisDemonBoss),
+        aliveProduction = aliveProd,
+        totalProduction = 8,
+        aliveTowers = aliveTowers,
+        totalTowers = #_fortressTowers,
+        x = BASE_BUILD_X,
+        y = BASE_BUILD_Y + 220,
+    }
+end
+
+---建立上方亡灵要塞（随真人玩家人数与开局难度增强建筑血甲）
 local function buildFortress()
     local pm = type(EnemyScaling.getPlayerCountMult) == "function"
         and EnemyScaling.getPlayerCountMult()
         or { hp = 1.0, dmg = 1.0, armor = 0 }
-    local extraArmor = pm.armor or 0
-    _necropolis = createBuilding("unpl", BASE_BUILD_X, BASE_BUILD_Y + 220, 14000 * pm.hp, 11 + extraArmor)
+    local dc = type(EnemyScaling.getDifficultyConfig) == "function"
+        and EnemyScaling.getDifficultyConfig()
+        or { hpMult = 1.0, dmgMult = 1.0, armorAdd = 0 }
+    local hpScale = pm.hp * (dc.hpMult or 1.0)
+    local dmgScale = pm.dmg * (dc.dmgMult or 1.0)
+    local extraArmor = (pm.armor or 0) + (dc.armorAdd or 0)
+    _necropolis = createBuilding("unpl", BASE_BUILD_X, BASE_BUILD_Y + 220, 14000 * hpScale, 11 + extraArmor)
     if _necropolis ~= nil and type(Bridge.onUnitDamaged) == "function" then
         Bridge.onUnitDamaged(_necropolis, onNecropolisDamaged)
     end
-    _crypt = createBuilding("usep", BASE_BUILD_X - 450, BASE_BUILD_Y, 5200 * pm.hp, 7 + extraArmor)
-    _altar = createBuilding("uaod", BASE_BUILD_X + 450, BASE_BUILD_Y, 4400 * pm.hp, 6 + extraArmor)
-    _abattoir = createBuilding("uslh", BASE_BUILD_X - 950, BASE_BUILD_Y, 3800 * pm.hp, 6 + extraArmor) -- 屠场（憎恶线）
-    _boneyard = createBuilding("ubon", BASE_BUILD_X + 950, BASE_BUILD_Y, 3800 * pm.hp, 6 + extraArmor) -- 埋骨地（冰龙线）
-    _portal = createBuilding("ndke", PORTAL_X, PORTAL_Y, 7000 * pm.hp, 9 + extraArmor) -- 恶魔传送门（主城后方）
+    _crypt = createBuilding("usep", BASE_BUILD_X - 450, BASE_BUILD_Y, 5200 * hpScale, 7 + extraArmor)
+    _altar = createBuilding("uaod", BASE_BUILD_X + 450, BASE_BUILD_Y, 4400 * hpScale, 6 + extraArmor)
+    _abattoir = createBuilding("uslh", BASE_BUILD_X - 950, BASE_BUILD_Y, 3800 * hpScale, 6 + extraArmor) -- 屠场（憎恶线）
+    _boneyard = createBuilding("ubon", BASE_BUILD_X + 950, BASE_BUILD_Y, 3800 * hpScale, 6 + extraArmor) -- 埋骨地（冰龙线）
+    _portal = createBuilding("ndke", PORTAL_X, PORTAL_Y, 7000 * hpScale, 9 + extraArmor) -- 恶魔传送门（主城后方）
 
     local towerCfgs = Config.enemyFortress and Config.enemyFortress.towers
     if towerCfgs ~= nil then
@@ -358,22 +402,22 @@ local function buildFortress()
             local tc = towerCfgs[i]
             local tower = createBuilding(
                 tc.typeId, tc.x, tc.y,
-                tc.maxHp * pm.hp, tc.armor + extraArmor, tc.damage * pm.dmg
+                tc.maxHp * hpScale, tc.armor + extraArmor, tc.damage * dmgScale
             )
             if tower ~= nil then
                 _fortressTowers[#_fortressTowers + 1] = tower
             end
         end
     else
-        _fortressTowers[#_fortressTowers + 1] = createBuilding("uzg1", BASE_BUILD_X - 950, BASE_BUILD_Y + 280, 2200 * pm.hp, 7 + extraArmor, 65 * pm.dmg)
-        _fortressTowers[#_fortressTowers + 1] = createBuilding("uzg1", BASE_BUILD_X + 950, BASE_BUILD_Y + 280, 2200 * pm.hp, 7 + extraArmor, 65 * pm.dmg)
+        _fortressTowers[#_fortressTowers + 1] = createBuilding("uzg1", BASE_BUILD_X - 950, BASE_BUILD_Y + 280, 2200 * hpScale, 7 + extraArmor, 65 * dmgScale)
+        _fortressTowers[#_fortressTowers + 1] = createBuilding("uzg1", BASE_BUILD_X + 950, BASE_BUILD_Y + 280, 2200 * hpScale, 7 + extraArmor, 65 * dmgScale)
     end
 
     for i = 1, #LANE_CRYPTS do
         local cfg = LANE_CRYPTS[i]
         _laneCrypts[#_laneCrypts + 1] = {
             laneIdx = i,
-            unit = createBuilding("usep", cfg.x, cfg.y, 4800 * pm.hp, 7 + extraArmor),
+            unit = createBuilding("usep", cfg.x, cfg.y, 4800 * hpScale, 7 + extraArmor),
             accum = 0,
         }
     end
@@ -1182,7 +1226,13 @@ local function productionTick()
         return
     end
 
-    _spawnAccum = _spawnAccum + 1
+    local prodSpeed = 1.0
+    if type(EnemyScaling.getDifficultyConfig) == "function" then
+        local dc = EnemyScaling.getDifficultyConfig()
+        prodSpeed = (dc ~= nil and dc.prodSpeedMult) or 1.0
+    end
+
+    _spawnAccum = _spawnAccum + prodSpeed
     local interval = math.max(4.0, 16.0 - wave * 2.2)
     if _spawnAccum >= interval then
         _spawnAccum = 0
@@ -1190,7 +1240,7 @@ local function productionTick()
     end
 
     -- 屠场憎恶线（第 4 波起）：重装地面压制
-    _abomAccum = _abomAccum + 1
+    _abomAccum = _abomAccum + prodSpeed
     if wave >= 4 then
         local abomInterval = math.max(10.0, 23.0 - wave * 1.8)
         if _abomAccum >= abomInterval then
@@ -1203,7 +1253,7 @@ local function productionTick()
     end
 
     -- 埋骨地冰龙线（第 7 波起）：空中威胁
-    _wyrmAccum = _wyrmAccum + 1
+    _wyrmAccum = _wyrmAccum + prodSpeed
     if wave >= 7 and _wyrmAccum >= 13 then
         _wyrmAccum = 0
         local sm = EnemyScaling.getSpawnMult()
@@ -1271,23 +1321,28 @@ local function onEnemyDeath(dyingUnit, killingUnit)
         _crypt = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】亡灵地穴被摧毁，敌方增援停止！"), 10)
         spawnProductionRetaliationBoss("crypt", bx, by)
+        EventBus.emit("ON_ENEMY_BUILDING_DESTROYED", { killer = killingUnit, victim = dyingUnit, key = "crypt", isProduction = true })
     elseif dyingUnit == _altar then
         _altar = nil
         _heroRespawn = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】亡灵祭坛被摧毁，敌方英雄不再出现！"), 10)
         spawnProductionRetaliationBoss("altar", bx, by)
+        EventBus.emit("ON_ENEMY_BUILDING_DESTROYED", { killer = killingUnit, victim = dyingUnit, key = "altar", isProduction = true })
     elseif dyingUnit == _abattoir then
         _abattoir = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】亡灵屠场被摧毁，憎恶增援停止！"), 10)
         spawnProductionRetaliationBoss("abattoir", bx, by)
+        EventBus.emit("ON_ENEMY_BUILDING_DESTROYED", { killer = killingUnit, victim = dyingUnit, key = "abattoir", isProduction = true })
     elseif dyingUnit == _boneyard then
         _boneyard = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】埋骨地被摧毁，冰龙增援停止！"), 10)
         spawnProductionRetaliationBoss("boneyard", bx, by)
+        EventBus.emit("ON_ENEMY_BUILDING_DESTROYED", { killer = killingUnit, victim = dyingUnit, key = "boneyard", isProduction = true })
     elseif dyingUnit == _portal then
         _portal = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】恶魔传送门被摧毁，深渊入侵终止！"), 10)
         spawnProductionRetaliationBoss("portal", bx, by)
+        EventBus.emit("ON_ENEMY_BUILDING_DESTROYED", { killer = killingUnit, victim = dyingUnit, key = "portal", isProduction = true })
     end
 
     for i = #_laneCrypts, 1, -1 do
@@ -1297,6 +1352,14 @@ local function onEnemyDeath(dyingUnit, killingUnit)
             Bridge.Player.broadcast(Bridge.Util.colorText("66ff66",
                 "【敌方基地】一路地穴被摧毁，该路增援停止！"), 8)
             spawnProductionRetaliationBoss("lane_" .. laneIdx, bx, by)
+            EventBus.emit("ON_ENEMY_BUILDING_DESTROYED", { killer = killingUnit, victim = dyingUnit, key = "lane_" .. laneIdx, isProduction = true })
+        end
+    end
+
+    for i = 1, #_fortressTowers do
+        if _fortressTowers[i] == dyingUnit then
+            EventBus.emit("ON_ENEMY_BUILDING_DESTROYED", { killer = killingUnit, victim = dyingUnit, key = "tower_" .. i, isProduction = false })
+            break
         end
     end
 
