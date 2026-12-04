@@ -26,8 +26,10 @@ WavesCfg.base = {
     typeId = "hcas", -- 城堡
     x = 0,
     y = -350,
-    maxHp = 3000,
-    armor = 6,
+    maxHp = 4200,
+    armor = 8,
+    waveHp = 400,       -- 每波最大生命成长（同步回血）
+    waveArmorPer3 = 1,  -- 每 3 波护甲加成
     alertCooldown = 8.0,
 }
 
@@ -37,23 +39,24 @@ WavesCfg.towers = {
     { typeId = "hgtw", x = 320, y = -170 },
 }
 
+-- 开局赠塔基础 maxHp 严格保持 650（守护 H1/E4/F4/TW1 第 4 波破阵回防契约）
 WavesCfg.initialTowerStats = {
     maxHp = 650,
-    damage = 58,
-    armor = 8,
+    damage = 68,
+    armor = 9,
 }
 
 WavesCfg.builtTowerStats = {
-    maxHp = 1350,
-    damage = 88,
-    armor = 10,
+    maxHp = 1650,
+    damage = 105,
+    armor = 12,
 }
 
 -- 防御塔波次成长、军团协同与寒霜多重齐射配置（单位：地图距离、秒、比例）
 WavesCfg.towerScaling = {
     -- 每波成长（开局赠塔取半，保留前期破阵压力）
-    waveDmg = 14,
-    waveHp = 110,
+    waveDmg = 20,
+    waveHp = 170,
     waveArmorPer2 = 1,
     giftGrowthRatio = 0.5,
     -- 军团强化对防御塔的转化倍率
@@ -61,15 +64,30 @@ WavesCfg.towerScaling = {
     armyHpMult = 1.0,
     armyArmorMult = 1.0,
     -- 寒霜箭减速（全部防御塔生效）
-    slowRatio = 0.22,
-    slowDuration = 1.8,
+    slowRatio = 0.24,
+    slowDuration = 2.0,
     -- 多重齐射（仅玩家自建箭塔触发，最多额外命中 2 个 360 码内敌人）
     multishotIcd = 1.1,
     multishotExtraTargets = 2,
     multishotRadius = 360,
-    multishotDamageRatio = 0.65,
-    multishotSlowRatio = 0.18,
-    multishotSlowDuration = 1.2,
+    multishotDamageRatio = 0.72,
+    multishotSlowRatio = 0.20,
+    multishotSlowDuration = 1.4,
+}
+
+-- 多人动态平衡：按在线真人人数缩减 AI 队友数量，并按比例增强敌方属性
+WavesCfg.aiCountByUsers = {
+    [1] = 2,
+    [2] = 1,
+    [3] = 0,
+    [4] = 0,
+}
+
+WavesCfg.playerScaling = {
+    [1] = { hp = 1.00, dmg = 1.00, armor = 0 },
+    [2] = { hp = 1.55, dmg = 1.12, armor = 1 },
+    [3] = { hp = 2.15, dmg = 1.24, armor = 2 },
+    [4] = { hp = 2.80, dmg = 1.36, armor = 3 },
 }
 
 -- 生命之泉配置（基地西南侧）
@@ -97,26 +115,26 @@ WavesCfg.spawnPoints = {
 WavesCfg.bossSkill = {
     interval = 6.5,
     radius = 300,
-    damage = 120,
-    summon1 = { typeId = "ugho", count = 5, hp = 500, damage = 28 },
-    summon2 = { typeId = "ucry", count = 5, hp = 750, damage = 38 },
+    damage = 140,
+    summon1 = { typeId = "ugho", count = 5, hp = 1000, damage = 34 },
+    summon2 = { typeId = "ucry", count = 5, hp = 1500, damage = 46 },
     enrageRatio = 0.5,
-    enrageMul = 1.6,
+    enrageMul = 1.5,
 }
 
 -- 敌方进化：敌方部队每隔一段时间自动强化（时间压力，迫使玩家推进）
 WavesCfg.enemyScaling = {
-    interval = 75,      -- 每隔多少秒强化一档
+    interval = 90,      -- 每隔多少秒强化一档
     maxTier = 12,       -- 档位上限
-    baseHpMult = 1.12,       -- 新生成敌方单位基础生命乘区（第 0 档基线）
-    baseDmgMult = 1.10,      -- 新生成敌方单位基础攻击乘区（第 0 档基线）
-    spawnHpPerTier = 0.16,   -- 新生成敌方单位生命乘区（每档 +16%）
-    spawnDmgPerTier = 0.14,  -- 新生成敌方单位攻击乘区（每档 +14%）
+    baseHpMult = 1.00,       -- 新生成敌方单位基础生命乘区（第 0 档基线）
+    baseDmgMult = 1.00,      -- 新生成敌方单位基础攻击乘区（第 0 档基线）
+    spawnHpPerTier = 0.10,   -- 新生成敌方单位生命乘区（每档 +10%）
+    spawnDmgPerTier = 0.08,  -- 新生成敌方单位攻击乘区（每档 +8%）
     spawnArmorPer2Tier = 1,  -- 每 2 档新生成单位护甲 +1
-    buffHpBase = 180,        -- 已在场敌方单位每档生命加值
-    buffHpGrowth = 60,       -- 每档生命加值递增
-    buffDmgBase = 9,         -- 已在场敌方单位每档攻击加值
-    buffDmgGrowth = 5,       -- 每档攻击加值递增
+    buffHpBase = 140,        -- 已在场敌方单位每档生命加值
+    buffHpGrowth = 45,       -- 每档生命加值递增
+    buffDmgBase = 6,         -- 已在场敌方单位每档攻击加值
+    buffDmgGrowth = 3,       -- 每档攻击加值递增
 }
 
 -- 敌方英雄专属技能（按单位 rawcode；伤害/冷却均弱于玩家英雄的 Q/W/E/R）
@@ -167,6 +185,18 @@ WavesCfg.enemyHeroSkills = {
         {
             key = "carapace", name = "甲壳壁垒", cd = 18, selfOnly = true, selfHealPct = 0.12,
             vfx = [[Abilities\Spells\Human\DivineShield\DivineShieldTarget.mdx]], color = { 120, 255, 160 },
+        },
+    },
+    Nplh = {
+        {
+            key = "rain_of_fire", name = "末日火雨", cd = 8, range = 520, radius = 340,
+            dmgBase = 130, dmgPerWave = 26,
+            vfx = [[Abilities\Spells\Human\FlameStrike\FlameStrikeTarget.mdx]], color = { 255, 95, 45 },
+        },
+        {
+            key = "doom_stomp", name = "深渊裂地", cd = 11, range = 420, radius = 300,
+            dmgBase = 115, dmgPerWave = 24, slowRatio = 0.30, slowDur = 2.2,
+            vfx = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]], color = { 220, 60, 255 },
         },
     },
 }
@@ -244,31 +274,31 @@ WavesCfg.events = {
     raidBountyBase = 15,
 }
 
--- 10 波怪物配置（含精英词缀部队、冰龙空中波与第 5/10 波双 BOSS；数值对应满装备强度曲线）
+-- 10 波怪物配置（含精英词缀部队、冰龙空中波与第 5/10 波双 BOSS；阶梯成长匹配装备主驱动曲线）
 -- group 字段: typeId/count/hp/damage/armor/bounty/scale/isBoss/elite/bossCfg
 WavesCfg.waves = {
     {
         name = "第1波: 食尸鬼先遣队",
         clearBonus = 130,
         groups = {
-            { typeId = "ugho", count = 16, hp = 380, damage = 16, armor = 2, bounty = 18, scale = 1.0 },
+            { typeId = "ugho", count = 16, hp = 350, damage = 15, armor = 2, bounty = 18, scale = 1.0 },
         },
     },
     {
         name = "第2波: 亡灵骷髅阵",
         clearBonus = 170,
         groups = {
-            { typeId = "uske", count = 16, hp = 560, damage = 21, armor = 2, bounty = 20, scale = 1.0 },
-            { typeId = "ugho", count = 8,  hp = 650, damage = 24, armor = 2, bounty = 24, scale = 1.05 },
+            { typeId = "uske", count = 16, hp = 520, damage = 19, armor = 2, bounty = 20, scale = 1.0 },
+            { typeId = "ugho", count = 8,  hp = 620, damage = 22, armor = 2, bounty = 24, scale = 1.05 },
         },
     },
     {
         name = "第3波: 暗影魔蛛先锋",
         clearBonus = 230,
         groups = {
-            { typeId = "uske", count = 10, hp = 750,  damage = 25, armor = 3, bounty = 24, scale = 1.0 },
-            { typeId = "ucry", count = 10, hp = 900,  damage = 29, armor = 3, bounty = 34, scale = 1.05 },
-            { typeId = "ucry", count = 2,  hp = 1700, damage = 38, armor = 5, bounty = 70, scale = 1.15, elite = true },
+            { typeId = "uske", count = 10, hp = 780,  damage = 24, armor = 3, bounty = 24, scale = 1.0 },
+            { typeId = "ucry", count = 10, hp = 950,  damage = 28, armor = 3, bounty = 34, scale = 1.05 },
+            { typeId = "ucry", count = 2,  hp = 1900, damage = 38, armor = 5, bounty = 75, scale = 1.15, elite = true },
         },
     },
     {
@@ -276,72 +306,168 @@ WavesCfg.waves = {
         mainLane = 1, -- 仅显式标为 breacher 的正式精英集中进攻
         clearBonus = 300,
         groups = {
-            { typeId = "uabo", count = 10, hp = 1700, damage = 42, armor = 6, bounty = 56, scale = 1.1 },
-            { typeId = "ucry", count = 8,  hp = 1050, damage = 34, armor = 4, bounty = 36, scale = 1.05 },
-            { typeId = "uabo", count = 2,  hp = 2900, damage = 56, armor = 8, bounty = 95, scale = 1.2, elite = true, breacher = true },
+            { typeId = "uabo", count = 10, hp = 1850, damage = 42, armor = 6, bounty = 56, scale = 1.1 },
+            { typeId = "ucry", count = 8,  hp = 1200, damage = 34, armor = 4, bounty = 36, scale = 1.05 },
+            { typeId = "uabo", count = 2,  hp = 3400, damage = 56, armor = 8, bounty = 100, scale = 1.2, elite = true, breacher = true },
         },
     },
     {
         name = "第5波: 恐惧魔王登场",
         clearBonus = 380,
         groups = {
-            { typeId = "uabo", count = 6, hp = 1900, damage = 46, armor = 6, bounty = 62,  scale = 1.1 },
-            { typeId = "ucry", count = 6, hp = 1200, damage = 38, armor = 4, bounty = 42,  scale = 1.05 },
-            { typeId = "Udre", count = 1, hp = 7000, damage = 85, armor = 8, bounty = 450, scale = 1.7, isBoss = true, shockWindup = 1.0 },
+            { typeId = "uabo", count = 6, hp = 2600, damage = 48, armor = 6, bounty = 65,  scale = 1.1 },
+            { typeId = "ucry", count = 6, hp = 1700, damage = 40, armor = 5, bounty = 45,  scale = 1.05 },
+            { typeId = "Udre", count = 1, hp = 12000, damage = 95, armor = 10, bounty = 500, scale = 1.7, isBoss = true, shockWindup = 1.0 },
         },
     },
     {
         name = "第6波: 地穴恶魔大军",
         clearBonus = 400,
         groups = {
-            { typeId = "ucry", count = 16, hp = 1400, damage = 41, armor = 5, bounty = 40, scale = 1.0 },
-            { typeId = "uske", count = 14, hp = 850,  damage = 30, armor = 4, bounty = 24, scale = 1.0 },
+            { typeId = "ucry", count = 16, hp = 2400, damage = 48, armor = 6, bounty = 44, scale = 1.0 },
+            { typeId = "uske", count = 14, hp = 1600, damage = 36, armor = 5, bounty = 28, scale = 1.0 },
         },
     },
     {
         name = "第7波: 天灾冰龙团",
         clearBonus = 440,
         groups = {
-            { typeId = "ufro", count = 9,  hp = 1250, damage = 50, armor = 4, bounty = 62, scale = 1.0 },
-            { typeId = "ucry", count = 10, hp = 1400, damage = 42, armor = 5, bounty = 40, scale = 1.0 },
+            { typeId = "ufro", count = 9,  hp = 3000, damage = 62, armor = 6, bounty = 70, scale = 1.0 },
+            { typeId = "ucry", count = 10, hp = 3200, damage = 52, armor = 6, bounty = 46, scale = 1.0 },
         },
     },
     {
         name = "第8波: 血肉傀儡混编",
         clearBonus = 480,
         groups = {
-            { typeId = "uabo", count = 12, hp = 2200, damage = 50, armor = 7, bounty = 58,  scale = 1.1 },
-            { typeId = "ufro", count = 5,  hp = 1400, damage = 54, armor = 4, bounty = 68,  scale = 1.0 },
-            { typeId = "uabo", count = 3,  hp = 4000, damage = 68, armor = 9, bounty = 130, scale = 1.25, elite = true },
+            { typeId = "uabo", count = 12, hp = 4800, damage = 68, armor = 8,  bounty = 66,  scale = 1.1 },
+            { typeId = "ufro", count = 5,  hp = 3600, damage = 72, armor = 6,  bounty = 78,  scale = 1.0 },
+            { typeId = "uabo", count = 3,  hp = 9500, damage = 92, armor = 11, bounty = 150, scale = 1.25, elite = true },
         },
     },
     {
         name = "第9波: 恐惧魔王亲卫",
         clearBonus = 520,
         groups = {
-            { typeId = "ucry", count = 14, hp = 1650, damage = 50, armor = 6, bounty = 46,  scale = 1.0 },
-            { typeId = "uabo", count = 4,  hp = 4600, damage = 74, armor = 10, bounty = 150, scale = 1.3, elite = true },
+            { typeId = "ucry", count = 14, hp = 4800,  damage = 68,  armor = 8,  bounty = 54,  scale = 1.0 },
+            { typeId = "uabo", count = 4,  hp = 13500, damage = 108, armor = 13, bounty = 180, scale = 1.3, elite = true },
         },
     },
     {
         name = "第10波: 亡灵君主终战",
         clearBonus = 800,
         groups = {
-            { typeId = "uabo", count = 8, hp = 2700, damage = 58, armor = 8, bounty = 70,  scale = 1.15 },
-            { typeId = "ucry", count = 10, hp = 1700, damage = 52, armor = 6, bounty = 48,  scale = 1.0 },
+            { typeId = "uabo", count = 8,  hp = 7500, damage = 82, armor = 10, bounty = 80, scale = 1.15 },
+            { typeId = "ucry", count = 10, hp = 5200, damage = 74, armor = 8,  bounty = 56, scale = 1.0 },
             {
-                typeId = "Ucrl", count = 1, hp = 15000, damage = 120, armor = 11, bounty = 900, scale = 2.0,
+                typeId = "Ucrl", count = 1, hp = 48000, damage = 165, armor = 15, bounty = 1200, scale = 2.0,
                 isBoss = true,
                 bossCfg = {
                     interval = 5.5,
                     radius = 340,
-                    damage = 170,
-                    summon1 = { typeId = "uske", count = 8, hp = 700, damage = 32 },
-                    summon2 = { typeId = "ucry", count = 6, hp = 1100, damage = 44 },
+                    damage = 220,
+                    summon1 = { typeId = "uske", count = 8, hp = 1800, damage = 48 },
+                    summon2 = { typeId = "ucry", count = 6, hp = 2800, damage = 62 },
                     enrageRatio = 0.45,
-                    enrageMul = 1.6,
+                    enrageMul = 1.5,
                 },
             },
+        },
+    },
+}
+
+-- 敌方要塞纵深防线配置（EF1 前哨高攻防御塔 / EF2 产线被毁复仇 BOSS / EF3 主城半血魔神锁血）
+WavesCfg.enemyFortress = {
+    -- 前哨与后翼防御塔（1 人基线；实际建塔时按 EnemyScaling.getPlayerCountMult() 缩放）
+    towers = {
+        { role = "vanguard", typeId = "uzg1", x = -540, y = 1880, maxHp = 4200, armor = 12, damage = 240 },
+        { role = "vanguard", typeId = "uzg1", x =  540, y = 1880, maxHp = 4200, armor = 12, damage = 240 },
+        { role = "gate",     typeId = "uzg1", x = -340, y = 2240, maxHp = 4600, armor = 13, damage = 250 },
+        { role = "gate",     typeId = "uzg1", x =  340, y = 2240, maxHp = 4600, armor = 13, damage = 250 },
+        { role = "flank",    typeId = "uzg2", x = -920, y = 2240, maxHp = 4600, armor = 14, damage = 195 },
+        { role = "flank",    typeId = "uzg2", x =  920, y = 2240, maxHp = 4600, armor = 14, damage = 195 },
+        { role = "rear",     typeId = "uzg1", x = -950, y = 2780, maxHp = 3600, armor = 12, damage = 210 },
+        { role = "rear",     typeId = "uzg1", x =  950, y = 2780, maxHp = 3600, armor = 12, damage = 210 },
+    },
+    -- 生产建筑被摧毁时触发的专属复仇 BOSS
+    buildingBosses = {
+        crypt = {
+            id = "Ucrl", name = "地穴暴君·噬骨领主", level = 10, scale = 1.65, minWave = 4,
+            hpBase = 12000, hpPerWave = 2800, dmgBase = 135, dmgPerWave = 24,
+            armorBase = 11, armorPerWave = 0.7, moveSpeed = 305,
+            bountyBase = 450, bountyPerWave = 40, grantGoldTalent = true, dropKind = "boss",
+        },
+        altar = {
+            id = "Ulic", name = "冥魂大巫妖·克尔苏加德", level = 11, scale = 1.65, minWave = 4,
+            hpBase = 11500, hpPerWave = 2700, dmgBase = 145, dmgPerWave = 25,
+            armorBase = 9, armorPerWave = 0.7, moveSpeed = 310,
+            bountyBase = 480, bountyPerWave = 40, grantGoldTalent = true, dropKind = "boss",
+        },
+        abattoir = {
+            id = "uabo", name = "血肉缝合巨兽·屠夫王", scale = 1.85, minWave = 4,
+            hpBase = 14500, hpPerWave = 3200, dmgBase = 140, dmgPerWave = 24,
+            armorBase = 12, armorPerWave = 0.8, moveSpeed = 290,
+            bountyBase = 460, bountyPerWave = 40, grantGoldTalent = true, dropKind = "boss",
+            customSkill = {
+                name = "腐毒重击", cd = 8, range = 360, radius = 320,
+                dmgBase = 110, dmgPerWave = 22, slowRatio = 0.28, slowDur = 2.2,
+                vfx = [[Abilities\Spells\Undead\PlagueCloud\PlagueCloudCaster.mdx]], color = { 120, 220, 90 },
+            },
+        },
+        boneyard = {
+            id = "ufro", name = "霜骸古龙·冰霜母龙", scale = 1.75, minWave = 5,
+            hpBase = 13000, hpPerWave = 3000, dmgBase = 155, dmgPerWave = 26,
+            armorBase = 10, armorPerWave = 0.7, moveSpeed = 315,
+            bountyBase = 500, bountyPerWave = 45, grantGoldTalent = true, dropKind = "boss",
+            customSkill = {
+                name = "极寒龙息", cd = 8, range = 480, radius = 340,
+                dmgBase = 120, dmgPerWave = 24, slowRatio = 0.34, slowDur = 2.5,
+                vfx = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]], color = { 110, 215, 255 },
+            },
+        },
+        portal = {
+            id = "ninf", name = "炼狱毁灭领主·地狱火巨像", scale = 1.80, minWave = 5,
+            hpBase = 15500, hpPerWave = 3400, dmgBase = 160, dmgPerWave = 28,
+            armorBase = 12, armorPerWave = 0.8, moveSpeed = 300,
+            bountyBase = 550, bountyPerWave = 50, grantGoldTalent = true, dropKind = "boss",
+            customSkill = {
+                name = "地狱烈焰", cd = 7, range = 420, radius = 360,
+                dmgBase = 130, dmgPerWave = 26,
+                vfx = [[Abilities\Spells\Human\FlameStrike\FlameStrikeTarget.mdx]], color = { 255, 110, 50 },
+            },
+        },
+        lane_1 = {
+            id = "Udea", name = "西线暗影领主·骸骨骑士", level = 8, scale = 1.50, minWave = 3,
+            hpBase = 7500, hpPerWave = 1800, dmgBase = 100, dmgPerWave = 18,
+            armorBase = 8, armorPerWave = 0.6, moveSpeed = 310,
+            bountyBase = 300, bountyPerWave = 30, grantGoldTalent = false, dropKind = "boss",
+        },
+        lane_2 = {
+            id = "Udre", name = "中线嗜血魔王·恐惧督军", level = 8, scale = 1.50, minWave = 3,
+            hpBase = 7800, hpPerWave = 1850, dmgBase = 105, dmgPerWave = 18,
+            armorBase = 8, armorPerWave = 0.6, moveSpeed = 310,
+            bountyBase = 300, bountyPerWave = 30, grantGoldTalent = false, dropKind = "boss",
+        },
+        lane_3 = {
+            id = "Ulic", name = "东线冰霜督军·寒骨巫妖", level = 8, scale = 1.50, minWave = 3,
+            hpBase = 7400, hpPerWave = 1750, dmgBase = 110, dmgPerWave = 19,
+            armorBase = 7, armorPerWave = 0.6, moveSpeed = 305,
+            bountyBase = 300, bountyPerWave = 30, grantGoldTalent = false, dropKind = "boss",
+        },
+    },
+    -- 亡灵主城 50% 血量无敌并召唤恶魔守卫 BOSS
+    necropolisPhase = {
+        hpRatio = 0.50,
+        shieldVfx = [[Abilities\Spells\Human\DivineShield\DivineShieldTarget.mdx]],
+        breakVfx = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]],
+        spawnOffsetX = 0,
+        spawnOffsetY = -120,
+        boss = {
+            id = "Nplh", name = "深渊魔王·玛诺洛斯", level = 16, scale = 1.85, minWave = 6,
+            hpBase = 24000, hpPerWave = 4500, dmgBase = 180, dmgPerWave = 30,
+            armorBase = 14, armorPerWave = 0.8, moveSpeed = 315,
+            bountyBase = 1000, bountyPerWave = 80, grantGoldTalent = true, dropKind = "finalboss",
+            summonCount = 2,
         },
     },
 }

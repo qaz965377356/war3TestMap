@@ -73,7 +73,7 @@ function Talent.roll(pid, quality)
         _pending[pid] = queue
     end
     if #queue < TalentsCfg.maxQueue then
-        queue[#queue + 1] = { ids = rollThree(), quality = quality }
+        queue[#queue + 1] = { ids = rollThree(), quality = quality, rerolls = 0 }
     end
     local lp = Bridge.Player.localPlayer()
     if lp ~= nil and Bridge.Player.idOf(lp) == pid then
@@ -86,6 +86,22 @@ function Talent.roll(pid, quality)
     end
 end
 
+---获取当前队首待选天赋的刷新费用（同一张卡内递增，选卡后自动重置）
+---@param p player|nil
+---@return integer
+function Talent.getRerollCost(p)
+    local base = TalentsCfg.rerollCost or 300
+    local step = TalentsCfg.rerollStep or 150
+    if p == nil then
+        return base
+    end
+    local pid = Bridge.Player.idOf(p)
+    local queue = _pending[pid]
+    local first = queue ~= nil and queue[1] or nil
+    local rerolls = first ~= nil and (first.rerolls or 0) or 0
+    return base + rerolls * step
+end
+
 function Talent.grantGoldToAll()
     if Defense.state.isGameOver then
         return
@@ -93,8 +109,10 @@ function Talent.grantGoldToAll()
     Bridge.Player.forEachUser(function(p)
         Talent.roll(Bridge.Player.idOf(p), "gold")
     end)
+    local goldMult = TalentsCfg.quality and TalentsCfg.quality.gold and TalentsCfg.quality.gold.mult or 2.0
     Bridge.Player.broadcast(
-        Bridge.Util.colorText("ffaa00", "【BOSS天赋】宿主被击杀，全员获得金卡三选一（数值 2.6 倍）！"), 7)
+        Bridge.Util.colorText("ffaa00",
+            string.format("【BOSS天赋】宿主被击杀，全员获得金卡三选一（数值 %.1f 倍）！", goldMult)), 7)
 end
 
 function Talent.grantWavePicks()
@@ -172,7 +190,7 @@ local function formatScaledEffect(opt, mult)
         local names = { atk = "AI 部队攻击 +", hp = "AI 部队生命 +", armor = "AI 部队护甲 +" }
         return (names[opt.army.key] or "军团强化 +") .. tostring(val)
     elseif opt.kind == "enemy" and opt.enemy ~= nil then
-        local factor = math.max(0.6, 1 - (1 - (opt.enemy.factor or 0.92)) * mult)
+        local factor = math.max(TalentsCfg.minEnemyMult or 0.75, 1 - (1 - (opt.enemy.factor or 0.95)) * mult)
         local pct = math.floor((1 - factor) * 100 + 0.5)
         local label = opt.enemy.key == "hpMult" and "全体敌方生命 -" or "全体敌方攻击 -"
         return label .. tostring(pct) .. "%"
@@ -215,11 +233,12 @@ local function renderCards()
 
     if _rerollBtn ~= nil then
         local gold = lp ~= nil and Bridge.Player.getGold(lp) or 0
-        if gold < TalentsCfg.rerollCost then
-            _rerollBtn.setText(UiKit.Color("danger", "金币不足 (需 " .. TalentsCfg.rerollCost .. "G)"))
+        local cost = Talent.getRerollCost(lp)
+        if gold < cost then
+            _rerollBtn.setText(UiKit.Color("danger", "金币不足 (需 " .. cost .. "G)"))
             _rerollBtn.setEnabledStyle(false)
         else
-            _rerollBtn.setText(UiKit.Color("gold", "刷新词条 · " .. TalentsCfg.rerollCost .. " G"))
+            _rerollBtn.setText(UiKit.Color("gold", "刷新词条 · " .. cost .. " G"))
             _rerollBtn.setEnabledStyle(true)
         end
     end
@@ -312,7 +331,7 @@ function Talent.pick(p, id)
         Defense.state.enemyDebuff = Defense.state.enemyDebuff or { hpMult = 1, dmgMult = 1 }
         local enemy = opt.enemy or {}
         local key = enemy.key or "dmgMult"
-        local factor = math.max(0.6, 1 - (1 - (enemy.factor or 0.92)) * mult)
+        local factor = math.max(TalentsCfg.minEnemyMult or 0.75, 1 - (1 - (enemy.factor or 0.95)) * mult)
         local oldMult = Defense.state.enemyDebuff[key]
         local nextMult = math.max(TalentsCfg.minEnemyMult, oldMult * factor)
         Defense.state.enemyDebuff[key] = nextMult
@@ -422,18 +441,20 @@ function Talent.reroll(p)
         Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "没有可刷新的待选天赋。"), 4)
         return false
     end
-    if not Bridge.Player.spendGold(p, TalentsCfg.rerollCost) then
+    local cost = Talent.getRerollCost(p)
+    if not Bridge.Player.spendGold(p, cost) then
         Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
-            string.format("金币不足，刷新词条需要 %d 金币。", TalentsCfg.rerollCost)), 4)
+            string.format("金币不足，刷新词条需要 %d 金币。", cost)), 4)
         return false
     end
     queue[1].ids = rollThree()
+    queue[1].rerolls = (queue[1].rerolls or 0) + 1
     local lp = Bridge.Player.localPlayer()
     if lp ~= nil and Bridge.Player.idOf(lp) == pid then
         renderCards()
     end
     Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
-        string.format("已刷新词条（消耗 %d 金币），请重新选择！", TalentsCfg.rerollCost)), 4)
+        string.format("已刷新词条（消耗 %d 金币），请重新选择！", cost)), 4)
     return true
 end
 
@@ -615,6 +636,11 @@ function Talent.init()
 
     Bridge.Event.onHeroLevelUp(function(hero)
         if Defense.state.isGameOver then
+            return
+        end
+        local lv = Bridge.Hero.getLevel(hero) or 1
+        local step = TalentsCfg.levelUpInterval or 2
+        if step > 1 and lv % step ~= 0 then
             return
         end
         local pid = Equipment.getHeroPid(hero)

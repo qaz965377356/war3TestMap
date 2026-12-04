@@ -14,6 +14,7 @@ local UiSync = require "core.ui_sync"
 local Config = require "config.init"
 local ChallengesCfg = require "config.challenges_cfg"
 local Defense = require "modules.defense"
+local EnemyScaling = require "modules.enemy_scaling"
 local Equipment = require "modules.equip_system"
 local Talent = require "modules.talent_system"
 local UnitMarker = require "core.unit_marker"
@@ -165,11 +166,14 @@ function Challenge.purchase(p, kind)
         return refund(string.format("冷却中，剩余 %d 秒", remain))
     end
 
-    -- 首领属性随波数成长（挑战难度低于同波怪物，收益定向）
+    -- 首领属性随波数与真人人数成长
     local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
-    local hp = (1400 + wave * 350) * 1.6
-    local damage = 30 + wave * 10
-    local armor = 3 + math.floor(wave / 3)
+    local pm = type(EnemyScaling.getPlayerCountMult) == "function"
+        and EnemyScaling.getPlayerCountMult()
+        or { hp = 1.0, dmg = 1.0, armor = 0 }
+    local hp = (2000 + wave * 900) * 1.6 * pm.hp
+    local damage = (38 + wave * 14) * pm.dmg
+    local armor = 4 + math.floor(wave / 2) + (pm.armor or 0)
     local scale = 1.3 + wave * 0.04
 
     -- 装备挑战：传奇装备 Boss 阶位（T1~T5 强度与掉落随阶位提升）
@@ -181,9 +185,9 @@ function Challenge.purchase(p, kind)
         damage = damage * tierCfg.dmgMult
     end
     if kind == "xp" or kind == "talent" then
-        hp = (2000 + wave * 500) * 1.6
-        damage = 40 + wave * 12
-        armor = 4 + math.floor(wave / 3)
+        hp = (2600 + wave * 1150) * 1.6 * pm.hp
+        damage = (46 + wave * 16) * pm.dmg
+        armor = 5 + math.floor(wave / 2) + (pm.armor or 0)
     end
 
     local typeId = "uabo"
@@ -441,8 +445,11 @@ function Challenge.releaseGoblin(p, opts)
 
     local wave = Defense.state.currentWave
     local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
-    -- 哥布林高血高移速：25 秒 DPS 考核（血量随波数成长）
-    local hp = (3200 + wave * 900) * 1.4
+    local pm = type(EnemyScaling.getPlayerCountMult) == "function"
+        and EnemyScaling.getPlayerCountMult()
+        or { hp = 1.0, dmg = 1.0, armor = 0 }
+    -- 哥布林高血高移速：25 秒 DPS 考核（血量随波数与人数成长）
+    local hp = (4200 + wave * 1400) * 1.4 * pm.hp
     local goblin = Bridge.Unit.create(enemy, cfg.typeId, cfg.x, cfg.y, 270)
     if goblin == nil then
         -- 物编未就绪：回退用憎恶模型缩小替代（保证玩法可用）

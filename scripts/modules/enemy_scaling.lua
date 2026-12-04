@@ -37,17 +37,47 @@ function EnemyScaling.getTier()
     return _tier
 end
 
----获取新生成敌方单位的属性乘区（含玩家天赋的敌方减益）
+---获取在线真人玩家数（钳制到 1..4，供多人动态缩放使用，各端确定性一致）
+---@return integer
+function EnemyScaling.getUserCount()
+    if type(Bridge.Player.activeUsers) == "function" then
+        local users = Bridge.Player.activeUsers()
+        if type(users) == "table" and #users > 0 then
+            return math.max(1, math.min(4, #users))
+        end
+    end
+    return 1
+end
+
+---获取按真人人数缩放的敌方属性乘区
+---@param userCount integer|nil 缺省时读取当前在线真人人数
+---@return { hp:number, dmg:number, armor:integer }
+function EnemyScaling.getPlayerCountMult(userCount)
+    local count = math.max(1, math.min(4, math.floor(tonumber(userCount) or EnemyScaling.getUserCount())))
+    local tableCfg = Config.playerScaling
+    local row = tableCfg ~= nil and tableCfg[count] or nil
+    if row ~= nil then
+        return {
+            hp = row.hp or 1.0,
+            dmg = row.dmg or 1.0,
+            armor = row.armor or 0,
+        }
+    end
+    return { hp = 1.0, dmg = 1.0, armor = 0 }
+end
+
+---获取新生成敌方单位的属性乘区（含时间进化、人数缩放与玩家天赋减益）
 ---@return table { hp, dmg, armor }
 function EnemyScaling.getSpawnMult()
     local cfg = Config.enemyScaling
     local debuff = Defense.state.enemyDebuff or { hpMult = 1, dmgMult = 1 }
     local baseHp = cfg.baseHpMult or 1
     local baseDmg = cfg.baseDmgMult or 1
+    local pm = EnemyScaling.getPlayerCountMult()
     return {
-        hp = (baseHp + (cfg.spawnHpPerTier or 0.12) * _tier) * (debuff.hpMult or 1),
-        dmg = (baseDmg + (cfg.spawnDmgPerTier or 0.10) * _tier) * (debuff.dmgMult or 1),
-        armor = math.floor(_tier / 2) * (cfg.spawnArmorPer2Tier or 1),
+        hp = (baseHp + (cfg.spawnHpPerTier or 0.10) * _tier) * pm.hp * (debuff.hpMult or 1),
+        dmg = (baseDmg + (cfg.spawnDmgPerTier or 0.08) * _tier) * pm.dmg * (debuff.dmgMult or 1),
+        armor = math.floor(_tier / 2) * (cfg.spawnArmorPer2Tier or 1) + pm.armor,
     }
 end
 

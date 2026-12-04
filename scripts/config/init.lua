@@ -19,8 +19,9 @@ local Config = {
     enemyPlayerIndex = WavesCfg.enemyPlayerIndex,
     -- 开局初始金币
     initialGold = WavesCfg.initialGold,
-    -- 敌方亡灵要塞中心
+    -- 敌方亡灵要塞中心与纵深防御配置
     enemyBase = WavesCfg.enemyBase,
+    enemyFortress = WavesCfg.enemyFortress,
     -- 波次时间与刷怪节奏（秒）
     prepareFirstWave = WavesCfg.prepareFirstWave,
     prepareNextWave = WavesCfg.prepareNextWave,
@@ -32,6 +33,9 @@ local Config = {
     towers = WavesCfg.towers,
     initialTowerStats = WavesCfg.initialTowerStats,
     builtTowerStats = WavesCfg.builtTowerStats,
+    towerScaling = WavesCfg.towerScaling,
+    playerScaling = WavesCfg.playerScaling,
+    aiCountByUsers = WavesCfg.aiCountByUsers,
     fountain = WavesCfg.fountain,
     shop = WavesCfg.shop,
     -- 三路刷怪点

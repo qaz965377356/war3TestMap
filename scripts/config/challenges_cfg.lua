@@ -55,10 +55,10 @@ ChallengesCfg.vfxSummon = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]]
 -- 传奇装备 Boss 阶位（T1~T5；击败 Tn 解锁 Tn+1，掉落与强度随阶位提升）
 ChallengesCfg.gearTiers = {
     [1] = { name = "T1", hpMult = 1.0, dmgMult = 1.0, drops = 2, dropKind = "challenge" },
-    [2] = { name = "T2", hpMult = 1.5, dmgMult = 1.2, drops = 2, dropKind = "challenge2" },
-    [3] = { name = "T3", hpMult = 2.2, dmgMult = 1.4, drops = 3, dropKind = "challenge3" },
-    [4] = { name = "T4", hpMult = 3.2, dmgMult = 1.7, drops = 3, dropKind = "challenge4" },
-    [5] = { name = "T5", hpMult = 4.5, dmgMult = 2.0, drops = 4, dropKind = "challenge5" },
+    [2] = { name = "T2", hpMult = 1.6, dmgMult = 1.2, drops = 2, dropKind = "challenge2" },
+    [3] = { name = "T3", hpMult = 2.5, dmgMult = 1.45, drops = 3, dropKind = "challenge3" },
+    [4] = { name = "T4", hpMult = 3.8, dmgMult = 1.75, drops = 3, dropKind = "challenge4" },
+    [5] = { name = "T5", hpMult = 5.5, dmgMult = 2.1, drops = 4, dropKind = "challenge5" },
 }
 
 -- 元素试炼碑：限时达成指定元素反应次数（对训练场区域内的敌人），奖励全员天赋三选一

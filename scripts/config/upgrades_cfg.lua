@@ -4,16 +4,16 @@ local UpgradesCfg = {}
 
 -- 指令消费与平衡配置
 UpgradesCfg.costs = {
-    upgradeBase = 100,
-    upgradeStep = 35,
-    upgradeAmount = 6,
+    upgradeBase = 160,
+    upgradeStep = 65,
+    upgradeAmount = 3,
     upgradeHealHp = 250,
     upgradeHealMp = 100,
     towerBase = 140,
     towerStep = 40,
     maxTowersPerPlayer = 6,
-    repairBase = 100,
-    repairAmount = 600,
+    repairBase = 120,
+    repairAmount = 900,
     skipWaveBonus = 25,
     testGold = 500,
 }

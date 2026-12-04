@@ -4,6 +4,7 @@
 local Bridge = require "bridge.engine_bridge"
 local Config = require "config.init"
 local Match = require "core.match_state"
+local EventBus = require "core.event_bus"
 
 ---@class GameDefense
 local Defense = {}
@@ -147,6 +148,54 @@ local function spawnBaseStructures()
     Defense.state.fountainUnit = fountain
 end
 
+local BASE_ARMOR_ABILITIES = {
+    { 8, "AId8" },
+    { 7, "AId7" },
+    { 5, "AId5" },
+    { 4, "AId4" },
+    { 3, "AId3" },
+    { 2, "AId2" },
+    { 1, "AId1" },
+}
+
+local function applyBaseArmorBonus(base, bonusArmor)
+    if type(Bridge.Unit.removeAbility) ~= "function" or type(Bridge.Unit.addAbility) ~= "function" then
+        return
+    end
+    for i = 1, #BASE_ARMOR_ABILITIES do
+        Bridge.Unit.removeAbility(base, Bridge.Util.s2id(BASE_ARMOR_ABILITIES[i][2]))
+    end
+    local remaining = math.max(0, math.min(30, math.floor(bonusArmor or 0)))
+    for i = 1, #BASE_ARMOR_ABILITIES do
+        local value = BASE_ARMOR_ABILITIES[i][1]
+        if remaining >= value then
+            remaining = remaining - value
+            Bridge.Unit.addAbility(base, Bridge.Util.s2id(BASE_ARMOR_ABILITIES[i][2]))
+        end
+    end
+end
+
+---按当前波次幂等强化主基地城堡生命与护甲
+---@param wave integer|nil
+function Defense.refreshBaseStats(wave)
+    local base = Defense.state.baseUnit
+    if base == nil or not Bridge.Unit.isAlive(base) then
+        return
+    end
+    local w = math.max(0, math.floor(tonumber(wave) or Defense.state.currentWave or 0))
+    local cfg = Config.base or {}
+    local targetMax = (cfg.maxHp or 4200) + w * (cfg.waveHp or 0)
+    local curMax = Bridge.Unit.getMaxHp(base) or targetMax
+    if targetMax > curMax and type(Bridge.Unit.setMaxHp) == "function" then
+        Bridge.Unit.setMaxHp(base, targetMax, false)
+        if type(Bridge.Unit.heal) == "function" then
+            Bridge.Unit.heal(base, targetMax - curMax)
+        end
+    end
+    local bonusArmor = math.floor(w / 3) * (cfg.waveArmorPer3 or 0)
+    applyBaseArmorBonus(base, bonusArmor)
+end
+
 ---保留旧调用入口；己方基地和敌方主城竞争同一个一次性终态。
 function Defense.onVictory()
     return Match.finish("victory")
@@ -201,6 +250,13 @@ function Defense.init()
     Bridge.Event.onUnitDeath(function(dyingUnit)
         if dyingUnit == Defense.state.baseUnit then
             Defense.onDefeat()
+        end
+    end)
+
+    -- 波次开战时同步提升基地生命与护甲
+    EventBus.on("ON_WAVE_STATE", function(_, phase)
+        if phase == "fighting" then
+            Defense.refreshBaseStats(Defense.state.currentWave or 0)
         end
     end)
 

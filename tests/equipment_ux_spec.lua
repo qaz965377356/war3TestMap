@@ -556,7 +556,7 @@ spec("UX5: batch hero stat upgrade and batch army upgrade stop cleanly on gold/m
     w.modules["modules.ally_ai"] = { refreshAllFighters = noop }
     w.load("modules.equip_system").init()
     Hero.createForPlayer(0, { id = "H000", name = "Test", primary = "str", stats = { maxHp = 1000 } })
-    w.gold[0] = 5000
+    w.gold[0] = 6000
 
     local done = Hero.upgradeStatsBatch(0, 5)
     eq(done, 5, "batch upgraded hero 5 times")

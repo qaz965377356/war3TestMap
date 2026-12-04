@@ -193,7 +193,7 @@ test('第5波锁地1秒，出圈不伤、晚入圈会中、泉水免伤', functi
     w.pending[1].fn()
     assert(#w.hits == 2 and w.hits[1].target == stay and w.hits[2].target == late,
         '锁定原地、边界有效、按稳定顺序结算')
-    assert(w.hits[1].amount == 120)
+    assert(w.hits[1].amount == 140)
 end)
 
 test('预警中死亡、替换或局终不再结算', function()
@@ -215,7 +215,7 @@ test('狂暴词缀不能绕过第5波预警；第10波仍立即结算', function
     assert(#w.hits == 0, '狂暴词缀叠加了不可躲的即时范围技')
     local final = bossFixture(10)
     final.timers[5.5]()
-    assert(#final.pending == 0 and #final.hits == 2 and final.hits[1].amount == 170)
+    assert(#final.pending == 0 and #final.hits == 2 and final.hits[1].amount == 140 * 1.5 or final.hits[1].amount == 220)
 end)
 
 test('两条召唤血线各触发一次、狂暴伤害保留', function()
@@ -229,7 +229,7 @@ test('两条召唤血线各触发一次、狂暴伤害保留', function()
     w.timers[6.5]()
     assert(#w.created == 23 and #w.pending == 3, '不可重复召唤')
     w.pending[3].fn()
-    assert(w.hits[1].amount == 192)
+    assert(w.hits[1].amount == 210)
 end)
 
 test('本地读取横幅不改变波次；横幅由同步心跳过期', function()

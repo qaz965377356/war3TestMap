@@ -346,15 +346,15 @@ test('建造失败退款不占名额；修城只治城堡、满血不付费，�
     eq(w.commands.getLiveTowerCount(), 2, '失败不增塔')
     w.tower.hp, w.base.hp = 300, 2000
     w.actions.repair(w.red)
-    eq(w.base.hp, 2600, '100 金修城 600')
+    eq(w.base.hp, 2900, '120 金修城 900')
     eq(w.tower.hp, 300, '不顺带修塔')
-    eq(w.red.gold, 4900, '修城仍是经济决策')
+    eq(w.red.gold, 4880, '修城仍是经济决策')
     w.base.hp = 3000
     w.actions.repair(w.red)
-    eq(w.red.gold, 4900, '满血拒绝扣款')
+    eq(w.red.gold, 4880, '满血拒绝扣款')
     w.state.isGameOver, w.base.hp, w.failCreate = true, 2000, false
     w.actions.tower(w.red); w.actions.repair(w.red)
-    eq(w.red.gold, 4900, '局终不再消费')
+    eq(w.red.gold, 4880, '局终不再消费')
     eq(w.commands.getLiveTowerCount(), 2, '局终拒绝建造')
     eq(w.base.hp, 2000, '局终拒绝维修')
 end)
@@ -365,7 +365,7 @@ local function renderHud(w)
     local text, buttons = {}, {}
     local function control(opts)
         return { root = opts.name, setAlpha = noop, setVisible = noop, setText = noop, setSize = noop,
-            setBorderTex = noop, setFillTex = noop, setRatio = noop, onClose = noop }
+            setTitle = noop, setBorderTex = noop, setFillTex = noop, setRatio = noop, onClose = noop }
     end
     b.UI = { Anchor = {}, Align = {}, Event = {}, isAvailable = function() return true end,
         getGameUI = function() return 'root' end, createBackdrop = function(name) return name end,
@@ -381,7 +381,9 @@ local function renderHud(w)
         DzFrameSetAllPoints = noop }
     package.loaded['ui.ui_kit'] = { Color = b.Util.colorText, FormatNumber = tostring,
         CreateBox = control, CreateButton = control, CreateProgressBar = control, CreatePanel = control }
-    package.loaded['ui.ui_pool'] = { onModalStateChanged = noop, register = noop }
+    package.loaded['ui.ui_pool'] = { onModalStateChanged = noop, register = noop, isVisible = function() return false end }
+    package.loaded['ui_core.ui_kit'] = package.loaded['ui.ui_kit']
+    package.loaded['ui_core.ui_pool'] = package.loaded['ui.ui_pool']
     package.loaded['modules.hero_system'].getUpgradeCost = function() return 100 end
     package.loaded['modules.hero_system'].getUpgradeCount = function() return 0 end
     package.loaded['modules.quest'] = { getState = noop }

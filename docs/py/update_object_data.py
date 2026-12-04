@@ -70,6 +70,7 @@ UNIT_RECORDS = [
         "sides1": 6,
         "cool1": 1.45,
         "rangeN1": 128,
+        "targs1": "ground,air,structure,debris,item,ward",
         "Requires": "_",
         "Requires1": "_",
         "Requires2": "_",
@@ -102,6 +103,7 @@ UNIT_RECORDS = [
         "sides1": 4,
         "cool1": 0.85,
         "rangeN1": 128,
+        "targs1": "ground,air,structure,debris,item,ward",
         "Requires": "_",
         "Requires1": "_",
         "Requires2": "_",
@@ -138,6 +140,7 @@ UNIT_RECORDS = [
         "sides1": 5,
         "cool1": 1.40,
         "rangeN1": 128,
+        "targs1": "ground,air,structure,debris,item,ward",
         "Requires": "_",
         "Requires1": "_",
         "Requires2": "_",
@@ -194,9 +197,9 @@ UNIT_RECORDS = [
         "heroAbilList": "_",
         "abilList": "AInv,A035,A036,A037,A038,A033,A034",
     },
-    # 标准英雄等级上限覆盖（自定义地图默认 10 级，统一放宽到 30 级）
-    {"customId": "Hmkg", "baseId": "Hmkg", "Levels": 30},
-    {"customId": "Hpal", "baseId": "Hpal", "Levels": 30},
+    # 标准英雄等级上限覆盖（自定义地图默认 10 级，统一放宽到 30 级；近战英雄开放对空目标）
+    {"customId": "Hmkg", "baseId": "Hmkg", "Levels": 30, "targs1": "ground,air,structure,debris,item,ward"},
+    {"customId": "Hpal", "baseId": "Hpal", "Levels": 30, "targs1": "ground,air,structure,debris,item,ward"},
     {"customId": "Hamg", "baseId": "Hamg", "Levels": 30},
     # 魔法宝库商店变体：nmgv 底 + 原生商店能力（Aneu 中立交互 / Asid 出售物品），
     # 与原版市场 nmrk 同能力集，保证货架系统原生可用

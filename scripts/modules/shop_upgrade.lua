@@ -19,6 +19,7 @@ local _eqShopPanel = nil
 local _eqShopModal = nil
 local _eqGoldText = nil
 local _eqHintText = nil
+local _pillPriceText = nil
 local _shopUnit = nil
 local _inited = false
 
@@ -51,13 +52,17 @@ local function getShopEntries()
     return list
 end
 
----刷新装备商城金币显示（纯本机 UI）
+---刷新装备商城金币与吞噬丹实时价格（纯本机 UI）
 function Shop.refreshGold()
     local lp = Bridge.Player.localPlayer()
     local gold = lp ~= nil and Bridge.Player.getGold(lp) or 0
     local txt = UiKit.Color("gold", "金币 " .. gold .. " G")
     if UiPool.isVisible("eqshop") and _eqGoldText ~= nil then
         Bridge.UI.setText(_eqGoldText, txt)
+    end
+    if _pillPriceText ~= nil and type(Equipment.getDevourPillPrice) == "function" then
+        local pillPrice = Equipment.getDevourPillPrice(lp)
+        Bridge.UI.setText(_pillPriceText, UiKit.Color("gold", tostring(pillPrice) .. " G"))
     end
 end
 
@@ -157,6 +162,9 @@ local function buildEquipShopModal()
             UiKit.Color("gold", tostring(item.price) .. " G"), 0.0104, Bridge.UI.Align.CENTER, cardW - 0.006, 0.014)
         Bridge.UI.setRelPos(price, Bridge.UI.Anchor.BOTTOM, cardBox.root, Bridge.UI.Anchor.BOTTOM, 0, 0.002)
         Bridge.UI.setIgnoreTrackEvents(price, true)
+        if item.kind == "pill" then
+            _pillPriceText = price
+        end
 
         local descText = item.desc
         if descText == nil and cfg ~= nil then
@@ -180,9 +188,13 @@ local function buildEquipShopModal()
                 cardBox.setBorderTex(UiLayoutCfg.tex.borderGoldBright)
                 cardBox.setFillTex(UiLayoutCfg.tex.fillSlateHover)
                 if _eqHintText ~= nil then
+                    local shownPrice = item.price
+                    if item.kind == "pill" and type(Equipment.getDevourPillPrice) == "function" then
+                        shownPrice = Equipment.getDevourPillPrice(Bridge.Player.localPlayer())
+                    end
                     Bridge.UI.setText(_eqHintText,
                         UiKit.RarityColor(rarity, item.name)
-                        .. "  " .. UiKit.Color("gold", item.price .. "G")
+                        .. "  " .. UiKit.Color("gold", shownPrice .. "G")
                         .. "  " .. UiKit.Color("textMain", descText or ""))
                 end
             end)

@@ -42,19 +42,21 @@ ItemsConfig.starRefundRatio = 0.5
 ItemsConfig.reforgeCost = 1
 -- 随机词条池（洗炼重 roll；key 与属性聚合字段一致）
 ItemsConfig.affixPool = {
-    { key = "crit",         name = "物理暴击率", min = 4,  max = 12, pct = true },
-    { key = "critDmg",      name = "物理暴伤",   min = 12, max = 40, pct = true },
-    { key = "spellCrit",    name = "法术暴击率", min = 4,  max = 12, pct = true },
-    { key = "spellCritDmg", name = "法术暴伤",   min = 15, max = 50, pct = true },
-    { key = "cdr",          name = "冷却缩减",   min = 3,  max = 10, pct = true },
-    { key = "leech",        name = "吸血",       min = 3,  max = 10, pct = true },
-    { key = "regen",        name = "每秒回复",   min = 2,  max = 8,  pct = false },
-    { key = "thorn",        name = "反伤",       min = 6,  max = 20, pct = false },
-    { key = "dmg",          name = "基础攻击",   min = 6,  max = 24, pct = false },
-    { key = "hp",           name = "最大生命",   min = 40, max = 180, pct = false },
+    { key = "crit",         name = "物理暴击率", min = 4,   max = 12,  pct = true },
+    { key = "critDmg",      name = "物理暴伤",   min = 15,  max = 45,  pct = true },
+    { key = "spellCrit",    name = "法术暴击率", min = 4,   max = 12,  pct = true },
+    { key = "spellCritDmg", name = "法术暴伤",   min = 18,  max = 55,  pct = true },
+    { key = "cdr",          name = "冷却缩减",   min = 3,   max = 10,  pct = true },
+    { key = "leech",        name = "吸血",       min = 3,   max = 9,   pct = true },
+    { key = "regen",        name = "每秒回复",   min = 12,  max = 35,  pct = false },
+    { key = "thorn",        name = "反伤",       min = 30,  max = 90,  pct = false },
+    { key = "dmg",          name = "基础攻击",   min = 15,  max = 45,  pct = false },
+    { key = "hp",           name = "最大生命",   min = 160, max = 480, pct = false },
 }
 -- 品阶 → 随机词条数（掉落时 roll；商店购买不带词条）
 ItemsConfig.affixCountByRarity = { [3] = 1, [4] = 2, [5] = 2, [6] = 3 }
+-- 品阶 → 随机词条最低保底分位（防止传说/暗金 roll 出最低档废数值）
+ItemsConfig.affixFloorRatioByRarity = { [3] = 0.0, [4] = 0.15, [5] = 0.35, [6] = 0.50 }
 -- 熔炼价值：品阶 → 强化石
 ItemsConfig.salvageValueByRarity = { [1] = 1, [2] = 2, [3] = 5, [4] = 12, [5] = 30, [6] = 80 }
 -- 6 种暗金专属特效（rarity 6 装备掉落时随机绑定一种；经 ON_DAMAGE_PRE/POST / ON_UNIT_KILL 触发）
@@ -85,6 +87,9 @@ ItemsConfig.maxArmorBonus = 30
 ItemsConfig.maxMoveSpeed = 522
 -- 冷却缩减上限（直接改写 Q/W/E/R 技能冷却数据）
 ItemsConfig.maxCooldownReduction = 50
+-- 暴击率上限（百分比）
+ItemsConfig.maxCritChance = 100
+ItemsConfig.maxSpellCritChance = 100
 -- 顺劈溅射半径（以受击目标为中心）
 ItemsConfig.cleaveRadius = 260
 -- 分裂箭参数：split 每点分裂一支箭，每支为落地伤害 × splitRatio，向目标周围 splitRadius 内最近敌人射出
@@ -107,267 +112,267 @@ ItemsConfig.items = {
     {
         id = "w1", name = "铁剑", slot = "weapon", rarity = 1,
         icon = ICON .. "BTNDaggerOfEscape.blp", price = 150, shop = true, up = "w2",
-        stats = { dmg = 6 },
+        stats = { dmg = 8 },
     },
     {
         id = "w2", name = "精钢战剑", slot = "weapon", rarity = 2,
         icon = ICON .. "BTNClawsOfAttack.blp", price = 420, shop = true, up = "w3",
-        stats = { dmg = 14, crit = 8 },
+        stats = { dmg = 18, crit = 8 },
     },
     {
         id = "w3", name = "血饮魔剑", slot = "weapon", rarity = 3,
         icon = ICON .. "BTNArcaniteMelee.blp", price = 950, up = "w4",
-        stats = { dmg = 26, leech = 10 },
+        stats = { dmg = 34, str = 8, leech = 10 },
     },
     {
         id = "w4", name = "屠龙巨刃", slot = "weapon", rarity = 4,
         icon = ICON .. "BTNThoriumMelee.blp", price = 1900,
-        stats = { dmg = 45, crit = 15, critDmg = 30 }, enchant = "fire",
+        stats = { dmg = 62, str = 14, crit = 16, critDmg = 35 }, enchant = "fire",
     },
     {
         id = "w5", name = "烈阳神剑", slot = "weapon", rarity = 5,
         icon = ICON .. "BTNSpiritWalkerAdeptTraining.blp", price = 3600,
-        stats = { dmg = 80, crit = 25, critDmg = 50, str = 8, leech = 12 }, enchant = "fire",
+        stats = { dmg = 110, crit = 26, critDmg = 55, str = 20, leech = 14 }, enchant = "fire",
     },
 
     -- ============ 头盔 ============
     {
         id = "h1", name = "皮革兜帽", slot = "head", rarity = 1,
         icon = ICON .. "BTNHoodOfCunning.blp", price = 130, shop = true, up = "h2",
-        stats = { armor = 2, hp = 60 },
+        stats = { armor = 2, hp = 80 },
     },
     {
         id = "h2", name = "精铁头盔", slot = "head", rarity = 2,
         icon = ICON .. "BTNGrimWard.blp", price = 340, up = "h3",
-        stats = { armor = 4, hp = 140 },
+        stats = { armor = 4, hp = 180 },
     },
     {
         id = "h3", name = "英勇面甲", slot = "head", rarity = 3,
         icon = ICON .. "BTNHelmOfValor.blp", price = 780, up = "h4",
-        stats = { armor = 6, hp = 220, str = 4 },
+        stats = { armor = 6, hp = 320, str = 10 },
     },
     {
         id = "h4", name = "亡君王冠", slot = "head", rarity = 4,
         icon = ICON .. "BTNHelmutPurple.blp", price = 1700,
-        stats = { armor = 8, hp = 340, str = 6, crit = 10 },
+        stats = { armor = 9, hp = 480, str = 16, crit = 12 },
     },
 
     -- ============ 胸甲 ============
     {
         id = "c1", name = "粗布长袍", slot = "chest", rarity = 1,
         icon = ICON .. "BTNCloak.blp", price = 130, shop = true, up = "c2",
-        stats = { armor = 2, hp = 90 },
+        stats = { armor = 2, hp = 100 },
     },
     {
         id = "c2", name = "精制锁甲", slot = "chest", rarity = 2,
         icon = ICON .. "BTNThoriumArmor.blp", price = 350, up = "c3",
-        stats = { armor = 5, hp = 170 },
+        stats = { armor = 5, hp = 210 },
     },
     {
         id = "c3", name = "圣殿铠甲", slot = "chest", rarity = 3,
         icon = ICON .. "BTNHumanArmorUpThree.blp", price = 820, up = "c4",
-        stats = { armor = 8, hp = 300, agi = 4 },
+        stats = { armor = 8, hp = 380, agi = 10 },
     },
     {
         id = "c4", name = "永恒守誓铠甲", slot = "chest", rarity = 5,
         icon = ICON .. "BTNArcaniteArmor.blp", price = 3200,
-        stats = { armor = 12, hp = 650, regen = 8, thorn = 18, cdr = 8 },
+        stats = { armor = 16, hp = 1200, regen = 55, thorn = 160, cdr = 10 },
     },
 
     -- ============ 腰带 ============
     {
         id = "b1", name = "粗布腰带", slot = "belt", rarity = 1,
         icon = ICON .. "BTNBelt.blp", price = 120, shop = true, up = "b2",
-        stats = { hp = 70, str = 2 },
+        stats = { hp = 85, str = 3 },
     },
     {
         id = "b2", name = "巨人力量腰带", slot = "belt", rarity = 2,
         icon = ICON .. "BTNRunedBracers.blp", price = 400, up = "b3",
-        stats = { hp = 160, str = 5 },
+        stats = { hp = 200, str = 7 },
     },
     {
         id = "b3", name = "龙脊腰带", slot = "belt", rarity = 3,
         icon = ICON .. "BTNBoneChimes.blp", price = 880,
-        stats = { hp = 280, str = 8, regen = 4, cdr = 6 },
+        stats = { hp = 360, str = 12, regen = 16, cdr = 6 },
     },
 
     -- ============ 靴子 ============
     {
         id = "o1", name = "轻皮靴", slot = "boots", rarity = 1,
         icon = ICON .. "BTNSlippersOfAgility.blp", price = 120, shop = true, up = "o2",
-        stats = { spd = 15, agi = 2 },
+        stats = { spd = 15, agi = 3 },
     },
     {
         id = "o2", name = "疾行战靴", slot = "boots", rarity = 2,
         icon = ICON .. "BTNBootsOfSpeed.blp", price = 350, up = "o3",
-        stats = { spd = 30, agi = 4 },
+        stats = { spd = 30, agi = 6 },
     },
     {
         id = "o3", name = "奎尔萨拉斯之靴", slot = "boots", rarity = 3,
         icon = ICON .. "BTNBoots.blp", price = 820,
-        stats = { spd = 45, agi = 7, crit = 6, cdr = 8 },
+        stats = { spd = 45, agi = 12, crit = 8, cdr = 8 },
     },
 
     -- ============ 项链 ============
     {
         id = "n1", name = "兽骨项链", slot = "neck", rarity = 1,
         icon = ICON .. "BTNAmulet.blp", price = 140, shop = true, up = "n2",
-        stats = { hp = 60, int = 2 },
+        stats = { hp = 75, int = 3 },
     },
     {
         id = "n2", name = "生命护符", slot = "neck", rarity = 2,
         icon = ICON .. "BTNPeriapt.blp", price = 380, up = "n3",
-        stats = { hp = 150, regen = 3 },
+        stats = { hp = 180, regen = 10 },
     },
     {
         id = "n3", name = "星辰护符", slot = "neck", rarity = 3,
         icon = ICON .. "BTNNecklace.blp", price = 840, up = "n4",
-        stats = { int = 6, hp = 140, regen = 4, spellCrit = 8 },
+        stats = { int = 12, hp = 240, regen = 18, spellCrit = 10 },
     },
     {
         id = "n4", name = "烈阳圣契", slot = "neck", rarity = 5,
         icon = ICON .. "BTNPeriapt1.blp", price = 3000,
-        stats = { int = 10, hp = 320, spellCrit = 15, spellCritDmg = 50, cdr = 10 },
+        stats = { int = 28, hp = 560, spellCrit = 20, spellCritDmg = 65, cdr = 12 },
     },
 
     -- ============ 戒指 ============
     {
         id = "r1x", name = "守护指环", slot = "ring", rarity = 1,
         icon = ICON .. "BTNRingGreen.blp", price = 150, shop = true, up = "r2x",
-        stats = { armor = 2, regen = 2 },
+        stats = { armor = 2, regen = 6 },
     },
     {
         id = "r2x", name = "恢复指环", slot = "ring", rarity = 2,
         icon = ICON .. "BTNRingSkull.blp", price = 400, up = "r3x",
-        stats = { armor = 3, regen = 5, hp = 90 },
+        stats = { armor = 3, regen = 14, hp = 140 },
     },
     {
         id = "r3x", name = "暴君之戒", slot = "ring", rarity = 3,
         icon = ICON .. "BTNRingJadeFalcon.blp", price = 860, up = "r4x",
-        stats = { spellCrit = 10, spellCritDmg = 20 },
+        stats = { int = 10, spellCrit = 12, spellCritDmg = 28 },
     },
     {
         id = "r4x", name = "星辰之戒", slot = "ring", rarity = 4,
         icon = ICON .. "BTNGoldRing.blp", price = 1750,
-        stats = { crit = 16, critDmg = 40, agi = 5, spellCrit = 8, cdr = 8 },
+        stats = { crit = 16, critDmg = 45, agi = 16, spellCrit = 12, cdr = 8 },
     },
 
     -- ============ 扩展装备（掉落为主，丰富流派选择）============
     {
-        id = "w6", name = "秘法权杖", slot = "weapon", rarity = 4,
-        icon = ICON .. "BTNScepterOfMastery.blp", price = 1900,
-        stats = { dmg = 30, int = 8, spellCrit = 12, spellCritDmg = 30 },
+        id = "w6", name = "秘法权杖", slot = "weapon", rarity = 5,
+        icon = ICON .. "BTNScepterOfMastery.blp", price = 3600,
+        stats = { dmg = 55, int = 32, spellCrit = 22, spellCritDmg = 60, cdr = 10 },
     },
     {
         id = "w7", name = "巨神重锤", slot = "weapon", rarity = 4,
         icon = ICON .. "BTNHammer.blp", price = 1800,
-        stats = { dmg = 38, str = 6, hp = 150, crit = 8 },
+        stats = { dmg = 56, str = 16, hp = 360, crit = 10 },
     },
     {
         id = "h5", name = "秘法之冠", slot = "head", rarity = 4,
         icon = ICON .. "BTNBansheeAdept.blp", price = 1600,
-        stats = { armor = 5, int = 8, hp = 180, spellCrit = 10 },
+        stats = { armor = 6, int = 20, hp = 380, spellCrit = 14, spellCritDmg = 25 },
     },
     {
         id = "h6", name = "狂战面甲", slot = "head", rarity = 4,
         icon = ICON .. "BTNMaskOfDeath.blp", price = 1600,
-        stats = { armor = 6, str = 5, hp = 160, crit = 12 },
+        stats = { armor = 7, str = 15, hp = 360, crit = 14, critDmg = 20 },
     },
     {
         id = "c5", name = "秘法长袍", slot = "chest", rarity = 3,
         icon = ICON .. "BTNRobeOfTheMagi.blp", price = 780, shop = true,
-        stats = { armor = 4, int = 6, hp = 220, spellCrit = 6 },
+        stats = { armor = 5, int = 12, hp = 320, spellCrit = 8 },
     },
     {
         id = "c6", name = "龙鳞战甲", slot = "chest", rarity = 4,
         icon = ICON .. "BTNArmorGolem.blp", price = 1800,
-        stats = { armor = 10, hp = 380, thorn = 14, regen = 5 },
+        stats = { armor = 12, hp = 620, thorn = 75, regen = 28 },
     },
     {
         id = "b4", name = "灵巧腰带", slot = "belt", rarity = 3,
         icon = ICON .. "BTNDrum.blp", price = 840,
-        stats = { hp = 180, agi = 6, spd = 10, crit = 6 },
+        stats = { hp = 280, agi = 12, spd = 15, crit = 8 },
     },
     {
         id = "b5", name = "秘法腰带", slot = "belt", rarity = 3,
         icon = ICON .. "BTNManaStone.blp", price = 840,
-        stats = { hp = 160, int = 6, cdr = 6, regen = 3 },
+        stats = { hp = 260, int = 12, cdr = 6, regen = 15 },
     },
     {
         id = "o4", name = "坚韧之靴", slot = "boots", rarity = 3,
         icon = ICON .. "BTNGauntletsOfOgrePower.blp", price = 800,
-        stats = { armor = 4, hp = 160, spd = 25, regen = 3 },
+        stats = { armor = 6, hp = 280, spd = 30, regen = 16 },
     },
     {
         id = "n5", name = "吸血魔坠", slot = "neck", rarity = 4,
         icon = ICON .. "BTNPotionOfVampirism.blp", price = 1600,
-        stats = { hp = 200, leech = 8, dmg = 12 },
+        stats = { hp = 420, leech = 10, dmg = 28, str = 12 },
     },
     {
         id = "n6", name = "暴风项圈", slot = "neck", rarity = 4,
         icon = ICON .. "BTNPipeOfInsight.blp", price = 1700,
-        stats = { int = 8, spellCrit = 10, spellCritDmg = 30 },
+        stats = { int = 20, hp = 260, spellCrit = 14, spellCritDmg = 40 },
     },
     {
         id = "r5x", name = "巨石指环", slot = "ring", rarity = 3,
         icon = ICON .. "BTNRingVioletSpider.blp", price = 800,
-        stats = { armor = 4, hp = 120, thorn = 8 },
+        stats = { armor = 6, hp = 260, thorn = 40 },
     },
     {
         id = "r6x", name = "疾风之戒", slot = "ring", rarity = 4,
         icon = ICON .. "BTNRingLionHead.blp", price = 1700,
-        stats = { agi = 8, crit = 12, critDmg = 20, spd = 10 },
+        stats = { agi = 18, crit = 14, critDmg = 30, spd = 15 },
     },
 
     -- ============ 附魔武器（普攻附加元素，参与元素反应；商店有售）============
     {
         id = "w11", name = "霜华冰刃", slot = "weapon", rarity = 3,
         icon = ICON .. "BTNOrbOfFrost.blp", price = 950, shop = true,
-        stats = { dmg = 16, agi = 5, crit = 6 }, enchant = "frost",
+        stats = { dmg = 26, agi = 10, crit = 8 }, enchant = "frost",
     },
     {
         id = "w12", name = "烈焰战刃", slot = "weapon", rarity = 3,
         icon = ICON .. "BTNOrbOfFire.blp", price = 950, shop = true,
-        stats = { dmg = 18, str = 4, crit = 6 }, enchant = "fire",
+        stats = { dmg = 28, str = 10, crit = 8 }, enchant = "fire",
     },
     {
         id = "w15", name = "潮汐战刃", slot = "weapon", rarity = 4,
         icon = ICON .. "BTNOrbOfVenom.blp", price = 1900,
-        stats = { dmg = 32, hp = 150, regen = 4, crit = 8 }, enchant = "water",
+        stats = { dmg = 48, hp = 320, regen = 22, crit = 10, int = 12 }, enchant = "water",
     },
     {
         id = "w16", name = "落雷刃", slot = "weapon", rarity = 4,
         icon = ICON .. "BTNOrbOfLightning.blp", price = 1900,
-        stats = { dmg = 36, agi = 6, crit = 12, critDmg = 20 }, enchant = "thunder",
+        stats = { dmg = 54, agi = 16, crit = 14, critDmg = 28 }, enchant = "thunder",
     },
     {
         id = "w17", name = "圣辉之刃", slot = "weapon", rarity = 4,
         icon = ICON .. "BTNHealing.blp", price = 1900,
-        stats = { dmg = 30, int = 8, spellCrit = 10 }, enchant = "light",
+        stats = { dmg = 45, int = 18, spellCrit = 14, spellCritDmg = 30 }, enchant = "light",
     },
 
     -- ============ 顺劈系（AOE 流派：普攻溅射，掉落获取）============
     {
         id = "w9", name = "碎地劈刃", slot = "weapon", rarity = 4,
         icon = ICON .. "BTNOrbOfChaos.blp", price = 1900, up = "w10",
-        stats = { dmg = 36, str = 5, cleave = 30, leech = 5 },
+        stats = { dmg = 54, str = 14, cleave = 35, leech = 6 },
     },
     {
         id = "w10", name = "崩山裂地斩", slot = "weapon", rarity = 5,
         icon = ICON .. "BTNOrbOfCorruption.blp", price = 3600,
-        stats = { dmg = 70, str = 8, cleave = 50, crit = 15, critDmg = 25, leech = 10 },
+        stats = { dmg = 100, str = 22, cleave = 55, crit = 18, critDmg = 35, leech = 12 },
     },
 
     -- ============ 分裂系（AOE 流派：远程普攻分裂，掉落获取）============
     {
         id = "w13", name = "疾风连弩", slot = "weapon", rarity = 4,
         icon = ICON .. "BTNHumanMissileUpThree.blp", price = 1900, up = "w14",
-        stats = { dmg = 32, agi = 6, crit = 10, split = 2 },
+        stats = { dmg = 48, agi = 16, crit = 12, split = 2 },
     },
     {
         id = "w14", name = "鹰神长弓", slot = "weapon", rarity = 5,
         icon = ICON .. "BTNEnvenomedSpear.blp", price = 3600,
-        stats = { dmg = 60, agi = 10, crit = 20, critDmg = 30, split = 3 },
+        stats = { dmg = 92, agi = 24, crit = 22, critDmg = 40, split = 3 },
     },
 
     -- ============ 测试装备（保留 rawcode 映射，已从正式商城下架）============
@@ -386,17 +391,17 @@ ItemsConfig.items = {
     {
         id = "w8", name = "斗神战刃", slot = "weapon", rarity = 5,
         icon = ICON .. "BTNThoriumMelee.blp", price = 3800,
-        stats = { dmg = 85, str = 10, crit = 30, critDmg = 60, leech = 15 }, enchant = "fire",
+        stats = { dmg = 125, str = 24, crit = 30, critDmg = 65, leech = 16 }, enchant = "fire",
     },
     {
         id = "h7", name = "斗神战盔", slot = "head", rarity = 5,
         icon = ICON .. "BTNAdvancedUnholyStrength.blp", price = 3400,
-        stats = { armor = 10, hp = 400, str = 8, crit = 15 },
+        stats = { armor = 13, hp = 720, str = 20, crit = 16 },
     },
     {
         id = "o5", name = "斗神战靴", slot = "boots", rarity = 5,
         icon = ICON .. "BTNBootsOfSpeed.blp", price = 3000,
-        stats = { spd = 50, str = 6, agi = 8, crit = 10 },
+        stats = { spd = 55, str = 14, agi = 18, crit = 14 },
     },
 }
 
@@ -476,13 +481,14 @@ ItemsConfig.nativeSlots = 6
 ItemsConfig.synthNeed = 3
 ItemsConfig.collectionPageSize = 15
 
--- 吞噬丹：商城高价出售，纯虚拟计数不占用原生 6 格；在装备中心消耗后永久吞噬一件装备
+-- 吞噬丹：商城出售，纯虚拟计数不占用原生 6 格；渐进定价 3000 + 500×(已吞噬+已持有)
 ItemsConfig.devourPill = {
     typeId = "E000",
     name = "吞噬丹",
-    price = 4000,
+    price = 3000,
+    priceStep = 500,
     icon = [[ReplaceableTextures\CommandButtons\BTNOrbOfDarkness.blp]],
-    desc = "不占装备栏（虚拟计数）；在装备中心/吞噬面板消耗 1 颗永久吞噬任意装备并保留其全部属性与特效。",
+    desc = "不占装备栏（虚拟计数）；首颗 3000G，每购/吞噬 1 颗 +500G；在装备中心消耗 1 颗永久吞噬任意装备并保留其全部属性、暗金特效与套装共鸣。",
 }
 
 -- 4 组轻量化流派套装共鸣（英雄原生 6 格 + 吞噬图鉴合并计数，同名装备只计 1 件）
@@ -493,8 +499,8 @@ ItemsConfig.sets = {
         color = "fb923c",
         items = { "w8", "h7", "o5" },
         bonuses = {
-            [2] = { stats = { critDmg = 20, leech = 10 }, desc = "物理暴伤 +20% · 吸血 +10%" },
-            [3] = { stats = { cleave = 25, dmg = 20 }, desc = "普攻顺劈 +25% · 攻击 +20" },
+            [2] = { stats = { critDmg = 25, leech = 10 }, desc = "物理暴伤 +25% · 吸血 +10%" },
+            [3] = { stats = { cleave = 25, dmg = 45, str = 15 }, desc = "顺劈 +25% · 攻击 +45 · 力量 +15" },
         },
     },
     {
@@ -503,8 +509,8 @@ ItemsConfig.sets = {
         color = "38bdf8",
         items = { "w6", "h5", "c5", "b5" },
         bonuses = {
-            [2] = { stats = { cdr = 10, spellCrit = 8 }, desc = "冷却缩减 +10% · 法术暴击 +8%" },
-            [3] = { stats = { spellCritDmg = 35, int = 12 }, desc = "法术暴伤 +35% · 智力 +12" },
+            [2] = { stats = { cdr = 10, spellCrit = 10 }, desc = "冷却缩减 +10% · 法术暴击 +10%" },
+            [3] = { stats = { spellCritDmg = 45, int = 24 }, desc = "法术暴伤 +45% · 智力 +24" },
         },
     },
     {
@@ -513,8 +519,8 @@ ItemsConfig.sets = {
         color = "4ade80",
         items = { "c4", "c6", "h3", "r5x", "o4" },
         bonuses = {
-            [2] = { stats = { armor = 6, hp = 300 }, desc = "护甲 +6 · 生命 +300" },
-            [3] = { stats = { thorn = 25, regen = 10 }, desc = "反伤 +25 · 回复 +10/秒" },
+            [2] = { stats = { armor = 8, hp = 500 }, desc = "护甲 +8 · 生命 +500" },
+            [3] = { stats = { thorn = 90, regen = 35 }, desc = "反伤 +90 · 回复 +35/秒" },
         },
     },
     {
@@ -524,7 +530,7 @@ ItemsConfig.sets = {
         items = { "w5", "n4", "n3", "r4x" },
         bonuses = {
             [2] = { stats = { crit = 10, spellCrit = 10, cdr = 8 }, desc = "双暴 +10% · 冷却缩减 +8%" },
-            [3] = { stats = { str = 12, agi = 12, int = 12, critDmg = 40, spellCritDmg = 40 }, desc = "全属性 +12 · 双暴伤 +40%" },
+            [3] = { stats = { str = 20, agi = 20, int = 20, critDmg = 45, spellCritDmg = 45 }, desc = "全属性 +20 · 双暴伤 +45%" },
         },
     },
 }
