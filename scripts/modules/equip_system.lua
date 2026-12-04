@@ -121,11 +121,41 @@ local function getData(p)
             forgeStones = 0,
             rerollStones = 0,
             autoSalvageRarity = 0,
+            autoLoot = false,
+            pendingReforge = nil,
             activeSets = {},
         }
         _players[pid] = data
     end
     return data
+end
+
+local function clearPendingIfMatch(data, entry)
+    if data ~= nil and data.pendingReforge ~= nil and (entry == nil or data.pendingReforge.entry == entry) then
+        data.pendingReforge = nil
+    end
+end
+
+local function entryStillOwned(p, data, targetEntry)
+    if targetEntry == nil or data == nil then
+        return false
+    end
+    for i = 1, #(data.bag or {}) do
+        if data.bag[i] == targetEntry then
+            return true
+        end
+    end
+    local hero = data.hero
+    if hero ~= nil and hero ~= 0 then
+        local size = Bridge.Item.inventorySize(hero)
+        for pos = 0, size - 1 do
+            local item = Bridge.Item.inSlot(hero, pos)
+            if item ~= nil and _entryByItem[item] == targetEntry then
+                return true
+            end
+        end
+    end
+    return false
 end
 
 -- ===== 装备实例（星级 / 随机词条 / 暗金特效 / 锁定保护）=====
@@ -565,7 +595,7 @@ end
 ---@param p player
 ---@param ref string "n:1..6" 或 "b:idx"
 ---@return boolean
-function Equipment.reforge(p, ref)
+function Equipment.reforge(p, ref, opts)
     if p == nil or Defense.state.isGameOver then
         return false
     end
@@ -588,11 +618,127 @@ function Equipment.reforge(p, ref)
         return false
     end
     data.rerollStones = data.rerollStones - EquipConfig.reforgeCost
-    entry.affixes = rollAffixes(rarity)
-    Equipment.applyHeroStats(pid)
-    EventBus.emit("ON_EQUIP_CHANGED", pid, "reforge", entry, entry)
-    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66", "洗炼完成，词条已重随！"), 4)
+    local newAffixes = rollAffixes(rarity)
+    if opts ~= nil and opts.immediate == true then
+        entry.affixes = newAffixes
+        clearPendingIfMatch(data, entry)
+        Equipment.applyHeroStats(pid)
+        EventBus.emit("ON_EQUIP_CHANGED", pid, "reforge", entry, entry)
+        Bridge.Player.msg(p, Bridge.Util.colorText("66ff66", "洗炼完成，词条已重随！"), 4)
+        return true
+    end
+    data.pendingReforge = {
+        ref = ref,
+        entry = entry,
+        oldAffixes = entry.affixes,
+        newAffixes = newAffixes,
+        rarity = rarity,
+    }
+    EventBus.emit("ON_EQUIP_CHANGED", pid, "reforge_pending", entry, entry)
+    Bridge.Player.msg(p, Bridge.Util.colorText("38bdf8",
+        "已生成候选洗炼词条，请在装备中心对比并点击「应用新词条」或「保留旧词条」。"), 5)
     return true
+end
+
+---读取当前待确认洗炼快照（只读；若原装备已不存在则自动清理）
+---@param p player|nil
+---@return table|nil
+function Equipment.getPendingReforge(p)
+    p = resolvePlayer(p)
+    if p == nil then
+        return nil
+    end
+    local data = _players[Bridge.Player.idOf(p)]
+    if data == nil or data.pendingReforge == nil then
+        return nil
+    end
+    if not entryStillOwned(p, data, data.pendingReforge.entry) then
+        data.pendingReforge = nil
+        return nil
+    end
+    return data.pendingReforge
+end
+
+---确认或放弃待定洗炼结果（UX9：对比保留）
+---@param p player
+---@param accept boolean true=应用新词条，false=保留旧词条
+---@return boolean
+function Equipment.confirmReforge(p, accept)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local pid = Bridge.Player.idOf(p)
+    local data = getData(p)
+    local pending = data.pendingReforge
+    if pending == nil then
+        return false
+    end
+    data.pendingReforge = nil
+    if not entryStillOwned(p, data, pending.entry) then
+        return false
+    end
+    if accept == true then
+        pending.entry.affixes = pending.newAffixes
+        Equipment.applyHeroStats(pid)
+        EventBus.emit("ON_EQUIP_CHANGED", pid, "reforge", pending.entry, pending.entry)
+        Bridge.Player.msg(p, Bridge.Util.colorText("66ff66", "已应用新洗炼词条！"), 4)
+    else
+        EventBus.emit("ON_EQUIP_CHANGED", pid, "reforge_keep", pending.entry, pending.entry)
+        Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "已保留原有词条。"), 4)
+    end
+    return true
+end
+
+---一键满星（消耗强化石连续升星直至 5 星或石头不足）
+---@param p player
+---@param ref string "n:1..6" 或 "b:idx"
+---@return boolean, integer upgradedCount
+function Equipment.starUpMax(p, ref)
+    if p == nil or Defense.state.isGameOver then
+        return false, 0
+    end
+    local pid = Bridge.Player.idOf(p)
+    local data = getData(p)
+    local entry = resolveRef(pid, ref)
+    if entry == nil or type(entry) ~= "table" then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "目标不是可升星的装备实例。"), 4)
+        return false, 0
+    end
+    if entry.star >= EquipConfig.maxStar then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "该装备已达最高 5 星！"), 4)
+        return false, 0
+    end
+    local fromStar = entry.star
+    local spent = 0
+    local upgraded = 0
+    while entry.star < EquipConfig.maxStar do
+        local cost = EquipConfig.starCost[entry.star + 1]
+        if (data.forgeStones or 0) < cost then
+            break
+        end
+        data.forgeStones = data.forgeStones - cost
+        spent = spent + cost
+        entry.star = entry.star + 1
+        upgraded = upgraded + 1
+    end
+    if upgraded <= 0 then
+        local need = EquipConfig.starCost[entry.star + 1]
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
+            string.format("强化石不足（升星需要 %d，当前 %d）。", need, data.forgeStones or 0)), 4)
+        return false, 0
+    end
+    Equipment.applyHeroStats(pid)
+    EventBus.emit("ON_EQUIP_CHANGED", pid, "starUpMax", entry, entry)
+    if data.hero ~= nil and Bridge.Unit.isAlive(data.hero) then
+        local hx, hy = Bridge.Unit.getXY(data.hero)
+        Bridge.Effect.burst([[Abilities\Spells\Other\Levelup\Levelupcaster.mdl]], hx, hy)
+    end
+    local cfg = EquipConfig.itemById[entry.cfg]
+    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
+        string.format("一键满星：%s +%d -> +%d 星（消耗 %d 强化石，基础属性 +%d%%）",
+            cfg ~= nil and cfg.name or entry.cfg, fromStar, entry.star, spent,
+            entry.star * EquipConfig.starBonusPerStar)), 5)
+    return true, upgraded
 end
 
 ---熔炼备用背包单件（同步回调；尊重锁定；返还品阶石 + 升星返还石）
@@ -614,6 +760,7 @@ function Equipment.salvage(p, ref)
         Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "该装备已锁定，请先解锁再熔炼。"), 4)
         return false
     end
+    clearPendingIfMatch(data, entry)
     local value = salvageValue(entry)
     table.remove(data.bag, bagIdx)
     data.forgeStones = (data.forgeStones or 0) + value
@@ -645,6 +792,7 @@ function Equipment.salvageAll(p, maxRarity)
         local isLocked = type(entry) == "table" and entry.locked == true
         local isMythic = type(entry) == "table" and entry.mythic ~= nil
         if not isLocked and not isMythic and entryRarity(entry) <= maxRarity then
+            clearPendingIfMatch(data, entry)
             total = total + salvageValue(entry)
             count = count + 1
             table.remove(data.bag, i)
@@ -1499,15 +1647,19 @@ end
 ---一键拾取英雄周边指定范围内的全部地面装备（确定性按 handleId 顺序收入 6 格/备用背包）
 ---@param p player
 ---@param radius number|nil 拾取半径（地图距离，默认 1200）
+---@param opts { silentEmpty:boolean|nil }|nil
 ---@return integer 实际拾取件数
-function Equipment.lootNearbyGroundItems(p, radius)
+function Equipment.lootNearbyGroundItems(p, radius, opts)
     if p == nil or Defense.state.isGameOver then
         return 0
     end
+    local silentEmpty = opts ~= nil and opts.silentEmpty == true
     local data = getData(p)
     local hero = data.hero
     if hero == nil or hero == 0 or not Bridge.Unit.isAlive(hero) then
-        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "英雄存活时才能拾取地面装备。"), 4)
+        if not silentEmpty then
+            Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "英雄存活时才能拾取地面装备。"), 4)
+        end
         return 0
     end
     if type(Bridge.Item.enumInRange) ~= "function" then
@@ -1518,7 +1670,9 @@ function Equipment.lootNearbyGroundItems(p, radius)
         return cfgIdOfItem(it) ~= nil
     end)
     if #items == 0 then
-        Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "附近没有可拾取的地面装备。"), 3)
+        if not silentEmpty then
+            Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "附近没有可拾取的地面装备。"), 3)
+        end
         return 0
     end
     local nNative, nBag, nSalv = 0, 0, 0
@@ -1544,11 +1698,206 @@ function Equipment.lootNearbyGroundItems(p, radius)
         if nSalv > 0 then parts[#parts + 1] = nSalv .. " 件自动熔炼" end
         local tail = stoppedFull and "（背包已满，剩余保留在地面）" or ""
         Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
-            string.format("已一键拾取 %d 件地面装备（%s）%s", total, table.concat(parts, " / "), tail)), 5)
-    elseif stoppedFull then
+            string.format("已%s拾取 %d 件地面装备（%s）%s",
+                silentEmpty and "自动" or "一键", total, table.concat(parts, " / "), tail)), 4)
+    elseif stoppedFull and not silentEmpty then
         Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "装备栏与备用背包均已满，无法拾取更多装备。"), 4)
     end
     return total
+end
+
+---开关玩家个人自动吸装（UX10；1.5s 周期静默吸附英雄 650 码地面装备）
+---@param p player
+---@param enabled boolean|nil 缺省则切换开关
+---@return boolean
+function Equipment.setAutoLoot(p, enabled)
+    p = resolvePlayer(p)
+    if p == nil then
+        return false
+    end
+    local data = getData(p)
+    if enabled == nil then
+        data.autoLoot = not (data.autoLoot == true)
+    else
+        data.autoLoot = enabled == true
+    end
+    EventBus.emit("ON_EQUIP_CHANGED", Bridge.Player.idOf(p), "autoLoot", nil, nil)
+    Bridge.Player.msg(p, Bridge.Util.colorText("38bdf8",
+        "自动吸装已" .. (data.autoLoot and "开启（自动收集英雄 650 码内地面装备）" or "关闭") .. "。"), 4)
+    return data.autoLoot
+end
+
+---查询玩家是否开启自动吸装
+---@param p player|nil
+---@return boolean
+function Equipment.getAutoLoot(p)
+    p = resolvePlayer(p)
+    if p == nil then
+        return false
+    end
+    local data = _players[Bridge.Player.idOf(p)]
+    return data ~= nil and data.autoLoot == true or false
+end
+
+---读取备用背包单件的提升与套装角标提示（UX11；纯只读）
+---@param p player|nil
+---@param bagIdx integer
+---@return { isUpgrade:boolean, delta:integer, setHint:boolean, setName:string|nil }
+function Equipment.getBagItemHint(p, bagIdx)
+    p = resolvePlayer(p)
+    local out = { isUpgrade = false, delta = 0, setHint = false, setName = nil }
+    if p == nil then
+        return out
+    end
+    local data = _players[Bridge.Player.idOf(p)]
+    local entry = data ~= nil and data.bag[bagIdx] or nil
+    if entry == nil then
+        return out
+    end
+    local diff, targetSlot1 = Equipment.compareWithWeakestNative(p, entry)
+    if targetSlot1 == nil then
+        out.isUpgrade = true
+        out.delta = diff
+    else
+        local _, weakEntry = Equipment.getNativeItemAtSlot(p, targetSlot1 - 1)
+        if not (weakEntry and weakEntry.locked) and diff > 0 then
+            out.isUpgrade = true
+            out.delta = diff
+        else
+            out.delta = diff
+        end
+    end
+
+    local cid = entryId(entry)
+    local setDef = (cid ~= nil and EquipConfig.setByItemId ~= nil) and EquipConfig.setByItemId[cid] or nil
+    if setDef ~= nil then
+        local owned = false
+        local natives = Equipment.getNativeItems(p)
+        for i = 1, #natives do
+            if entryId(natives[i].entry) == cid then
+                owned = true
+                break
+            end
+        end
+        if not owned then
+            local col = data.collection or {}
+            for i = 1, #col do
+                if entryId(col[i]) == cid then
+                    owned = true
+                    break
+                end
+            end
+        end
+        if not owned then
+            out.setHint = true
+            out.setName = setDef.name or setDef.id
+        end
+    end
+    return out
+end
+
+---一键智能换装：将备用背包中更高评分的未锁定装备穿入空位或替换未锁定最弱格（UX11）
+---@param p player
+---@return boolean, integer swappedCount
+function Equipment.autoEquipBest(p)
+    if p == nil or Defense.state.isGameOver then
+        return false, 0
+    end
+    local data = getData(p)
+    if data.hero == nil or not Bridge.Unit.isAlive(data.hero) then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "英雄存活时才能一键换装。"), 4)
+        return false, 0
+    end
+    local swapped = 0
+    for _ = 1, EquipConfig.nativeSlots do
+        local bestIdx, bestScore, bestTargetSlot1 = nil, 0, nil
+        for bi = 1, #data.bag do
+            local entry = data.bag[bi]
+            if type(entry) == "table" and not entry.locked then
+                local sc = Equipment.scoreEntry(entry)
+                local natives = Equipment.getNativeItems(p)
+                if #natives < EquipConfig.nativeSlots then
+                    if sc > bestScore then
+                        bestIdx, bestScore, bestTargetSlot1 = bi, sc, nil
+                    end
+                else
+                    local diff, slot1 = Equipment.compareWithWeakestNative(p, entry)
+                    if slot1 ~= nil then
+                        local _, weakEntry = Equipment.getNativeItemAtSlot(p, slot1 - 1)
+                        if not (weakEntry and weakEntry.locked) and diff > 0 and sc > bestScore then
+                            bestIdx, bestScore, bestTargetSlot1 = bi, sc, slot1
+                        end
+                    end
+                end
+            end
+        end
+        if bestIdx == nil then
+            break
+        end
+        if Equipment.swapBagWithNative(p, bestIdx, bestTargetSlot1) then
+            swapped = swapped + 1
+        else
+            break
+        end
+    end
+    if swapped == 0 then
+        Bridge.Player.msg(p, Bridge.Util.colorText("cccccc", "身上装备已是最优配置，或空位/未锁定格无可提升装备。"), 4)
+    end
+    return swapped > 0, swapped
+end
+
+---将备用背包中未锁定装备赠予指定在线队友（UX14）
+---@param p player
+---@param bagIdx integer
+---@param targetPid integer
+---@return boolean
+function Equipment.giftFromBag(p, bagIdx, targetPid)
+    if p == nil or Defense.state.isGameOver then
+        return false
+    end
+    local pid = Bridge.Player.idOf(p)
+    targetPid = math.floor(tonumber(targetPid) or -1)
+    if targetPid < 0 or targetPid == pid then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "请选择其他在线队友作为赠予对象。"), 4)
+        return false
+    end
+    local targetPlayer = nil
+    Bridge.Player.forEachUser(function(u, uid)
+        if uid == targetPid then
+            targetPlayer = u
+        end
+    end)
+    if targetPlayer == nil then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "目标队友不在线。"), 4)
+        return false
+    end
+    local data = getData(p)
+    local idx = math.floor(tonumber(bagIdx) or 0)
+    local entry = data.bag[idx]
+    if entry == nil or type(entry) ~= "table" then
+        return false
+    end
+    if entry.locked then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "已锁定的装备不能赠予队友，请先解锁。"), 4)
+        return false
+    end
+    local targetData = getData(targetPlayer)
+    if #targetData.bag >= EquipConfig.bagSize then
+        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933",
+            string.format("%s 的备用背包已满，无法接收赠礼。", playerName(targetPlayer))), 4)
+        return false
+    end
+    clearPendingIfMatch(data, entry)
+    table.remove(data.bag, idx)
+    targetData.bag[#targetData.bag + 1] = entry
+    EventBus.emit("ON_EQUIP_CHANGED", pid, "giftOut", entry, nil)
+    EventBus.emit("ON_EQUIP_CHANGED", targetPid, "giftIn", nil, entry)
+    local cfg = EquipConfig.itemById[entryId(entry)]
+    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
+        string.format("已将 %s 赠予队友 %s。", coloredName(cfg, true), playerName(targetPlayer))), 5)
+    Bridge.Player.msg(targetPlayer, Bridge.Util.colorText("ffd166",
+        string.format("队友 %s 赠予你 %s（已放入备用背包）！", playerName(p), coloredName(cfg, true))), 6)
+    return true
 end
 
 ---把备用背包中的装备取到英雄原生装备栏（需有空位）
@@ -1737,6 +2086,7 @@ function Equipment.sellNative(p, slot1)
     end
     local pid = Bridge.Player.idOf(p)
     local data = getData(p)
+    clearPendingIfMatch(data, entry)
     if not removeItemFromHero(data.hero, item) then
         return false
     end
@@ -1826,35 +2176,14 @@ function Equipment.starUpItem(p, slot1)
     return true
 end
 
----原生装备洗炼（使用玩家个人洗炼石）
+---原生装备洗炼（使用玩家个人洗炼石，委托统一对比保留洗炼入口）
 ---@param p player
 ---@param slot1 integer|string
+---@param opts table|nil
 ---@return boolean
-function Equipment.reforgeItem(p, slot1)
-    if p == nil or Defense.state.isGameOver then
-        return false
-    end
-    local item, entry, cfg = getNativeItemAt(p, slot1)
-    if item == nil or type(entry) ~= "table" then
-        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "该格没有可洗炼的装备。"), 4)
-        return false
-    end
-    if EquipConfig.affixCountByRarity[cfg.rarity] == nil then
-        Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "该品阶装备没有词条可洗炼（精良及以上才有词条）。"), 4)
-        return false
-    end
-    local data = getData(p)
-    if (data.rerollStones or 0) < EquipConfig.reforgeCost then
-        Bridge.Player.msg(p, Bridge.Util.colorText("ff6666",
-            string.format("洗炼石不足（需要 %d）。击杀贪婪秘境哥布林可获得洗炼石。", EquipConfig.reforgeCost)), 4)
-        return false
-    end
-    data.rerollStones = data.rerollStones - EquipConfig.reforgeCost
-    entry.affixes = rollAffixes(cfg.rarity)
-    Equipment.applyHeroStats(Bridge.Player.idOf(p))
-    EventBus.emit("ON_EQUIP_CHANGED", Bridge.Player.idOf(p), "native", entry, entry)
-    Bridge.Player.msg(p, Bridge.Util.colorText("66ff66", "洗炼完成，词条已重随！"), 4)
-    return true
+function Equipment.reforgeItem(p, slot1, opts)
+    local s = math.floor(tonumber(slot1) or 0)
+    return Equipment.reforge(p, "n:" .. tostring(s), opts)
 end
 
 ---原生装备熔炼（尊重锁定；返还品阶强化石 + 50% 升星强化石）
@@ -1877,6 +2206,7 @@ function Equipment.salvageItem(p, slot1)
     local value = salvageValue(entry)
     local pid = Bridge.Player.idOf(p)
     local data = getData(p)
+    clearPendingIfMatch(data, entry)
     removeItemFromHero(data.hero, item)
     data.forgeStones = (data.forgeStones or 0) + value
     _nativeSig[pid] = nil
@@ -2091,10 +2421,12 @@ function Equipment.synthesizeAny(p, targetRarity)
     -- 先移除背包材料（倒序索引防漂移），再移除原生材料
     table.sort(bagIndices, function(a, b) return a > b end)
     for i = 1, #bagIndices do
+        clearPendingIfMatch(data, data.bag[bagIndices[i]])
         table.remove(data.bag, bagIndices[i])
     end
     for i = 1, #picked do
         if picked[i].src == "native" then
+            clearPendingIfMatch(data, picked[i].entry)
             removeItemFromHero(hero, picked[i].item)
         end
     end
@@ -2119,6 +2451,28 @@ function Equipment.synthesizeAny(p, targetRarity)
             EquipConfig.rarities[chosenRarity] ~= nil and EquipConfig.rarities[chosenRarity].name or "装备",
             newCfg.name, starNote, slotNote)), 6)
     return newEntry ~= nil
+end
+
+---连续跨栏 3 合 1（直到材料不足 3 件，上限 30 次；UX9）
+---@param p player
+---@return integer synthesizedCount
+function Equipment.synthesizeAll(p)
+    if p == nil or Defense.state.isGameOver then
+        return 0
+    end
+    local count = 0
+    for _ = 1, 30 do
+        if Equipment.synthesizeAny(p) then
+            count = count + 1
+        else
+            break
+        end
+    end
+    if count > 0 then
+        Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
+            string.format("连续合成完成，本次共合成 %d 次！", count)), 5)
+    end
+    return count
 end
 
 ---三合一合成：支持指定原生槽位 "1,2,3" 或走跨栏智能合成（兼容旧入口）
@@ -2197,6 +2551,28 @@ function Equipment.synthesize(p, slotsCsv)
     return newEntry ~= nil
 end
 
+---连续跨栏 3 合 1（直到材料不足 3 件，上限 30 次；UX9）
+---@param p player
+---@return integer synthesizedCount
+function Equipment.synthesizeAll(p)
+    if p == nil or Defense.state.isGameOver then
+        return 0
+    end
+    local count = 0
+    for _ = 1, 30 do
+        if Equipment.synthesizeAny(p) then
+            count = count + 1
+        else
+            break
+        end
+    end
+    if count > 0 then
+        Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
+            string.format("连续合成完成，本次共合成 %d 次！", count)), 5)
+    end
+    return count
+end
+
 ---备用背包一键合成（转发至跨栏合成，优先消耗备用背包材料、继承星级与定向类别）
 ---@param p player
 ---@return boolean
@@ -2229,6 +2605,7 @@ function Equipment.devour(p, slot1)
     end
 
     -- 先移除装备，再消耗吞噬丹（兼容实体丹和虚拟计数）
+    clearPendingIfMatch(data, entry)
     if not removeItemFromHero(hero, item) then
         Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "吞噬失败：装备已不在物品栏。"), 4)
         return false
@@ -2276,6 +2653,7 @@ function Equipment.devourFromBag(p, bagIdx)
         Bridge.Player.msg(p, Bridge.Util.colorText("ff6666", "需要吞噬丹（装备商城购买）。"), 4)
         return false
     end
+    clearPendingIfMatch(data, entry)
     table.remove(data.bag, idx)
     consumePill(hero)
 
@@ -2466,6 +2844,7 @@ function Equipment.sellFromBag(p, bagIdx)
         Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "该装备已锁定，请先解锁再出售。"), 4)
         return false
     end
+    clearPendingIfMatch(data, entry)
     table.remove(data.bag, idx)
     local gold = math.floor(cfg.price * EquipConfig.sellRatio)
     local refundStones = starRefundStones(entry)
@@ -2521,23 +2900,37 @@ local function rollDropIds(kind)
     if rule == nil then
         return nil
     end
+    local dropBonus = 0
+    local okSc, EnemyScaling = pcall(require, "modules.enemy_scaling")
+    if okSc and type(EnemyScaling) == "table" and type(EnemyScaling.getDifficultyConfig) == "function" then
+        local dc = EnemyScaling.getDifficultyConfig()
+        dropBonus = (dc ~= nil and dc.dropBonus) or 0
+    end
+    local effectiveChance = math.min(1.0, (rule.chance or 1) * (1 + dropBonus / 100))
     -- chance 以万分之一为粒度判定（0.005 → 50/10000）
-    if math.random(1, 10000) > (rule.chance or 1) * 10000 then
+    if math.random(1, 10000) > effectiveChance * 10000 then
         return nil
     end
     local ids = {}
     for _ = 1, (rule.rolls or 1) do
         local tiers = rule.tiers
+        local weights = {}
         local totalWeight = 0
         for i = 1, #tiers do
-            totalWeight = totalWeight + tiers[i][2]
+            local rTier = tiers[i][1]
+            local w = tiers[i][2]
+            if dropBonus > 0 and rTier >= 4 then
+                w = math.floor(w * (1 + dropBonus / 100) + 0.5)
+            end
+            weights[i] = w
+            totalWeight = totalWeight + w
         end
         -- 品阶权重均为整数，直接整数判定
         local r = math.random(1, totalWeight)
         local acc = 0
         local rarity = tiers[#tiers][1]
         for i = 1, #tiers do
-            acc = acc + tiers[i][2]
+            acc = acc + weights[i]
             if r <= acc then
                 rarity = tiers[i][1]
                 break
@@ -3158,6 +3551,22 @@ function Equipment.init()
     UiSync.register("eqReforge", function(p, payload)
         Equipment.reforge(p, tostring(payload or ""))
     end)
+    UiSync.register("eqReforgeConfirm", function(p, payload)
+        Equipment.confirmReforge(p, payload == "1" or payload == "true")
+    end)
+    UiSync.register("eqStarUpMax", function(p, payload)
+        Equipment.starUpMax(p, tostring(payload or ""))
+    end)
+    UiSync.register("eqSynthAll", function(p)
+        Equipment.synthesizeAll(p)
+    end)
+    UiSync.register("eqAutoLoot", function(p, payload)
+        if payload == nil or payload == "" then
+            Equipment.setAutoLoot(p, nil)
+        else
+            Equipment.setAutoLoot(p, payload == "1" or payload == "true")
+        end
+    end)
     UiSync.register("eqSalvage", function(p, payload)
         Equipment.salvage(p, tostring(payload or ""))
     end)
@@ -3215,6 +3624,15 @@ function Equipment.init()
     end)
     UiSync.register("bagLootGround", function(p)
         Equipment.lootNearbyGroundItems(p, 1200)
+    end)
+    UiSync.register("bagAutoEquip", function(p)
+        Equipment.autoEquipBest(p)
+    end)
+    UiSync.register("bagGift", function(p, payload)
+        local bagIdx, targetPid = string.match(tostring(payload or ""), "^(%d+):(%d+)$")
+        if bagIdx ~= nil and targetPid ~= nil then
+            Equipment.giftFromBag(p, tonumber(bagIdx), tonumber(targetPid))
+        end
     end)
     UiSync.register("bagSynthesize", function(p)
         Equipment.synthesizeBackup(p)
@@ -3329,6 +3747,17 @@ function Equipment.init()
     Bridge.Timer.every(1.0, regenTick)
     Bridge.Timer.every(0.5, Equipment.reconcileAll)
     Bridge.Timer.every(2.0, refreshBoardScore)
+    Bridge.Timer.every(1.5, function()
+        if Defense.state.isGameOver then
+            return false
+        end
+        Bridge.Player.forEachUser(function(u, pid)
+            local data = _players[pid]
+            if data ~= nil and data.autoLoot == true and data.hero ~= nil and Bridge.Unit.isAlive(data.hero) then
+                Equipment.lootNearbyGroundItems(u, 650, { silentEmpty = true })
+            end
+        end)
+    end)
 
     -- 英雄死亡或对局结束时立即清理武器附魔特效句柄（复活后由 onHeroRevived 重挂）
     Bridge.Event.onUnitDeath(function(dyingUnit)

@@ -42,6 +42,7 @@ local _tab = 1
 local _tabGrowBtn = nil
 local _tabBagBtn = nil
 local _tabBookBtn = nil
+local _autoLootBtn = nil
 local _growBox = nil
 local _bagBox = nil
 local _bookBox = nil
@@ -52,6 +53,7 @@ local _detailTitle = nil
 local _detailBody = nil
 local _setSummaryText = nil
 local _starBtn = nil
+local _starMaxBtn = nil
 local _reforgeBtn = nil
 local _lockBtn = nil
 local _storeBtn = nil
@@ -59,11 +61,13 @@ local _devourBtn = nil
 local _sellBtn = nil
 local _salvageBtn = nil
 local _synthBtn = nil
+local _synthAllBtn = nil
 local _selectedSlot = 0
 
 -- 子页 2：备用背包 20 格
 local _bagSummary = nil
 local _bagSortBtn = nil
+local _bagAutoEquipBtn = nil
 local _bagSalv2Btn = nil
 local _bagSalv3Btn = nil
 local _bagAutoBtn = nil
@@ -73,12 +77,15 @@ local _bagDetailTitle = nil
 local _bagDetailBody = nil
 local _bagSwapBtn = nil
 local _bagStarBtn = nil
+local _bagStarMaxBtn = nil
 local _bagReforgeBtn = nil
 local _bagLockBtn = nil
 local _bagDevourBtn = nil
 local _bagSellBtn = nil
 local _bagSalvageBtn = nil
+local _bagGiftBtn = nil
 local _bagSynthBtn = nil
+local _bagSynthAllBtn = nil
 
 -- 子页 3：吞噬图鉴
 local _bookSummary = nil
@@ -172,14 +179,39 @@ local function findItemBySlot(items, slot)
     return nil
 end
 
+local function formatAffixList(affixes)
+    if type(affixes) ~= "table" or #affixes == 0 then
+        return "无"
+    end
+    local parts = {}
+    for i = 1, #affixes do
+        local a = affixes[i]
+        local def = EquipConfig.affixByKey and EquipConfig.affixByKey[a.key] or nil
+        if def ~= nil then
+            parts[#parts + 1] = string.format("%s+%d%s", def.label, a.val, def.unit or "")
+        end
+    end
+    return #parts > 0 and table.concat(parts, " | ") or "无"
+end
+
+local function firstTeammatePid(myPid)
+    local found = nil
+    Bridge.Player.forEachUser(function(_, uid)
+        if uid ~= myPid and found == nil then
+            found = uid
+        end
+    end)
+    return found
+end
+
 local function synthButtonLabel(lp)
     local srcR, outR = Equipment.getSynthPreview(lp, "any")
     if srcR == nil then
-        return false, UiKit.Color("textSub", "跨栏3合1（不足3件）")
+        return false, UiKit.Color("textSub", "跨栏3合1")
     end
     local srcName = EquipConfig.rarities[srcR] and EquipConfig.rarities[srcR].name or "?"
     local outName = EquipConfig.rarities[outR] and EquipConfig.rarities[outR].name or "?"
-    return true, UiKit.Color("gold", string.format("跨栏合成(%s->%s)", srcName, outName))
+    return true, UiKit.Color("gold", string.format("合成(%s->%s)", srcName, outName))
 end
 
 local function renderGrow()
@@ -217,12 +249,20 @@ local function renderGrow()
     end
 
     local hit = _selectedSlot ~= nil and findItemBySlot(items, _selectedSlot) or nil
+    local pending = Equipment.getPendingReforge(lp)
+    local pendingMatch = hit ~= nil and pending ~= nil and pending.entry == hit.entry
     if hit == nil then
         Bridge.UI.setText(_detailTitle, UiKit.Color("gold", "英雄原生 6 格装备"))
         Bridge.UI.setText(_detailBody, UiKit.Color("textSub",
             "点击左侧任意装备格进行养成、锁定、存入备用背包、出售、熔炼或吞噬。|n跨栏合成会自动合并 6 格与备用背包中未锁定的同阶装备，继承最高星级并优先保持多数部位！"))
     else
-        local title, body = Equipment.buildTooltip(hit.entry, "", lp)
+        local extra = ""
+        if pendingMatch then
+            extra = UiKit.Color("gold", "[待确认洗炼] ")
+                .. UiKit.Color("textSub", "旧: " .. formatAffixList(pending.oldAffixes))
+                .. "|n" .. UiKit.Color("ok", "新: " .. formatAffixList(pending.newAffixes))
+        end
+        local title, body = Equipment.buildTooltip(hit.entry, extra, lp)
         Bridge.UI.setText(_detailTitle, title)
         Bridge.UI.setText(_detailBody, body)
     end
@@ -245,6 +285,11 @@ local function renderGrow()
     _starBtn.setText(UiKit.Color(starOk and "orange" or "textSub",
         hit ~= nil and ("升星(" .. (EquipConfig.starCost[(hit.entry.star or 0) + 1] or "满") .. "石)") or "升星"))
 
+    if _starMaxBtn ~= nil then
+        _starMaxBtn.setEnabledStyle(starOk)
+        _starMaxBtn.setText(UiKit.Color(starOk and "gold" or "textSub", "满星"))
+    end
+
     _reforgeBtn.setEnabledStyle(reforgeOk)
     _reforgeBtn.setText(UiKit.Color(reforgeOk and "cyan" or "textSub", "洗炼"))
 
@@ -260,21 +305,32 @@ local function renderGrow()
 
     local sellKey = "petSell:" .. tostring(_selectedSlot)
     local salvKey = "petSalvage:" .. tostring(_selectedSlot)
-    _sellBtn.setEnabledStyle(canDispose)
-    _sellBtn.setText(isConfirming(sellKey)
-        and UiKit.Color("danger", "确认出售?")
-        or UiKit.Color(canDispose and "gold" or "textSub",
-            hit ~= nil and ("出售+" .. math.floor((hit.cfg.price or 0) * EquipConfig.sellRatio) .. "G") or "出售"))
+    if pendingMatch then
+        _sellBtn.setEnabledStyle(true)
+        _sellBtn.setText(UiKit.Color("ok", "应用新词条"))
+        _salvageBtn.setEnabledStyle(true)
+        _salvageBtn.setText(UiKit.Color("textMain", "保留旧词条"))
+    else
+        _sellBtn.setEnabledStyle(canDispose)
+        _sellBtn.setText(isConfirming(sellKey)
+            and UiKit.Color("danger", "确认出售?")
+            or UiKit.Color(canDispose and "gold" or "textSub",
+                hit ~= nil and ("出售+" .. math.floor((hit.cfg.price or 0) * EquipConfig.sellRatio) .. "G") or "出售"))
 
-    _salvageBtn.setEnabledStyle(canDispose)
-    _salvageBtn.setText(isConfirming(salvKey)
-        and UiKit.Color("danger", "确认熔炼?")
-        or UiKit.Color(canDispose and "orange" or "textSub",
-            hit ~= nil and ("熔炼+" .. Equipment.salvageValueOf(hit.entry) .. "石") or "熔炼"))
+        _salvageBtn.setEnabledStyle(canDispose)
+        _salvageBtn.setText(isConfirming(salvKey)
+            and UiKit.Color("danger", "确认熔炼?")
+            or UiKit.Color(canDispose and "orange" or "textSub",
+                hit ~= nil and ("熔炼+" .. Equipment.salvageValueOf(hit.entry) .. "石") or "熔炼"))
+    end
 
     local canSynth, synthTxt = synthButtonLabel(lp)
     _synthBtn.setEnabledStyle(canSynth)
     _synthBtn.setText(synthTxt)
+    if _synthAllBtn ~= nil then
+        _synthAllBtn.setEnabledStyle(canSynth)
+        _synthAllBtn.setText(UiKit.Color(canSynth and "ok" or "textSub", "全部合成"))
+    end
 end
 
 local function renderBag()
@@ -286,7 +342,7 @@ local function renderBag()
 
     if _bagSummary ~= nil then
         Bridge.UI.setText(_bagSummary,
-            UiKit.Color("gold", string.format("备用背包 %d/%d", #list, capacity)))
+            UiKit.Color("gold", string.format("背包 %d/%d", #list, capacity)))
     end
     if _bagAutoBtn ~= nil then
         _bagAutoBtn.setActive(autoR > 0)
@@ -312,6 +368,18 @@ local function renderBag()
                 Bridge.UI.setAlpha(cell.icon, 255)
                 Bridge.UI.setText(cell.star, (entry.star or 0) > 0 and UiKit.Color("gold", "★" .. entry.star) or "")
                 Bridge.UI.setText(cell.lock, entry.locked and UiKit.Color("gold", "锁") or "")
+                if cell.hint ~= nil then
+                    local hint = Equipment.getBagItemHint(lp, i)
+                    local badge = ""
+                    if hint.isUpgrade and hint.setHint then
+                        badge = UiKit.Color("ok", "↑") .. UiKit.Color("gold", "套")
+                    elseif hint.isUpgrade then
+                        badge = UiKit.Color("ok", "↑")
+                    elseif hint.setHint then
+                        badge = UiKit.Color("gold", "套")
+                    end
+                    Bridge.UI.setText(cell.hint, badge)
+                end
             else
                 cell.box.setVisible(false)
             end
@@ -320,6 +388,8 @@ local function renderBag()
 
     local entry = _bagSelected ~= nil and list[_bagSelected] or nil
     local cfg = entry ~= nil and EquipConfig.itemById[Equipment.entryId(entry)] or nil
+    local pending = Equipment.getPendingReforge(lp)
+    local pendingMatch = entry ~= nil and pending ~= nil and pending.entry == entry
     if entry ~= nil then
         local diff, weakSlot, weakCfg = Equipment.compareWithWeakestNative(lp, entry)
         local cmpLine
@@ -335,13 +405,18 @@ local function renderBag()
             cmpLine = UiKit.Color("textSub", string.format("＝ 战力持平（对比第 %d 格 [%s]）",
                 weakSlot, weakCfg and weakCfg.name or "装备"))
         end
+        if pendingMatch then
+            cmpLine = cmpLine .. "|n" .. UiKit.Color("gold", "[待确认洗炼] ")
+                .. UiKit.Color("textSub", "旧: " .. formatAffixList(pending.oldAffixes))
+                .. "|n" .. UiKit.Color("ok", "新: " .. formatAffixList(pending.newAffixes))
+        end
         local title, body = Equipment.buildTooltip(entry, cmpLine, lp)
         Bridge.UI.setText(_bagDetailTitle, title)
         Bridge.UI.setText(_bagDetailBody, body)
     else
         Bridge.UI.setText(_bagDetailTitle, UiKit.Color("gold", "备用背包与批量清理"))
         Bridge.UI.setText(_bagDetailBody, UiKit.Color("textSub",
-            "英雄 6 格满后，新装备自动存入这里。|n· 点「穿戴/替换」可一键与身上最弱未锁装备互换|n· 顶部支持按战力整理、一键熔炼≤绿/≤蓝、以及掉落自动熔炼开关（商店购买永不自动熔炼）"))
+            "英雄 6 格满后，新装备自动存入这里。|n· 角标「↑」代表高于身上未锁定最弱格，「套」代表可凑套装|n· 点「智能换装」自动穿戴最优配装；多人局支持「赠队友」"))
     end
 
     local forge = Equipment.getForgeStones(lp)
@@ -361,6 +436,11 @@ local function renderBag()
     _bagStarBtn.setText(UiKit.Color(starOk and "orange" or "textSub",
         entry ~= nil and ("升星(" .. (EquipConfig.starCost[(entry.star or 0) + 1] or "满") .. "石)") or "升星"))
 
+    if _bagStarMaxBtn ~= nil then
+        _bagStarMaxBtn.setEnabledStyle(starOk)
+        _bagStarMaxBtn.setText(UiKit.Color(starOk and "gold" or "textSub", "满星"))
+    end
+
     _bagReforgeBtn.setEnabledStyle(reforgeOk)
     _bagReforgeBtn.setText(UiKit.Color(reforgeOk and "cyan" or "textSub", "洗炼"))
 
@@ -373,21 +453,41 @@ local function renderBag()
 
     local sellKey = "bagSell:" .. tostring(_bagSelected)
     local salvKey = "bagSalvage:" .. tostring(_bagSelected)
-    _bagSellBtn.setEnabledStyle(canDispose)
-    _bagSellBtn.setText(isConfirming(sellKey)
-        and UiKit.Color("danger", "确认出售?")
-        or UiKit.Color(canDispose and "gold" or "textSub",
-            cfg ~= nil and ("出售+" .. math.floor((cfg.price or 0) * EquipConfig.sellRatio) .. "G") or "出售"))
+    if pendingMatch then
+        _bagSellBtn.setEnabledStyle(true)
+        _bagSellBtn.setText(UiKit.Color("ok", "应用新词条"))
+        _bagSalvageBtn.setEnabledStyle(true)
+        _bagSalvageBtn.setText(UiKit.Color("textMain", "保留旧词条"))
+    else
+        _bagSellBtn.setEnabledStyle(canDispose)
+        _bagSellBtn.setText(isConfirming(sellKey)
+            and UiKit.Color("danger", "确认出售?")
+            or UiKit.Color(canDispose and "gold" or "textSub",
+                cfg ~= nil and ("出售+" .. math.floor((cfg.price or 0) * EquipConfig.sellRatio) .. "G") or "出售"))
 
-    _bagSalvageBtn.setEnabledStyle(canDispose)
-    _bagSalvageBtn.setText(isConfirming(salvKey)
-        and UiKit.Color("danger", "确认熔炼?")
-        or UiKit.Color(canDispose and "orange" or "textSub",
-            entry ~= nil and ("熔炼+" .. Equipment.salvageValueOf(entry) .. "石") or "熔炼"))
+        _bagSalvageBtn.setEnabledStyle(canDispose)
+        _bagSalvageBtn.setText(isConfirming(salvKey)
+            and UiKit.Color("danger", "确认熔炼?")
+            or UiKit.Color(canDispose and "orange" or "textSub",
+                entry ~= nil and ("熔炼+" .. Equipment.salvageValueOf(entry) .. "石") or "熔炼"))
+    end
+
+    if _bagGiftBtn ~= nil then
+        local myPid = lp ~= nil and Bridge.Player.idOf(lp) or -1
+        local matePid = firstTeammatePid(myPid)
+        local giftOk = canDispose and matePid ~= nil
+        _bagGiftBtn.setEnabledStyle(giftOk)
+        _bagGiftBtn.setText(UiKit.Color(giftOk and "cyan" or "textSub",
+            matePid ~= nil and ("赠P" .. (matePid + 1)) or "赠队友"))
+    end
 
     local canSynth, synthTxt = synthButtonLabel(lp)
     _bagSynthBtn.setEnabledStyle(canSynth)
     _bagSynthBtn.setText(synthTxt)
+    if _bagSynthAllBtn ~= nil then
+        _bagSynthAllBtn.setEnabledStyle(canSynth)
+        _bagSynthAllBtn.setText(UiKit.Color(canSynth and "ok" or "textSub", "全部合成"))
+    end
 end
 
 local function bookPageCount(total)
@@ -465,6 +565,11 @@ local function refresh()
             .. "  " .. UiKit.Color("cyan", "洗" .. Equipment.getRerollStones(lp))
             .. "  " .. UiKit.Color("purple", "丹" .. Equipment.getPillCount(lp)))
     end
+    if _autoLootBtn ~= nil then
+        local on = Equipment.getAutoLoot(lp)
+        _autoLootBtn.setActive(on)
+        _autoLootBtn.setText(UiKit.Color(on and "ok" or "textSub", on and "吸装:开" or "吸装:关"))
+    end
     if _tab == 1 then
         renderGrow()
     elseif _tab == 2 then
@@ -537,15 +642,22 @@ local function buildPetPanel()
     Bridge.UI.setRelPos(_tabBookBtn.root, Bridge.UI.Anchor.TOP_LEFT, _modal, Bridge.UI.Anchor.TOP_LEFT, 0.258, -0.041)
 
     local lootBtn = UiKit.CreateButton({
-        name = "pet_loot_ground", parent = _modal, w = 0.084, h = 0.022,
-        text = UiKit.Color("ok", "拾取地面"), fontSize = 0.0100, style = "green",
+        name = "pet_loot_ground", parent = _modal, w = 0.068, h = 0.022,
+        text = UiKit.Color("ok", "拾取[G]"), fontSize = 0.0098, style = "green",
         onClick = function() UiSync.request("bagLootGround", "") end,
     })
-    Bridge.UI.setRelPos(lootBtn.root, Bridge.UI.Anchor.TOP_LEFT, _modal, Bridge.UI.Anchor.TOP_LEFT, 0.364, -0.041)
+    Bridge.UI.setRelPos(lootBtn.root, Bridge.UI.Anchor.TOP_LEFT, _modal, Bridge.UI.Anchor.TOP_LEFT, 0.362, -0.041)
+
+    _autoLootBtn = UiKit.CreateButton({
+        name = "pet_auto_loot", parent = _modal, w = 0.068, h = 0.022,
+        text = UiKit.Color("textSub", "吸装:关"), fontSize = 0.0096, style = "slate",
+        onClick = function() UiSync.request("eqAutoLoot", "") end,
+    })
+    Bridge.UI.setRelPos(_autoLootBtn.root, Bridge.UI.Anchor.TOP_LEFT, _modal, Bridge.UI.Anchor.TOP_LEFT, 0.434, -0.041)
 
     local hotkeyHint = Bridge.UI.createText("pet_hotkey_hint", _modal,
-        UiKit.Color("textSub", "[F3]/[ESC]"), 0.0094, Bridge.UI.Align.RIGHT, 0.094, 0.018)
-    Bridge.UI.setRelPos(hotkeyHint, Bridge.UI.Anchor.TOP_RIGHT, _modal, Bridge.UI.Anchor.TOP_RIGHT, -0.012, -0.043)
+        UiKit.Color("textSub", "[F3]"), 0.0092, Bridge.UI.Align.RIGHT, 0.042, 0.018)
+    Bridge.UI.setRelPos(hotkeyHint, Bridge.UI.Anchor.TOP_RIGHT, _modal, Bridge.UI.Anchor.TOP_RIGHT, -0.010, -0.043)
     Bridge.UI.setIgnoreTrackEvents(hotkeyHint, true)
 
     -- ===== 子页 1：英雄原生 6 格 =====
@@ -629,63 +741,77 @@ local function buildPetPanel()
     Bridge.UI.setRelPos(_setSummaryText, Bridge.UI.Anchor.TOP_LEFT, setBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.006, -0.004)
     Bridge.UI.setIgnoreTrackEvents(_setSummaryText, true)
 
-    -- 操作条第 1 行（5 按钮）
+    -- 操作条第 1 行（6 按钮：升星 / 满星 / 洗炼 / 锁定 / 存背包 / 吞噬）
     local r1Y, r2Y = -0.226, -0.256
-    local bw5 = 0.102
-    local step5 = 0.108
+    local bw6 = 0.084
+    local step6 = 0.090
     _starBtn = UiKit.CreateButton({
-        name = "pet_star_btn", parent = _growBox.root, w = bw5, h = 0.024,
-        text = "升星", fontSize = 0.0100, style = "gold",
+        name = "pet_star_btn", parent = _growBox.root, w = 0.096, h = 0.024,
+        text = "升星", fontSize = 0.0098, style = "gold",
         onClick = function()
             if _selectedSlot ~= nil then UiSync.request("petStarUp", tostring(_selectedSlot + 1)) end
         end,
     })
     Bridge.UI.setRelPos(_starBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0, r1Y)
 
+    _starMaxBtn = UiKit.CreateButton({
+        name = "pet_star_max_btn", parent = _growBox.root, w = 0.056, h = 0.024,
+        text = "满星", fontSize = 0.0098, style = "gold",
+        onClick = function()
+            if _selectedSlot ~= nil then UiSync.request("eqStarUpMax", "n:" .. tostring(_selectedSlot + 1)) end
+        end,
+    })
+    Bridge.UI.setRelPos(_starMaxBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.100, r1Y)
+
     _reforgeBtn = UiKit.CreateButton({
-        name = "pet_reforge_btn", parent = _growBox.root, w = bw5, h = 0.024,
-        text = "洗炼", fontSize = 0.0100, style = "slate",
+        name = "pet_reforge_btn", parent = _growBox.root, w = bw6, h = 0.024,
+        text = "洗炼", fontSize = 0.0098, style = "slate",
         onClick = function()
             if _selectedSlot ~= nil then UiSync.request("petReforge", tostring(_selectedSlot + 1)) end
         end,
     })
-    Bridge.UI.setRelPos(_reforgeBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, step5, r1Y)
+    Bridge.UI.setRelPos(_reforgeBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.160, r1Y)
 
     _lockBtn = UiKit.CreateButton({
-        name = "pet_lock_btn", parent = _growBox.root, w = bw5, h = 0.024,
-        text = "锁定", fontSize = 0.0100, style = "slate",
+        name = "pet_lock_btn", parent = _growBox.root, w = bw6, h = 0.024,
+        text = "锁定", fontSize = 0.0098, style = "slate",
         onClick = function()
             if _selectedSlot ~= nil then UiSync.request("eqLock", "n:" .. tostring(_selectedSlot + 1)) end
         end,
     })
-    Bridge.UI.setRelPos(_lockBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, step5 * 2, r1Y)
+    Bridge.UI.setRelPos(_lockBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.250, r1Y)
 
     _storeBtn = UiKit.CreateButton({
-        name = "pet_store_btn", parent = _growBox.root, w = bw5, h = 0.024,
-        text = "存背包", fontSize = 0.0100, style = "slate",
+        name = "pet_store_btn", parent = _growBox.root, w = bw6, h = 0.024,
+        text = "存背包", fontSize = 0.0098, style = "slate",
         onClick = function()
             if _selectedSlot ~= nil then UiSync.request("petStoreToBag", tostring(_selectedSlot + 1)) end
         end,
     })
-    Bridge.UI.setRelPos(_storeBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, step5 * 3, r1Y)
+    Bridge.UI.setRelPos(_storeBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.340, r1Y)
 
     _devourBtn = UiKit.CreateButton({
-        name = "pet_devour_btn", parent = _growBox.root, w = bw5, h = 0.024,
-        text = "吞噬", fontSize = 0.0100, style = "slate",
+        name = "pet_devour_btn", parent = _growBox.root, w = 0.104, h = 0.024,
+        text = "吞噬", fontSize = 0.0098, style = "slate",
         onClick = function()
             if _selectedSlot ~= nil then UiSync.request("petDevour", tostring(_selectedSlot + 1)) end
         end,
     })
-    Bridge.UI.setRelPos(_devourBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, step5 * 4, r1Y)
+    Bridge.UI.setRelPos(_devourBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.430, r1Y)
 
-    -- 操作条第 2 行（出售 / 熔炼 / 跨栏合成）
+    -- 操作条第 2 行（出售 / 熔炼 [洗炼待确认时切为应用/保留] / 跨栏合成 / 全部合成）
     _sellBtn = UiKit.CreateButton({
-        name = "pet_sell_btn", parent = _growBox.root, w = 0.130, h = 0.024,
-        text = "出售", fontSize = 0.0100, style = "slate",
+        name = "pet_sell_btn", parent = _growBox.root, w = 0.122, h = 0.024,
+        text = "出售", fontSize = 0.0098, style = "slate",
         onClick = function()
             if _selectedSlot == nil then return end
             local lp = Bridge.Player.localPlayer()
             local _, entry, cfg = Equipment.getNativeItemAtSlot(lp, _selectedSlot)
+            local pending = Equipment.getPendingReforge(lp)
+            if entry ~= nil and pending ~= nil and pending.entry == entry then
+                UiSync.request("eqReforgeConfirm", "1")
+                return
+            end
             if entry == nil or entry.locked then return end
             local key = "petSell:" .. tostring(_selectedSlot)
             if needsConfirm(entry, cfg) and not isConfirming(key) then
@@ -701,12 +827,17 @@ local function buildPetPanel()
     Bridge.UI.setRelPos(_sellBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0, r2Y)
 
     _salvageBtn = UiKit.CreateButton({
-        name = "pet_salvage_btn", parent = _growBox.root, w = 0.130, h = 0.024,
-        text = "熔炼", fontSize = 0.0100, style = "slate",
+        name = "pet_salvage_btn", parent = _growBox.root, w = 0.122, h = 0.024,
+        text = "熔炼", fontSize = 0.0098, style = "slate",
         onClick = function()
             if _selectedSlot == nil then return end
             local lp = Bridge.Player.localPlayer()
             local _, entry, cfg = Equipment.getNativeItemAtSlot(lp, _selectedSlot)
+            local pending = Equipment.getPendingReforge(lp)
+            if entry ~= nil and pending ~= nil and pending.entry == entry then
+                UiSync.request("eqReforgeConfirm", "0")
+                return
+            end
             if entry == nil or entry.locked then return end
             local key = "petSalvage:" .. tostring(_selectedSlot)
             if needsConfirm(entry, cfg) and not isConfirming(key) then
@@ -719,16 +850,25 @@ local function buildPetPanel()
             UiSync.request("petSalvage", tostring(_selectedSlot + 1))
         end,
     })
-    Bridge.UI.setRelPos(_salvageBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.136, r2Y)
+    Bridge.UI.setRelPos(_salvageBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.128, r2Y)
 
     _synthBtn = UiKit.CreateButton({
-        name = "pet_synth_btn", parent = _growBox.root, w = 0.262, h = 0.024,
-        text = "跨栏一键合成", fontSize = 0.0102, style = "green",
+        name = "pet_synth_btn", parent = _growBox.root, w = 0.168, h = 0.024,
+        text = "跨栏合成", fontSize = 0.0098, style = "green",
         onClick = function()
             UiSync.request("eqSynthAny", "")
         end,
     })
-    Bridge.UI.setRelPos(_synthBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.272, r2Y)
+    Bridge.UI.setRelPos(_synthBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.256, r2Y)
+
+    _synthAllBtn = UiKit.CreateButton({
+        name = "pet_synth_all_btn", parent = _growBox.root, w = 0.104, h = 0.024,
+        text = "全部合成", fontSize = 0.0098, style = "green",
+        onClick = function()
+            UiSync.request("eqSynthAll", "")
+        end,
+    })
+    Bridge.UI.setRelPos(_synthAllBtn.root, Bridge.UI.Anchor.TOP_LEFT, _growBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.430, r2Y)
 
     -- ===== 子页 2：备用背包（20 格）=====
     _bagBox = UiKit.CreateBox({
@@ -739,49 +879,56 @@ local function buildPetPanel()
     Bridge.UI.setRelPos(_bagBox.root, Bridge.UI.Anchor.TOP_LEFT, _modal, Bridge.UI.Anchor.TOP_LEFT, 0.012, -0.068)
     _bagBox.setVisible(false)
 
-    _bagSummary = Bridge.UI.createText("pet_bag_summary", _bagBox.root, "", 0.0100,
-        Bridge.UI.Align.LEFT, 0.112, 0.020)
+    _bagSummary = Bridge.UI.createText("pet_bag_summary", _bagBox.root, "", 0.0096,
+        Bridge.UI.Align.LEFT, 0.092, 0.020)
     Bridge.UI.setRelPos(_bagSummary, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0, -0.002)
     Bridge.UI.setIgnoreTrackEvents(_bagSummary, true)
 
     _bagSortBtn = UiKit.CreateButton({
-        name = "pet_bag_sort", parent = _bagBox.root, w = 0.072, h = 0.021,
-        text = UiKit.Color("cyan", "整理"), fontSize = 0.0094, style = "slate",
+        name = "pet_bag_sort", parent = _bagBox.root, w = 0.052, h = 0.021,
+        text = UiKit.Color("cyan", "整理"), fontSize = 0.0090, style = "slate",
         onClick = function() UiSync.request("bagSort", "") end,
     })
-    Bridge.UI.setRelPos(_bagSortBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.116, 0)
+    Bridge.UI.setRelPos(_bagSortBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.096, 0)
+
+    _bagAutoEquipBtn = UiKit.CreateButton({
+        name = "pet_bag_auto_equip", parent = _bagBox.root, w = 0.076, h = 0.021,
+        text = UiKit.Color("ok", "智能换装"), fontSize = 0.0090, style = "green",
+        onClick = function() UiSync.request("bagAutoEquip", "") end,
+    })
+    Bridge.UI.setRelPos(_bagAutoEquipBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.152, 0)
 
     _bagSalv2Btn = UiKit.CreateButton({
-        name = "pet_bag_salv2", parent = _bagBox.root, w = 0.078, h = 0.021,
-        text = UiKit.Color("ok", "熔<=绿"), fontSize = 0.0094, style = "slate",
+        name = "pet_bag_salv2", parent = _bagBox.root, w = 0.066, h = 0.021,
+        text = UiKit.Color("ok", "熔<=绿"), fontSize = 0.0090, style = "slate",
         onClick = function() UiSync.request("eqSalvageAll", "2") end,
     })
-    Bridge.UI.setRelPos(_bagSalv2Btn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.193, 0)
+    Bridge.UI.setRelPos(_bagSalv2Btn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.232, 0)
 
     _bagSalv3Btn = UiKit.CreateButton({
-        name = "pet_bag_salv3", parent = _bagBox.root, w = 0.078, h = 0.021,
-        text = UiKit.Color("cyan", "熔<=蓝"), fontSize = 0.0094, style = "slate",
+        name = "pet_bag_salv3", parent = _bagBox.root, w = 0.066, h = 0.021,
+        text = UiKit.Color("cyan", "熔<=蓝"), fontSize = 0.0090, style = "slate",
         onClick = function() UiSync.request("eqSalvageAll", "3") end,
     })
-    Bridge.UI.setRelPos(_bagSalv3Btn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.276, 0)
+    Bridge.UI.setRelPos(_bagSalv3Btn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.302, 0)
 
     _bagAutoBtn = UiKit.CreateButton({
-        name = "pet_bag_auto", parent = _bagBox.root, w = 0.090, h = 0.021,
-        text = UiKit.Color("textSub", "自动熔:关"), fontSize = 0.0092, style = "slate",
+        name = "pet_bag_auto", parent = _bagBox.root, w = 0.084, h = 0.021,
+        text = UiKit.Color("textSub", "自动熔:关"), fontSize = 0.0088, style = "slate",
         onClick = function()
             local cur = Equipment.getAutoSalvage(Bridge.Player.localPlayer())
             local nextVal = (cur + 1) % 4 -- 0 -> 1(白) -> 2(≤绿) -> 3(≤蓝) -> 0
             UiSync.request("eqAutoSalvage", tostring(nextVal))
         end,
     })
-    Bridge.UI.setRelPos(_bagAutoBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.359, 0)
+    Bridge.UI.setRelPos(_bagAutoBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.372, 0)
 
     local usePillBtn = UiKit.CreateButton({
-        name = "pet_bag_use_pill", parent = _bagBox.root, w = 0.080, h = 0.021,
-        text = UiKit.Color("purple", "吞噬快选"), fontSize = 0.0092, style = "slate",
+        name = "pet_bag_use_pill", parent = _bagBox.root, w = 0.074, h = 0.021,
+        text = UiKit.Color("purple", "吞噬快选"), fontSize = 0.0090, style = "slate",
         onClick = function() require("ui.panel_devour").open() end,
     })
-    Bridge.UI.setRelPos(usePillBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.454, 0)
+    Bridge.UI.setRelPos(usePillBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.460, 0)
 
     for i = 1, BAG_COLS * BAG_ROWS do
         local col = (i - 1) % BAG_COLS
@@ -805,6 +952,10 @@ local function buildPetPanel()
             Bridge.UI.Align.RIGHT, BAG_CELL - 0.004, 0.010)
         Bridge.UI.setRelPos(star, Bridge.UI.Anchor.BOTTOM_RIGHT, box.root, Bridge.UI.Anchor.BOTTOM_RIGHT, -0.001, 0.0005)
         Bridge.UI.setIgnoreTrackEvents(star, true)
+        local hint = Bridge.UI.createText("pet_bag_hint_" .. i, box.root, "", 0.0082,
+            Bridge.UI.Align.RIGHT, 0.020, 0.010)
+        Bridge.UI.setRelPos(hint, Bridge.UI.Anchor.TOP_RIGHT, box.root, Bridge.UI.Anchor.TOP_RIGHT, -0.001, -0.001)
+        Bridge.UI.setIgnoreTrackEvents(hint, true)
 
         local btn = Bridge.japi.DzCreateFrameByTagName("BUTTON", "pet_bag_btn_" .. i, box.root, "", 0)
         if btn ~= nil and btn ~= 0 then
@@ -827,7 +978,7 @@ local function buildPetPanel()
                 refresh()
             end)
         end
-        _bagCells[i] = { box = box, icon = icon, lock = lock, star = star, btn = btn }
+        _bagCells[i] = { box = box, icon = icon, lock = lock, star = star, hint = hint, btn = btn }
     end
 
     local bagDetail = UiKit.CreateBox({
@@ -848,8 +999,8 @@ local function buildPetPanel()
 
     local br1Y, br2Y = -0.214, -0.244
     _bagSwapBtn = UiKit.CreateButton({
-        name = "pet_bag_swap", parent = _bagBox.root, w = bw5, h = 0.024,
-        text = "穿戴/替换", fontSize = 0.0100, style = "green",
+        name = "pet_bag_swap", parent = _bagBox.root, w = 0.088, h = 0.024,
+        text = "穿戴/替换", fontSize = 0.0094, style = "green",
         onClick = function()
             if _bagSelected ~= nil then UiSync.request("bagSwap", tostring(_bagSelected)) end
         end,
@@ -857,49 +1008,63 @@ local function buildPetPanel()
     Bridge.UI.setRelPos(_bagSwapBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0, br1Y)
 
     _bagStarBtn = UiKit.CreateButton({
-        name = "pet_bag_star", parent = _bagBox.root, w = bw5, h = 0.024,
-        text = "升星", fontSize = 0.0100, style = "gold",
+        name = "pet_bag_star", parent = _bagBox.root, w = 0.092, h = 0.024,
+        text = "升星", fontSize = 0.0094, style = "gold",
         onClick = function()
             if _bagSelected ~= nil then UiSync.request("eqStarUp", "b:" .. _bagSelected) end
         end,
     })
-    Bridge.UI.setRelPos(_bagStarBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, step5, br1Y)
+    Bridge.UI.setRelPos(_bagStarBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.092, br1Y)
+
+    _bagStarMaxBtn = UiKit.CreateButton({
+        name = "pet_bag_star_max", parent = _bagBox.root, w = 0.056, h = 0.024,
+        text = "满星", fontSize = 0.0094, style = "gold",
+        onClick = function()
+            if _bagSelected ~= nil then UiSync.request("eqStarUpMax", "b:" .. _bagSelected) end
+        end,
+    })
+    Bridge.UI.setRelPos(_bagStarMaxBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.188, br1Y)
 
     _bagReforgeBtn = UiKit.CreateButton({
-        name = "pet_bag_reforge", parent = _bagBox.root, w = bw5, h = 0.024,
-        text = "洗炼", fontSize = 0.0100, style = "slate",
+        name = "pet_bag_reforge", parent = _bagBox.root, w = 0.082, h = 0.024,
+        text = "洗炼", fontSize = 0.0094, style = "slate",
         onClick = function()
             if _bagSelected ~= nil then UiSync.request("eqReforge", "b:" .. _bagSelected) end
         end,
     })
-    Bridge.UI.setRelPos(_bagReforgeBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, step5 * 2, br1Y)
+    Bridge.UI.setRelPos(_bagReforgeBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.248, br1Y)
 
     _bagLockBtn = UiKit.CreateButton({
-        name = "pet_bag_lock", parent = _bagBox.root, w = bw5, h = 0.024,
-        text = "锁定", fontSize = 0.0100, style = "slate",
+        name = "pet_bag_lock", parent = _bagBox.root, w = 0.082, h = 0.024,
+        text = "锁定", fontSize = 0.0094, style = "slate",
         onClick = function()
             if _bagSelected ~= nil then UiSync.request("eqLock", "b:" .. _bagSelected) end
         end,
     })
-    Bridge.UI.setRelPos(_bagLockBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, step5 * 3, br1Y)
+    Bridge.UI.setRelPos(_bagLockBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.334, br1Y)
 
     _bagDevourBtn = UiKit.CreateButton({
-        name = "pet_bag_devour", parent = _bagBox.root, w = bw5, h = 0.024,
-        text = "吞噬", fontSize = 0.0100, style = "slate",
+        name = "pet_bag_devour", parent = _bagBox.root, w = 0.114, h = 0.024,
+        text = "吞噬", fontSize = 0.0094, style = "slate",
         onClick = function()
             if _bagSelected ~= nil then UiSync.request("bagDevour", tostring(_bagSelected)) end
         end,
     })
-    Bridge.UI.setRelPos(_bagDevourBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, step5 * 4, br1Y)
+    Bridge.UI.setRelPos(_bagDevourBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.420, br1Y)
 
     _bagSellBtn = UiKit.CreateButton({
-        name = "pet_bag_sell", parent = _bagBox.root, w = 0.130, h = 0.024,
-        text = "出售", fontSize = 0.0100, style = "slate",
+        name = "pet_bag_sell", parent = _bagBox.root, w = 0.100, h = 0.024,
+        text = "出售", fontSize = 0.0094, style = "slate",
         onClick = function()
             if _bagSelected == nil then return end
             local lp = Bridge.Player.localPlayer()
             local entry = Equipment.getBagItems(lp)[_bagSelected]
             local cfg = entry ~= nil and EquipConfig.itemById[Equipment.entryId(entry)] or nil
+            local pending = Equipment.getPendingReforge(lp)
+            if entry ~= nil and pending ~= nil and pending.entry == entry then
+                UiSync.request("eqReforgeConfirm", "1")
+                return
+            end
             if entry == nil or entry.locked then return end
             local key = "bagSell:" .. tostring(_bagSelected)
             if needsConfirm(entry, cfg) and not isConfirming(key) then
@@ -915,13 +1080,18 @@ local function buildPetPanel()
     Bridge.UI.setRelPos(_bagSellBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0, br2Y)
 
     _bagSalvageBtn = UiKit.CreateButton({
-        name = "pet_bag_salvage", parent = _bagBox.root, w = 0.130, h = 0.024,
-        text = "熔炼", fontSize = 0.0100, style = "slate",
+        name = "pet_bag_salvage", parent = _bagBox.root, w = 0.100, h = 0.024,
+        text = "熔炼", fontSize = 0.0094, style = "slate",
         onClick = function()
             if _bagSelected == nil then return end
             local lp = Bridge.Player.localPlayer()
             local entry = Equipment.getBagItems(lp)[_bagSelected]
             local cfg = entry ~= nil and EquipConfig.itemById[Equipment.entryId(entry)] or nil
+            local pending = Equipment.getPendingReforge(lp)
+            if entry ~= nil and pending ~= nil and pending.entry == entry then
+                UiSync.request("eqReforgeConfirm", "0")
+                return
+            end
             if entry == nil or entry.locked then return end
             local key = "bagSalvage:" .. tostring(_bagSelected)
             if needsConfirm(entry, cfg) and not isConfirming(key) then
@@ -934,16 +1104,40 @@ local function buildPetPanel()
             UiSync.request("eqSalvage", "b:" .. tostring(_bagSelected))
         end,
     })
-    Bridge.UI.setRelPos(_bagSalvageBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.136, br2Y)
+    Bridge.UI.setRelPos(_bagSalvageBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.105, br2Y)
+
+    _bagGiftBtn = UiKit.CreateButton({
+        name = "pet_bag_gift", parent = _bagBox.root, w = 0.088, h = 0.024,
+        text = "赠队友", fontSize = 0.0094, style = "slate",
+        onClick = function()
+            if _bagSelected == nil then return end
+            local lp = Bridge.Player.localPlayer()
+            local myPid = lp ~= nil and Bridge.Player.idOf(lp) or -1
+            local matePid = firstTeammatePid(myPid)
+            if matePid ~= nil then
+                UiSync.request("bagGift", tostring(_bagSelected) .. ":" .. tostring(matePid))
+            end
+        end,
+    })
+    Bridge.UI.setRelPos(_bagGiftBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.210, br2Y)
 
     _bagSynthBtn = UiKit.CreateButton({
-        name = "pet_bag_synth", parent = _bagBox.root, w = 0.262, h = 0.024,
-        text = "跨栏一键合成", fontSize = 0.0102, style = "green",
+        name = "pet_bag_synth", parent = _bagBox.root, w = 0.128, h = 0.024,
+        text = "跨栏合成", fontSize = 0.0094, style = "green",
         onClick = function()
             UiSync.request("eqSynthAny", "")
         end,
     })
-    Bridge.UI.setRelPos(_bagSynthBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.272, br2Y)
+    Bridge.UI.setRelPos(_bagSynthBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.303, br2Y)
+
+    _bagSynthAllBtn = UiKit.CreateButton({
+        name = "pet_bag_synth_all", parent = _bagBox.root, w = 0.098, h = 0.024,
+        text = "全部合成", fontSize = 0.0094, style = "green",
+        onClick = function()
+            UiSync.request("eqSynthAll", "")
+        end,
+    })
+    Bridge.UI.setRelPos(_bagSynthAllBtn.root, Bridge.UI.Anchor.TOP_LEFT, _bagBox.root, Bridge.UI.Anchor.TOP_LEFT, 0.436, br2Y)
 
     -- ===== 子页 3：吞噬图鉴 =====
     _bookBox = UiKit.CreateBox({

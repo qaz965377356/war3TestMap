@@ -587,7 +587,7 @@ local function onChalBossDeath(dyingUnit, killingUnit)
         end
     elseif kind == "gear" then
         -- 阶位推进 + 按阶位掉落
-        local tier = _bossTier[dyingUnit] or 1
+        local tier = math.max(1, math.min(5, math.floor(tonumber(_bossTier[dyingUnit]) or 1)))
         local tierCfg = ChallengesCfg.gearTiers[tier] or ChallengesCfg.gearTiers[1]
         local beaten = Defense.state.gearTierBeaten or 0
         if tier > beaten then
@@ -598,11 +598,21 @@ local function onChalBossDeath(dyingUnit, killingUnit)
                 tier < 5 and ("已解锁 T" .. (tier + 1) .. " 阶位！") or "最高阶位已达成！")), 7)
         -- 件数由 items_cfg.dropRules 各档 rolls 决定（T1:2 → T5:4）
         Equipment.dropFromKill(killingUnit, dyingUnit, tierCfg.dropKind)
+        local kOwner = killingUnit ~= nil and Bridge.Player.owner(killingUnit) or nil
+        if kOwner ~= nil and Bridge.Player.isUser(kOwner) and type(Equipment.lootNearbyGroundItems) == "function" then
+            Equipment.lootNearbyGroundItems(kOwner, 900, { silentEmpty = true })
+        end
     elseif kind == "talent" then
         Talent.grantGoldToAll()
     elseif kind == "goblin" then
         if _goblin ~= nil then
-            Equipment.addRerollStones(_goblin.stones)
+            local extraReroll = 0
+            if type(EnemyScaling.getDifficultyConfig) == "function" then
+                local dc = EnemyScaling.getDifficultyConfig()
+                extraReroll = (dc ~= nil and dc.rerollBonus) or 0
+            end
+            local totalStones = (_goblin.stones or 0) + extraReroll
+            Equipment.addRerollStones(totalStones)
             -- 奖励发放：金币给击杀者，洗炼石发给全体在线玩家个人账户
             if killingUnit ~= nil then
                 local owner = Bridge.Player.owner(killingUnit)
@@ -610,7 +620,7 @@ local function onChalBossDeath(dyingUnit, killingUnit)
                     Bridge.Player.addGold(owner, _goblin.gold)
                     Bridge.Player.msg(owner, Bridge.Util.colorText("ffdd44",
                         string.format("贪婪秘境完成！获得 %d 金币！全体玩家洗炼石 +%d（当前 %d）",
-                            _goblin.gold, _goblin.stones, Equipment.getRerollStones(owner))), 6)
+                            _goblin.gold, totalStones, Equipment.getRerollStones(owner))), 6)
                 end
             end
         end
