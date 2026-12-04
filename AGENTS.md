@@ -8,6 +8,7 @@
 - **资源门禁契约：** [模型资源引用门禁设计](docs/superpowers/specs/2026-12-03-resource-import-gate-design.md)。验收编号 `R1`。
 - **装备路线 A 与操作/手感契约：** [路线 A 原生六格装备与操作便捷度设计](docs/superpowers/specs/2026-12-04-equipment-route-a-and-ux-design.md)。验收编号 `EQ1–EQ7 / UX1–UX8 / TW1 / GL1`（原生 6 格+备用背包+吞噬图鉴、安全热键、防御塔波次/军团成长与寒霜齐射、满格拾取、剑圣重制与悬浮窗防粘滞）。
 - **斗神·破军完全重做契约：** [斗神·破军（H001）重做设计](docs/superpowers/specs/2026-12-04-warlord-redesign-design.md)。验收编号 `WL1–WL5`（`Ogrh` 重斧蓄力斩、可提前打断动作匹配、跃击碎甲、燃血加速、近战三段天崩与高动态特效/图标管线）。
+- **炽焰龙裔·赤龙骑士契约：** [炽焰龙裔·赤龙骑士（H005 / H006）设计](docs/superpowers/specs/2026-12-04-dragon-knight-design.md)。验收编号 `DK1–DK6`（血精灵副官剑士近战蓄蓝 ↔ 红龙远程范围轰炸、≥50% 蓝线 D 键双形态切换、持续耗蓝归零退回、人/龙双套技能切换与冷却继承）。
 - **有新美术时：** [英雄视觉资源流程](docs/自定义英雄视觉资源制作流程.md)。不因改 Lua 逻辑而重建全部资源。
 
 ## 代码应放在哪一层
