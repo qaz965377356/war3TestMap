@@ -39,6 +39,10 @@ local VFX = {
     doomDeath   = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]],
     brilliance  = [[Abilities\Spells\Human\Brilliance\Brilliance.mdl]],
     phoenixOrb  = [[Abilities\Weapons\PhoenixMissile\Phoenix_Missile.mdx]],
+    slashH      = [[common\models\VfxSlashHorizontal.mdx]],
+    slashX      = [[common\models\VfxSlashCross.mdx]],
+    frostCircle = [[common\models\VfxSpellFrostNova.mdx]],
+    coneWave    = [[common\models\VfxShockwaveCone.mdx]],
 }
 
 local SFX = {
@@ -201,6 +205,9 @@ function Gale.castQ(caster, tx, ty)
             local ny = oy + dy * (dashLen * ratio)
             Bridge.Unit.setXY(caster, nx, ny)
             Bridge.Effect.timed(VFX.shockwave, nx, ny, 0.35, { scale = 0.95, yawDeg = dashDeg }, { core = true })
+            if step % 2 == 0 then
+                Bridge.Effect.timed(VFX.slashH, nx, ny, 0.45, { scale = 0.72, yawDeg = dashDeg })
+            end
 
             if step < totalSteps then
                 return
@@ -261,6 +268,7 @@ function Gale.castQ(caster, tx, ty)
 
                 Bridge.Effect.timed(VFX.shockwave, ex, ey, 0.45, { scale = 1.15, yawDeg = dashDeg + 45 }, { core = true })
                 Bridge.Effect.timed(VFX.shockwave, ex, ey, 0.45, { scale = 1.15, yawDeg = dashDeg - 45 }, { core = true })
+                Bridge.Effect.timed(VFX.slashX, ex, ey, 0.65, { scale = 220 / 200, yawDeg = dashDeg }, { core = true })
                 if type(Bridge.PlaySoundAt) == "function" then
                     Bridge.PlaySoundAt(SFX.slash, ex, ey, 60, 0.12)
                 end
@@ -465,6 +473,7 @@ function Gale.castE(caster)
             if pulseCount % 3 == 0 then
                 radialBladeRing(cx, cy, outerRadius - 30, 8, VFX.breathFrost, 0.45, 0.9)
                 Bridge.Effect.timed(VFX.frostNova, cx, cy, 0.65, 1.35, { core = true })
+                Bridge.Effect.timed(VFX.frostCircle, cx, cy, 0.95, outerRadius / 220, { core = true })
                 if type(Bridge.PlaySoundAt) == "function" then
                     Bridge.PlaySoundAt(SFX.frost, cx, cy, 60, 0.15)
                 end
@@ -558,6 +567,9 @@ function Gale.castR(caster, tx, ty)
 
         Bridge.Effect.timed(VFX.doomDeath, fx, fy, 1.2, 1.65, { core = true })
         Bridge.Effect.timed(VFX.flameTarget, fx, fy, 1.0, 1.6, { core = true })
+        Bridge.Effect.timed(VFX.slashX, fx, fy, 0.75, 400 / 200, { core = true })
+        local finaleYaw = (prevX ~= fx or prevY ~= fy) and Bridge.Util.angleBetween(prevX, prevY, fx, fy) or 0
+        Bridge.Effect.timed(VFX.coneWave, fx, fy, 0.80, { scale = 1.1, yawDeg = finaleYaw }, { core = true })
         radialBladeRing(fx, fy, 380, 12, VFX.shockwave, 0.65, 1.05)
         if type(Bridge.PlaySoundAt) == "function" then
             Bridge.PlaySoundAt(SFX.fire, fx, fy, 80, 0.12)
@@ -637,6 +649,7 @@ function Gale.castR(caster, tx, ty)
 
             Bridge.Effect.timed(VFX.shockwave, midX, midY, 0.25, { scale = 0.78, yawDeg = moveDeg })
             Bridge.Effect.timed(VFX.shockwave, nx, ny, 0.30, { scale = 0.88, yawDeg = faceDeg })
+            Bridge.Effect.timed(VFX.slashH, nx, ny, 0.45, { scale = 190 / 200, yawDeg = faceDeg })
             Bridge.Effect.timed(VFX.fireExplode, nx, ny, 0.35, 0.72)
             if type(Bridge.PlaySoundAt) == "function" then
                 Bridge.PlaySoundAt(SFX.slash, nx, ny, 60, 0.10)

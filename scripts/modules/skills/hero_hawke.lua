@@ -45,6 +45,8 @@ local VFX_INNERFIRE = [[Abilities\Spells\Human\InnerFire\InnerFireTarget.mdl]]
 local VFX_COMMAND   = [[Abilities\Spells\Orc\CommandAura\CommandAura.mdl]]
 local VFX_MARK      = [[Abilities\Spells\Human\MarkOfChaos\MarkOfChaosTarget.mdl]]
 local VFX_FAERIE    = [[Abilities\Spells\NightElf\FaerieFire\FaerieFireTarget.mdl]]
+local VFX_RING      = [[common\models\VfxShockwaveRing.mdx]]
+local VFX_AURA      = [[common\models\VfxSpellHolyAura.mdx]]
 
 local _auraAppliedByPid = {} -- pid -> { armor, dmg }
 
@@ -260,6 +262,7 @@ local function castShieldBash(caster, tx, ty)
 
     Bridge.Effect.timed(VFX_STOMP, tx, ty, 1.0, 1.4, { core = true })
     Bridge.Effect.timed(VFX_THUNDER, tx, ty, 1.0, 1.3, { core = true })
+    Bridge.Effect.timed(VFX_RING, tx, ty, 0.85, q.radius / 250, { core = true })
     radialRing(tx, ty, 200, 8, VFX_SHOCKWAVE, 0.9)
 
     local dmg = q.dmgBase + lv * q.dmgPerLv + strVal * q.dmgPerStr + ap * q.dmgPerAp + armor * q.dmgPerArmor
@@ -297,6 +300,7 @@ local function castShockWall(caster)
     pcall(Bridge.Unit.setAnimation, caster, "spell")
     Bridge.Effect.timed(VFX_STOMP, hx, hy, 1.1, 1.6, { core = true })
     Bridge.Effect.timed(VFX_THUNDER, hx, hy, 1.1, 1.6, { core = true })
+    Bridge.Effect.timed(VFX_RING, hx, hy, 0.9, w.radius / 250, { core = true })
     radialRing(hx, hy, 250, 8, VFX_MONSOON, 1.0)
 
     local dmg = w.dmgBase + lv * w.dmgPerLv + strVal * w.dmgPerStr + armor * w.dmgPerArmor
@@ -340,6 +344,7 @@ local function castTaunt(caster)
     pcall(Bridge.Unit.setAnimation, caster, "spell")
     Bridge.Effect.timed(VFX_STOMP, cx, cy, 1.1, 1.7, { core = true })
     Bridge.Effect.timed(VFX_MARK, cx, cy, 1.1, 1.5, { core = true })
+    Bridge.Effect.timed(VFX_RING, cx, cy, 0.95, e.radius / 250, { core = true })
     radialRing(cx, cy, 320, 10, VFX_SHOCKWAVE, 1.0)
 
     local dmg = e.dmgBase + lv * e.dmgPerLv + strVal * e.dmgPerStr
@@ -396,6 +401,7 @@ local function castRally(caster)
 
     Bridge.Effect.timed(VFX_RESURRECT, cx, cy, 1.5, 2.1, { core = true })
     Bridge.Effect.timed(VFX_STOMP, cx, cy, 1.2, 1.9, { core = true })
+    Bridge.Effect.timed(VFX_AURA, cx, cy, 1.6, r.radius / 180, { core = true })
     radialRing(cx, cy, 380, 10, VFX_HOLY, 1.25)
 
     local castDmg = r.dmgBase + lv * r.dmgPerLv + strVal * r.dmgPerStr

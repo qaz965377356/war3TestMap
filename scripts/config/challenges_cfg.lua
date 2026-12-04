@@ -20,22 +20,22 @@ ChallengesCfg.challenges = {
     gold = {
         name = "黄金挑战", item = "I000", cost = 300, wave = 2, cooldown = 45,
         desc = "召唤黄金首领，击杀获大额金币",
-        icon = [[ReplaceableTextures\CommandButtons\BTNChestOfGold.blp]],
+        icon = [[common\icons\BTNCommonTreasureChest.blp]],
     },
     xp = {
         name = "经验挑战", item = "I001", cost = 400, wave = 2, cooldown = 45,
         desc = "召唤高等级首领，击杀获海量经验",
-        icon = [[ReplaceableTextures\CommandButtons\BTNTomeBrown.blp]],
+        icon = [[common\icons\BTNCommonScrollTome.blp]],
     },
     gear = {
         name = "装备挑战", item = "I002", cost = 800, wave = 4, cooldown = 60,
         desc = "召唤装备首领，必掉两件高品质装备",
-        icon = [[ReplaceableTextures\CommandButtons\BTNThoriumArmor.blp]],
+        icon = [[common\icons\BTNCommonTowerShield.blp]],
     },
     talent = {
         name = "天赋挑战", item = "I003", cost = 1500, wave = 6, cooldown = 90,
         desc = "召唤天赋首领，击杀全员金卡三选一",
-        icon = [[ReplaceableTextures\CommandButtons\BTNTomeOfRetraining.blp]],
+        icon = [[common\icons\BTNCommonScrollTome.blp]],
     },
 }
 
@@ -44,8 +44,8 @@ ChallengesCfg.order = { "gold", "xp", "gear", "talent" }
 
 -- 各类挑战降临特效
 ChallengesCfg.vfxByKind = {
-    gold = [[Abilities\Spells\Other\Levelup\Levelupcaster.mdl]],
-    xp = [[Abilities\Spells\Human\Resurrect\ResurrectCaster.mdx]],
+    gold = [[common\models\CommonLootBeam.mdx]],
+    xp = [[common\models\VfxSpellHolyAura.mdx]],
     gear = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]],
     talent = [[Abilities\Spells\NightElf\Starfall\StarfallTarget.mdx]],
 }

@@ -37,6 +37,9 @@ local VFX = {
     whirlwind = [[Abilities\Spells\NightElf\Whirlwind\WhirlwindCaster.mdx]],
     innerFire = [[Abilities\Spells\Human\InnerFire\InnerFireTarget.mdl]],
     frostOrb = [[Abilities\Weapons\FrostWyrm\FrostWyrmMissile.mdl]],
+    fireBurst = [[common\models\VfxSpellFireBurst.mdx]],
+    frostCircle = [[common\models\VfxSpellFrostNova.mdx]],
+    holyAura = [[common\models\VfxSpellHolyAura.mdx]],
 }
 
 -- Buff key：技能减速 / 圣炎灵盾（生命周期承载于 core.buff_manager，死亡自动回收）
@@ -216,6 +219,7 @@ local function castBlazingMeteor(caster, tx, ty)
             return
         end
         Bridge.Effect.timed(VFX.fireExplode, tx, ty, 1.2, 1.7, { core = true })
+        Bridge.Effect.timed(VFX.fireBurst, tx, ty, 0.95, 280 / 200, { core = true })
         Bridge.Effect.timed(VFX.volcano, tx, ty, 1.2, 1.05, { core = true })
         Bridge.Effect.timed(VFX.thunderClap, tx, ty, 1.0, 1.3, { core = true })
 
@@ -330,6 +334,7 @@ local function castFrostArray(caster, tx, ty)
             return
         end
         Bridge.Effect.timed(VFX.frostNova, tx, ty, 1.1, 1.85, { core = true })
+        Bridge.Effect.timed(VFX.frostCircle, tx, ty, 1.05, 330 / 220, { core = true })
         for i = 1, 8 do
             local px, py = Bridge.Util.polarOffset(tx, ty, 220, (i - 1) * 45)
             Bridge.Effect.timed(VFX.frostNova, px, py, 0.9, 1.0, { core = true })
@@ -367,6 +372,7 @@ local function castHolyFlameShield(caster)
     Bridge.Effect.timed(VFX.resurrect, hx, hy, 1.2, 1.3, { core = true })
     Bridge.Effect.onUnit(VFX.divineShield, caster, "origin", duration)
     Bridge.Effect.onUnit(VFX.brilliance, caster, "origin", duration)
+    Bridge.Effect.timed(VFX.holyAura, hx, hy, 1.4, 260 / 180, { core = true })
     Bridge.Effect.floatText(string.format("圣炎灵盾 +%d!", math.floor(healAmount)), hx, hy, {
         r = 110, g = 255, b = 140, size = 0.025, z = 60,
     })

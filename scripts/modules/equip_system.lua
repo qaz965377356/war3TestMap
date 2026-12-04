@@ -22,10 +22,10 @@ local CombatNative = require "core.combat_native"
 ---@class GameEquipment
 local Equipment = {}
 
-local VFX_CRIT_HIT = [[Abilities\Spells\Other\Incinerate\FireLordDeathExplode.mdx]]
-local VFX_CLEAVE_HIT = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]]
+local VFX_CRIT_HIT = [[common\models\VfxSlashCross.mdx]]
+local VFX_CLEAVE_HIT = [[common\models\VfxSlashHorizontal.mdx]]
 local VFX_SPLIT_ARROW = [[Abilities\Spells\Orc\Shockwave\ShockwaveMissile.mdx]]
-local VFX_DROP = [[Abilities\Spells\Other\Levelup\Levelupcaster.mdl]]
+local VFX_DROP = [[common\models\CommonLootBeam.mdx]]
 
 -- 原生物品护甲技能组合表（{数值, 技能ID}，降序贪心可表示 0..30 全部整数）
 local ARMOR_ABILITY_SET = {
@@ -2999,7 +2999,7 @@ function Equipment.dropFromKill(killerUnit, _dyingUnit, kind)
             end
             if cfg ~= nil and cfg.rarity >= 4 then
                 local dx, dy = dropX or 0, dropY or 0
-                Bridge.Effect.burst(VFX_DROP, dx, dy)
+                Bridge.Effect.timed(VFX_DROP, dx, dy, 2.6, 1.0, { core = true })
                 Bridge.Player.broadcast(Bridge.Util.colorText("ffaa00",
                     string.format("【稀有掉落】%s 获得 %s！", playerName(p), coloredName(cfg, true))), 7)
             elseif cfg ~= nil and cfg.rarity == 3 then

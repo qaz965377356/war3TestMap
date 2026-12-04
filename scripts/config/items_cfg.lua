@@ -68,11 +68,11 @@ ItemsConfig.mythicEffects = {
     blood_pact = { name = "血契", desc = "击杀敌人时回复 5% 最大生命",
         vfx = [[Abilities\Spells\Undead\VampiricAura\VampiricAuraTarget.mdx]] },
     flame_guard = { name = "炎狱守心", desc = "生命低于 35% 时获得 8% 最大生命护盾（每 60 秒一次）",
-        vfx = [[Abilities\Spells\Human\Fire\FireSmall.mdx]] },
+        vfx = [[common\models\VfxSpellFireBurst.mdx]] },
     frost_echo = { name = "霜寒回响", desc = "法术命中 20% 概率触发冰爆，减速周围敌人 2 秒",
-        vfx = [[Abilities\Spells\Undead\FrostNova\FrostNovaTarget.mdx]] },
+        vfx = [[common\models\VfxSpellFrostNova.mdx]] },
     holy_aegis = { name = "圣光壁垒", desc = "每 20 秒自动格挡一次致命打击（保留 1 点生命）",
-        vfx = [[Abilities\Spells\Human\DivineShield\DivineShieldTarget.mdx]] },
+        vfx = [[common\models\VfxSpellHolyAura.mdx]] },
 }
 
 -- 背包容量（面板 2 行 × 10 格）
@@ -106,6 +106,7 @@ ItemsConfig.splitRadius = 320
 -- enchant 武器附魔（"fire"/"frost"）：普攻附加对应元素，参与元素反应（见 elements.lua）
 -- up: 收集 3 件自动合成目标装备；shop: 商店上架
 local ICON = "ReplaceableTextures\\CommandButtons\\"
+local CICON = "common\\icons\\"
 
 ItemsConfig.items = {
     -- ============ 武器 ============
@@ -116,7 +117,7 @@ ItemsConfig.items = {
     },
     {
         id = "w2", name = "精钢战剑", slot = "weapon", rarity = 2,
-        icon = ICON .. "BTNClawsOfAttack.blp", price = 420, shop = true, up = "w3",
+        icon = CICON .. "BTNCommonLongsword.blp", price = 420, shop = true, up = "w3",
         stats = { dmg = 18, crit = 8 },
     },
     {
@@ -126,12 +127,12 @@ ItemsConfig.items = {
     },
     {
         id = "w4", name = "屠龙巨刃", slot = "weapon", rarity = 4,
-        icon = ICON .. "BTNThoriumMelee.blp", price = 1900,
+        icon = CICON .. "BTNCommonBattleAxe.blp", price = 1900,
         stats = { dmg = 62, str = 14, crit = 16, critDmg = 35 }, enchant = "fire",
     },
     {
         id = "w5", name = "烈阳神剑", slot = "weapon", rarity = 5,
-        icon = ICON .. "BTNSpiritWalkerAdeptTraining.blp", price = 3600,
+        icon = CICON .. "BTNCommonLongsword.blp", price = 3600,
         stats = { dmg = 110, crit = 26, critDmg = 55, str = 20, leech = 14 }, enchant = "fire",
     },
 
@@ -143,12 +144,12 @@ ItemsConfig.items = {
     },
     {
         id = "h2", name = "精铁头盔", slot = "head", rarity = 2,
-        icon = ICON .. "BTNGrimWard.blp", price = 340, up = "h3",
+        icon = CICON .. "BTNCommonIronHelm.blp", price = 340, up = "h3",
         stats = { armor = 4, hp = 180 },
     },
     {
         id = "h3", name = "英勇面甲", slot = "head", rarity = 3,
-        icon = ICON .. "BTNHelmOfValor.blp", price = 780, up = "h4",
+        icon = CICON .. "BTNCommonIronHelm.blp", price = 780, up = "h4",
         stats = { armor = 6, hp = 320, str = 10 },
     },
     {
@@ -160,22 +161,22 @@ ItemsConfig.items = {
     -- ============ 胸甲 ============
     {
         id = "c1", name = "粗布长袍", slot = "chest", rarity = 1,
-        icon = ICON .. "BTNCloak.blp", price = 130, shop = true, up = "c2",
+        icon = CICON .. "BTNCommonShadowCloak.blp", price = 130, shop = true, up = "c2",
         stats = { armor = 2, hp = 100 },
     },
     {
         id = "c2", name = "精制锁甲", slot = "chest", rarity = 2,
-        icon = ICON .. "BTNThoriumArmor.blp", price = 350, up = "c3",
+        icon = CICON .. "BTNCommonPlateArmor.blp", price = 350, up = "c3",
         stats = { armor = 5, hp = 210 },
     },
     {
         id = "c3", name = "圣殿铠甲", slot = "chest", rarity = 3,
-        icon = ICON .. "BTNHumanArmorUpThree.blp", price = 820, up = "c4",
+        icon = CICON .. "BTNCommonPlateArmor.blp", price = 820, up = "c4",
         stats = { armor = 8, hp = 380, agi = 10 },
     },
     {
         id = "c4", name = "永恒守誓铠甲", slot = "chest", rarity = 5,
-        icon = ICON .. "BTNArcaniteArmor.blp", price = 3200,
+        icon = CICON .. "BTNCommonPlateArmor.blp", price = 3200,
         stats = { armor = 16, hp = 1200, regen = 55, thorn = 160, cdr = 10 },
     },
 
@@ -187,12 +188,12 @@ ItemsConfig.items = {
     },
     {
         id = "b2", name = "巨人力量腰带", slot = "belt", rarity = 2,
-        icon = ICON .. "BTNRunedBracers.blp", price = 400, up = "b3",
+        icon = CICON .. "BTNCommonRuneBelt.blp", price = 400, up = "b3",
         stats = { hp = 200, str = 7 },
     },
     {
         id = "b3", name = "龙脊腰带", slot = "belt", rarity = 3,
-        icon = ICON .. "BTNBoneChimes.blp", price = 880,
+        icon = CICON .. "BTNCommonRuneBelt.blp", price = 880,
         stats = { hp = 360, str = 12, regen = 16, cdr = 6 },
     },
 
@@ -204,12 +205,12 @@ ItemsConfig.items = {
     },
     {
         id = "o2", name = "疾行战靴", slot = "boots", rarity = 2,
-        icon = ICON .. "BTNBootsOfSpeed.blp", price = 350, up = "o3",
+        icon = CICON .. "BTNCommonLeatherBoots.blp", price = 350, up = "o3",
         stats = { spd = 30, agi = 6 },
     },
     {
         id = "o3", name = "奎尔萨拉斯之靴", slot = "boots", rarity = 3,
-        icon = ICON .. "BTNBoots.blp", price = 820,
+        icon = CICON .. "BTNCommonLeatherBoots.blp", price = 820,
         stats = { spd = 45, agi = 12, crit = 8, cdr = 8 },
     },
 
@@ -221,51 +222,51 @@ ItemsConfig.items = {
     },
     {
         id = "n2", name = "生命护符", slot = "neck", rarity = 2,
-        icon = ICON .. "BTNPeriapt.blp", price = 380, up = "n3",
+        icon = CICON .. "BTNCommonSunAmulet.blp", price = 380, up = "n3",
         stats = { hp = 180, regen = 10 },
     },
     {
         id = "n3", name = "星辰护符", slot = "neck", rarity = 3,
-        icon = ICON .. "BTNNecklace.blp", price = 840, up = "n4",
+        icon = CICON .. "BTNCommonSunAmulet.blp", price = 840, up = "n4",
         stats = { int = 12, hp = 240, regen = 18, spellCrit = 10 },
     },
     {
         id = "n4", name = "烈阳圣契", slot = "neck", rarity = 5,
-        icon = ICON .. "BTNPeriapt1.blp", price = 3000,
+        icon = CICON .. "BTNCommonSunAmulet.blp", price = 3000,
         stats = { int = 28, hp = 560, spellCrit = 20, spellCritDmg = 65, cdr = 12 },
     },
 
     -- ============ 戒指 ============
     {
         id = "r1x", name = "守护指环", slot = "ring", rarity = 1,
-        icon = ICON .. "BTNRingGreen.blp", price = 150, shop = true, up = "r2x",
+        icon = CICON .. "BTNCommonRubyRing.blp", price = 150, shop = true, up = "r2x",
         stats = { armor = 2, regen = 6 },
     },
     {
         id = "r2x", name = "恢复指环", slot = "ring", rarity = 2,
-        icon = ICON .. "BTNRingSkull.blp", price = 400, up = "r3x",
+        icon = CICON .. "BTNCommonRubyRing.blp", price = 400, up = "r3x",
         stats = { armor = 3, regen = 14, hp = 140 },
     },
     {
         id = "r3x", name = "暴君之戒", slot = "ring", rarity = 3,
-        icon = ICON .. "BTNRingJadeFalcon.blp", price = 860, up = "r4x",
+        icon = CICON .. "BTNCommonRubyRing.blp", price = 860, up = "r4x",
         stats = { int = 10, spellCrit = 12, spellCritDmg = 28 },
     },
     {
         id = "r4x", name = "星辰之戒", slot = "ring", rarity = 4,
-        icon = ICON .. "BTNGoldRing.blp", price = 1750,
+        icon = CICON .. "BTNCommonRubyRing.blp", price = 1750,
         stats = { crit = 16, critDmg = 45, agi = 16, spellCrit = 12, cdr = 8 },
     },
 
     -- ============ 扩展装备（掉落为主，丰富流派选择）============
     {
         id = "w6", name = "秘法权杖", slot = "weapon", rarity = 5,
-        icon = ICON .. "BTNScepterOfMastery.blp", price = 3600,
+        icon = CICON .. "BTNCommonArcaneStaff.blp", price = 3600,
         stats = { dmg = 55, int = 32, spellCrit = 22, spellCritDmg = 60, cdr = 10 },
     },
     {
         id = "w7", name = "巨神重锤", slot = "weapon", rarity = 4,
-        icon = ICON .. "BTNHammer.blp", price = 1800,
+        icon = CICON .. "BTNCommonBattleAxe.blp", price = 1800,
         stats = { dmg = 56, str = 16, hp = 360, crit = 10 },
     },
     {
@@ -280,12 +281,12 @@ ItemsConfig.items = {
     },
     {
         id = "c5", name = "秘法长袍", slot = "chest", rarity = 3,
-        icon = ICON .. "BTNRobeOfTheMagi.blp", price = 780, shop = true,
+        icon = CICON .. "BTNCommonShadowCloak.blp", price = 780, shop = true,
         stats = { armor = 5, int = 12, hp = 320, spellCrit = 8 },
     },
     {
         id = "c6", name = "龙鳞战甲", slot = "chest", rarity = 4,
-        icon = ICON .. "BTNArmorGolem.blp", price = 1800,
+        icon = CICON .. "BTNCommonPlateArmor.blp", price = 1800,
         stats = { armor = 12, hp = 620, thorn = 75, regen = 28 },
     },
     {
@@ -295,7 +296,7 @@ ItemsConfig.items = {
     },
     {
         id = "b5", name = "秘法腰带", slot = "belt", rarity = 3,
-        icon = ICON .. "BTNManaStone.blp", price = 840,
+        icon = CICON .. "BTNCommonRuneBelt.blp", price = 840,
         stats = { hp = 260, int = 12, cdr = 6, regen = 15 },
     },
     {
@@ -305,7 +306,7 @@ ItemsConfig.items = {
     },
     {
         id = "n5", name = "吸血魔坠", slot = "neck", rarity = 4,
-        icon = ICON .. "BTNPotionOfVampirism.blp", price = 1600,
+        icon = CICON .. "BTNCommonHealthPotion.blp", price = 1600,
         stats = { hp = 420, leech = 10, dmg = 28, str = 12 },
     },
     {
@@ -327,7 +328,7 @@ ItemsConfig.items = {
     -- ============ 附魔武器（普攻附加元素，参与元素反应；商店有售）============
     {
         id = "w11", name = "霜华冰刃", slot = "weapon", rarity = 3,
-        icon = ICON .. "BTNOrbOfFrost.blp", price = 950, shop = true,
+        icon = CICON .. "BTNCommonLongsword.blp", price = 950, shop = true,
         stats = { dmg = 26, agi = 10, crit = 8 }, enchant = "frost",
     },
     {
@@ -354,7 +355,7 @@ ItemsConfig.items = {
     -- ============ 顺劈系（AOE 流派：普攻溅射，掉落获取）============
     {
         id = "w9", name = "碎地劈刃", slot = "weapon", rarity = 4,
-        icon = ICON .. "BTNOrbOfChaos.blp", price = 1900, up = "w10",
+        icon = CICON .. "BTNCommonBattleAxe.blp", price = 1900, up = "w10",
         stats = { dmg = 54, str = 14, cleave = 35, leech = 6 },
     },
     {
@@ -366,19 +367,19 @@ ItemsConfig.items = {
     -- ============ 分裂系（AOE 流派：远程普攻分裂，掉落获取）============
     {
         id = "w13", name = "疾风连弩", slot = "weapon", rarity = 4,
-        icon = ICON .. "BTNHumanMissileUpThree.blp", price = 1900, up = "w14",
+        icon = CICON .. "BTNCommonWarBow.blp", price = 1900, up = "w14",
         stats = { dmg = 48, agi = 16, crit = 12, split = 2 },
     },
     {
         id = "w14", name = "鹰神长弓", slot = "weapon", rarity = 5,
-        icon = ICON .. "BTNEnvenomedSpear.blp", price = 3600,
+        icon = CICON .. "BTNCommonWarBow.blp", price = 3600,
         stats = { dmg = 92, agi = 24, crit = 22, critDmg = 40, split = 3 },
     },
 
     -- ============ 测试装备（保留 rawcode 映射，已从正式商城下架）============
     {
         id = "tt1", name = "测试·冷却核心", slot = "ring", rarity = 1,
-        icon = ICON .. "BTNManaStone.blp", price = 1,
+        icon = CICON .. "BTNCommonManaPotion.blp", price = 1,
         stats = { cdr = 50 },
     },
     {
@@ -390,17 +391,17 @@ ItemsConfig.items = {
     -- ============ 斗神神装（近战英雄专属传说套，掉落获取）============
     {
         id = "w8", name = "斗神战刃", slot = "weapon", rarity = 5,
-        icon = ICON .. "BTNThoriumMelee.blp", price = 3800,
+        icon = CICON .. "BTNCommonBattleAxe.blp", price = 3800,
         stats = { dmg = 125, str = 24, crit = 30, critDmg = 65, leech = 16 }, enchant = "fire",
     },
     {
         id = "h7", name = "斗神战盔", slot = "head", rarity = 5,
-        icon = ICON .. "BTNAdvancedUnholyStrength.blp", price = 3400,
+        icon = CICON .. "BTNCommonIronHelm.blp", price = 3400,
         stats = { armor = 13, hp = 720, str = 20, crit = 16 },
     },
     {
         id = "o5", name = "斗神战靴", slot = "boots", rarity = 5,
-        icon = ICON .. "BTNBootsOfSpeed.blp", price = 3000,
+        icon = CICON .. "BTNCommonLeatherBoots.blp", price = 3000,
         stats = { spd = 55, str = 14, agi = 18, crit = 14 },
     },
 }

@@ -2,10 +2,11 @@
 local Bridge = require "bridge.engine_bridge"
 local Damage = require "core.damage_pipeline"
 local Shock = {}
-local RING = [[vela\models\VelaRuneRing.mdx]]
-local RING_RADIUS = 140 -- 随包 MDX 的实际半径
+local RING = [[common\models\VfxTelegraphCircle.mdx]]
+local RING_RADIUS = 200 -- VfxTelegraphCircle 参考半径
 local DOOM = [[Abilities\Spells\Other\Doom\DoomDeath.mdx]]
-local STOMP = [[Abilities\Spells\Orc\WarStomp\WarStompCaster.mdx]]
+local STOMP = [[common\models\VfxShockwaveRing.mdx]]
+local STOMP_RADIUS = 250 -- VfxShockwaveRing 参考半径
 
 ---施法时有有效目标才起手；锁地时命中对象在读条结束时重新确定。
 ---@param boss unit
@@ -20,7 +21,7 @@ function Shock.cast(boss, cast)
     end
     local function impact(targets)
         Bridge.Effect.timed(DOOM, cast.x, cast.y, 1.2, 1.4, { core = true })
-        Bridge.Effect.timed(STOMP, cast.x, cast.y, 1.0, 1.2, { core = true })
+        Bridge.Effect.timed(STOMP, cast.x, cast.y, 1.0, { scale = cast.radius / STOMP_RADIUS }, { core = true })
         Bridge.Effect.floatText("暗影震荡!", cast.x, cast.y, { r = 220, g = 80, b = 255, size = 0.025 })
         table.sort(targets, function(a, b) return Bridge.Unit.handleId(a) < Bridge.Unit.handleId(b) end)
         for i = 1, #targets do
