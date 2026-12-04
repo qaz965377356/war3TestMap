@@ -1,0 +1,310 @@
+---[L2] 数据驱动的局外成长系统
+---连接 core.archive / core.attr_manager / core.event_bus / core.match_state：
+---读取玩家存档 -> 注入持久化属性源 -> 胜利通关自动记次存盘；
+---提供只读 -meta 查询与严格限单人 DEBUG_MODE 的 -meta_win / -meta_reset 调试指令。
+
+local Bridge = require "bridge.engine_bridge"
+local Archive = require "core.archive"
+local AttrManager = require "core.attr_manager"
+local Events = require "core.event_bus"
+local Match = require "core.match_state"
+
+---@class MetaProgression
+local Meta = {}
+
+local _cfg = {
+    mapKey = "default_map",
+    version = 1,
+    maxClears = 50,
+    allStatsPerClear = 2,
+    attrSourceKey = "meta_progression",
+    winResult = "victory",
+    schema = {
+        clears = { type = "int", default = 0, min = 0, max = 50 },
+    },
+    computeBonus = nil,
+}
+
+local _inited = false
+local _eventsBound = false
+local _matchBound = false
+local _chatBound = false
+local _grantedMatchOver = false
+
+local function showToPlayer(player, msg)
+    if player ~= nil and type(Bridge.Player.msg) == "function" then
+        Bridge.Player.msg(player, msg, 6)
+    elseif type(Bridge.Player.broadcast) == "function" then
+        Bridge.Player.broadcast(msg, 6)
+    end
+end
+
+---配置局外成长规则并同步到底层存档 Schema
+---@param opts table|nil
+function Meta.configure(opts)
+    opts = opts or {}
+    if opts.mapKey ~= nil then
+        _cfg.mapKey = opts.mapKey
+    end
+    if opts.version ~= nil then
+        _cfg.version = opts.version
+    end
+    if opts.maxClears ~= nil then
+        _cfg.maxClears = opts.maxClears
+    end
+    if opts.allStatsPerClear ~= nil then
+        _cfg.allStatsPerClear = opts.allStatsPerClear
+    end
+    if opts.attrSourceKey ~= nil then
+        _cfg.attrSourceKey = opts.attrSourceKey
+    end
+    if opts.winResult ~= nil then
+        _cfg.winResult = opts.winResult
+    end
+    if opts.computeBonus ~= nil then
+        _cfg.computeBonus = opts.computeBonus
+    end
+    if type(opts.schema) == "table" then
+        _cfg.schema = opts.schema
+    else
+        _cfg.schema = {
+            clears = { type = "int", default = 0, min = 0, max = _cfg.maxClears },
+        }
+    end
+    Archive.configure({
+        mapKey = _cfg.mapKey,
+        version = _cfg.version,
+        schema = _cfg.schema,
+    })
+end
+
+---读取某玩家存档记录（包含 clears 等字段）
+---@param pid integer
+---@return table
+function Meta.getRecord(pid)
+    return Archive.getAll(pid)
+end
+
+---计算某玩家当前的局外属性加成表
+---@param pid integer
+---@return table
+function Meta.getBonus(pid)
+    local rec = Archive.getAll(pid)
+    if type(_cfg.computeBonus) == "function" then
+        return _cfg.computeBonus(rec, _cfg) or {}
+    end
+    local clears = math.max(0, math.min(_cfg.maxClears, tonumber(rec.clears) or 0))
+    local per = _cfg.allStatsPerClear or 0
+    local stat = clears * per
+    if stat <= 0 then
+        return {}
+    end
+    return {
+        str = stat,
+        agi = stat,
+        int = stat,
+    }
+end
+
+---将玩家局外属性写入 AttrManager 独立来源并重算（存在英雄时同步到底层属性）
+---@param pid integer
+---@return table bonus
+function Meta.applyToPlayer(pid)
+    if pid == nil then
+        return {}
+    end
+    local bonus = Meta.getBonus(pid)
+    AttrManager.setSource(pid, _cfg.attrSourceKey, bonus)
+    AttrManager.recalc(pid)
+    return bonus
+end
+
+---将全量已加载玩家应用局外加成
+function Meta.applyAll()
+    local users = Bridge.Player.activeUsers()
+    for i = 1, #users do
+        Meta.applyToPlayer(Bridge.Player.idOf(users[i]))
+    end
+end
+
+---读取局外成长只读配置快照
+---@return { mapKey:string, maxClears:integer, allStatsPerClear:number, winResult:string }
+function Meta.getConfig()
+    return {
+        mapKey = _cfg.mapKey,
+        maxClears = _cfg.maxClears or 50,
+        allStatsPerClear = _cfg.allStatsPerClear or 0,
+        winResult = _cfg.winResult or "victory",
+    }
+end
+
+---获取当前存档存储模式（服务端 / 单人本地降级 / 内存）
+---@return string "server"|"local_debug"|"memory"
+function Meta.getStorageMode()
+    if Bridge.Archive ~= nil then
+        if type(Bridge.Archive.isServerAvailable) == "function" and Bridge.Archive.isServerAvailable() then
+            return "server"
+        end
+        if type(Bridge.Archive.isLocalFallbackAllowed) == "function" and Bridge.Archive.isLocalFallbackAllowed() then
+            return "local_debug"
+        end
+    end
+    return "memory"
+end
+
+---增加一次（或 delta 次）通关次数、立刻存盘并刷新属性
+---@param pid integer
+---@param delta integer|nil
+---@return boolean
+function Meta.grantClear(pid, delta)
+    if pid == nil then
+        return false
+    end
+    Archive.increment(pid, "clears", delta or 1)
+    Archive.save(pid)
+    Meta.applyToPlayer(pid)
+    Events.emit("ON_META_UPDATED", {
+        pid = pid,
+        record = Meta.getRecord(pid),
+        bonus = Meta.getBonus(pid),
+    })
+    return true
+end
+
+local function formatSummary(pid)
+    local rec = Meta.getRecord(pid)
+    local bonus = Meta.getBonus(pid)
+    local clears = tonumber(rec.clears) or 0
+    local per = bonus.str or 0
+    return string.format("|cffffd700[局外成长]|r 通关次数：%d / %d，当前全属性 +%d",
+        clears, _cfg.maxClears, per)
+end
+
+---获取玩家简短局外成长摘要文本（供面板展示）
+---@param pid integer
+---@return string
+function Meta.getSummaryText(pid)
+    local rec = Meta.getRecord(pid)
+    local bonus = Meta.getBonus(pid)
+    return string.format("通关%d/%d次 · 全属性+%d",
+        tonumber(rec.clears) or 0, _cfg.maxClears, bonus.str or 0)
+end
+
+local function isSinglePlayerDebug()
+    return Bridge.DEBUG_MODE == true and #Bridge.Player.activeUsers() <= 1
+end
+
+local function bindEvents()
+    if not _eventsBound then
+        _eventsBound = true
+
+        Events.on("ON_HERO_CREATED", function(ev)
+            if ev ~= nil and ev.pid ~= nil then
+                Meta.applyToPlayer(ev.pid)
+            end
+        end, 10)
+
+        Events.on("ON_HERO_REVIVED", function(ev)
+            if ev ~= nil and ev.pid ~= nil then
+                Meta.applyToPlayer(ev.pid)
+            end
+        end, 10)
+    end
+
+    if not _matchBound then
+        _matchBound = true
+        Match.onFinish(function(result)
+            if _grantedMatchOver then
+                return
+            end
+            if result ~= _cfg.winResult then
+                return
+            end
+            _grantedMatchOver = true
+            local users = Bridge.Player.activeUsers()
+            for i = 1, #users do
+                local p = users[i]
+                local pid = Bridge.Player.idOf(p)
+                Meta.grantClear(pid, 1)
+                showToPlayer(p, "|cff4ade80[局外成长]|r 本局通关！永久加成已保存：" .. Meta.getSummaryText(pid))
+            end
+        end)
+    end
+end
+
+local function bindChatCommands()
+    if _chatBound then
+        return
+    end
+    if Bridge.Event == nil or type(Bridge.Event.onChat) ~= "function" then
+        return
+    end
+    _chatBound = true
+
+    Bridge.Event.onChat("-meta", function(p)
+        if p == nil then
+            return
+        end
+        local pid = Bridge.Player.idOf(p)
+        showToPlayer(p, formatSummary(pid))
+    end, true)
+
+    Bridge.Event.onChat("-meta_win", function(p)
+        if p == nil then
+            return
+        end
+        if not isSinglePlayerDebug() then
+            showToPlayer(p, "|cfff87171[局外成长]|r -meta_win 仅限单人调试模式使用")
+            return
+        end
+        local pid = Bridge.Player.idOf(p)
+        Meta.grantClear(pid, 1)
+        showToPlayer(p, "|cff4ade80[调试]|r 模拟通关+1 -> " .. Meta.getSummaryText(pid))
+    end, true)
+
+    Bridge.Event.onChat("-meta_reset", function(p)
+        if p == nil then
+            return
+        end
+        if not isSinglePlayerDebug() then
+            showToPlayer(p, "|cfff87171[局外成长]|r -meta_reset 仅限单人调试模式使用")
+            return
+        end
+        local pid = Bridge.Player.idOf(p)
+        Archive.resetPlayer(pid)
+        Archive.save(pid)
+        Meta.applyToPlayer(pid)
+        Events.emit("ON_META_UPDATED", {
+            pid = pid,
+            record = Meta.getRecord(pid),
+            bonus = Meta.getBonus(pid),
+        })
+        showToPlayer(p, "|cfffb923c[调试]|r 局外成长已清零 -> " .. Meta.getSummaryText(pid))
+    end, true)
+end
+
+---初始化局外成长系统（加载存档 + 绑定出生/复活/结算与指令）
+---@param opts table|nil
+function Meta.init(opts)
+    if opts ~= nil then
+        Meta.configure(opts)
+    else
+        Meta.configure(_cfg)
+    end
+    _grantedMatchOver = false
+    bindEvents()
+    bindChatCommands()
+    if not _inited then
+        _inited = true
+    end
+    Archive.loadAll(function()
+        Meta.applyAll()
+    end)
+end
+
+function Meta.reset()
+    _inited = false
+    _grantedMatchOver = false
+end
+
+return Meta

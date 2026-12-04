@@ -13,9 +13,87 @@ local modules = {
     "modules.challenge_system", "modules.quest",
 }
 
+local function configureFrameworkBindings()
+    local Entity = require "core.entity"
+    if type(Entity.init) == "function" then
+        Entity.init()
+    end
+
+    local BuffManager = require "core.buff_manager"
+    if type(BuffManager.setVfxProvider) == "function" then
+        BuffManager.setVfxProvider(function()
+            return require("config.buff_vfx_cfg")
+        end)
+    end
+
+    local okCfg, EquipCfg = pcall(require, "config.items_cfg")
+    local maxCdr = (okCfg and type(EquipCfg) == "table" and EquipCfg.maxCooldownReduction) or 40
+    local AttrManager = require "core.attr_manager"
+    if type(AttrManager.setCaps) == "function" then
+        AttrManager.setCaps({
+            { key = "cdr", cap = maxCdr },
+            { key = "crit", cap = 100 },
+            { key = "spellCrit", cap = 100 },
+        })
+    end
+
+    local okPool, UiPool = pcall(require, "ui_core.ui_pool")
+    if okPool and type(UiPool.registerGroup) == "function" then
+        UiPool.registerGroup("drawer", { "pet", "challenge", "eqshop", "army", "meta", "help" })
+    end
+
+    local okKit, UiKit = pcall(require, "ui_core.ui_kit")
+    if okKit and type(UiKit.setDrawerTabs) == "function" then
+        UiKit.setDrawerTabs({
+            { key = "pet",       label = "装备中心", onClick = function() require("ui.panel_pet").openModal() end },
+            { key = "eqshop",    label = "装备商城", onClick = function() require("modules.shop_upgrade").openEquipShop() end },
+            { key = "challenge", label = "战场挑战", onClick = function() require("ui.panel_challenge").open() end },
+            { key = "army",      label = "军团强化", onClick = function() require("modules.army").openModal() end },
+        })
+    end
+
+    local HotReload = require "core.hot_reload"
+    if type(HotReload.registerList) == "function" then
+        HotReload.registerList({
+            "config.ui_layout_cfg",
+            "config.items_cfg",
+            "config.waves_cfg",
+            "config.skills_cfg",
+            "config.heroes_cfg",
+        })
+    end
+
+    local ElementPlugin = require "systems.element_plugin"
+    if type(ElementPlugin.enable) == "function" then
+        ElementPlugin.enable()
+    end
+
+    local okMetaUi, PanelMeta = pcall(require, "ui_core.panel_meta")
+    if okMetaUi and type(PanelMeta.configure) == "function" then
+        PanelMeta.configure({
+            title = "烈阳守望 · 局外成长",
+            ruleText = "每通关获胜 1 局，自动永久累计全属性 +2（上限 50 次 / +100 全属性）；开局出生与复活自动生效，战败不增加次数。|n聊天输入 -meta 可随时查看当前进度。",
+        })
+    end
+
+    local PanelHeroStatus = require "ui.panel_hero_status"
+    if type(PanelHeroStatus.configure) == "function" then
+        PanelHeroStatus.configure({
+            getMetaSummary = function(pid)
+                return require("systems.meta_progression").getSummaryText(pid)
+            end,
+            getHero = function(p)
+                return require("modules.hero_system").get(p)
+            end,
+        })
+    end
+end
+
 function Mode.init()
     Bridge.DEBUG_MODE = #Bridge.Player.activeUsers() <= 1
     require("modules.defense").bindLiveTowerCount(require("modules.commands").getLiveTowerCount)
+    configureFrameworkBindings()
+
     for i = 1, #modules do
         local name = modules[i]
         local module = require(name)
@@ -25,10 +103,18 @@ function Mode.init()
         end
     end
 
+    local MetaProgression = require "systems.meta_progression"
+    local okMeta, errMeta = xpcall(function()
+        MetaProgression.init(require("config.meta_cfg"))
+    end, debug.traceback)
+    if not okMeta then
+        Bridge.Log.error("[Main] 模块 systems.meta_progression.init 初始化失败: " .. tostring(errMeta))
+    end
+
     Bridge.Player.broadcast(
         Bridge.Util.colorText("ffcc00", "【烈阳守望】欢迎进入防守反攻图！基地位于地图中央，请先选择英雄，与 AI 队友抵御三路 10 波亡灵进攻，最终摧毁北方亡灵主城。"), 10)
     Bridge.Player.broadcast(
-        Bridge.Util.colorText("66ccff", "热键：F2回城 / F3装备中心 / F5商城 / F7挑战 / V军团 / T天赋 / ESC关窗；满 6 格可直接右键捡地装进备用背包，自建箭塔随波次与军团成长并自带寒霜多重齐射！"), 10)
+        Bridge.Util.colorText("66ccff", "热键：F2回城 / F3装备中心 / F5商城 / F7挑战 / F8局外成长 / V军团 / T天赋 / ESC关窗；满 6 格可直接右键捡地装进备用背包，自建箭塔随波次与军团成长并自带寒霜多重齐射！"), 10)
     Bridge.Log.info("[Defense] 简单防守图启动完成")
 end
 

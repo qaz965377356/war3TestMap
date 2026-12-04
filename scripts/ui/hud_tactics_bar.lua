@@ -45,12 +45,12 @@ local _tooltipBuilders = {}
 local function buildHelpContent()
     return table.concat({
         "|cffffd166【胜利目标】|r  保护基地城堡，抵御 10 波亡灵进攻；与 AI 队友协同推进，摧毁北方亡灵主城即可获胜。",
-        "|n|n|cff38bdf8【全局热键（绝不冲突 QWER / F6 / Alt+F4）】|r  |cffffd166F2|r 立即回城 | |cffffd166F3|r 装备中心 | |cffffd166F5|r 装备商城 | |cffffd166F7|r 战场挑战 | |cffffd166V|r 军团强化 | |cffffd166T|r 天赋三选一 | |cffffd166ESC|r 关闭当前窗口。",
+        "|n|n|cff38bdf8【全局热键（绝不冲突 QWER / F6 / Alt+F4）】|r  |cffffd166F2|r 立即回城 | |cffffd166F3|r 装备中心 | |cffffd166F5|r 装备商城 | |cffffd166F7|r 战场挑战 | |cffffd166F8|r 局外成长 | |cffffd166V|r 军团强化 | |cffffd166T|r 天赋三选一 | |cffffd166ESC|r 关闭当前窗口。",
         "|n|n|cff4ade80【路线 A · 装备中心】|r  装备直接进入原生 6 格（满格入备用背包；满格右键地面装备或点「拾取地面」也能直接收进备用背包）；支持 6 格↔背包一键替换、锁定保护、跨栏 3 合 1（继承最高星级 + 同部位定向）、一键/自动熔炼、出售返还强化石、4 组流派套装共鸣及虚拟吞噬丹图鉴。",
         "|n|n|cffc084fc【升级三选一（不打断激战）】|r  激战期获得天赋自动收入顶部角标，按 |cffffd166T|r 或点击角标安全选择；支持强化自己 / 强化军团 / 削弱敌人。",
         "|n|n|cfffb923c【元素反应与防御塔】|r  五系元素触发 10 种强力反应；防御塔随波次与军团强化同步成长，自建箭塔自带寒霜减速与 3 目标多重齐射！",
         "|n|n|cffffd166【挑战与批量强化】|r  挑战面板（F7）整合全部 6 大挑战并默认「开启后自动传送」，打完按 F2 一秒回防；强属性与军团均支持 ×5 批量升级。",
-        "|n|n|cffc5d0e0【聊天指令】|r  -hg 回城 | -up / -up5 强属性 | -tower 建塔 | -repair 修基地 | -next 提前出怪 | -eq/-pet 装备中心 | -loot 拾取地面 | -army 军团 | -talent 天赋",
+        "|n|n|cffc5d0e0【聊天指令】|r  -hg 回城 | -up / -up5 强属性 | -tower 建塔 | -repair 修基地 | -next 提前出怪 | -eq/-pet 装备中心 | -loot 拾取地面 | -army 军团 | -talent 天赋 | -meta 局外成长",
     })
 end
 
@@ -419,6 +419,8 @@ local function buildSysRibbon(gameUI)
           click = function() require("ui.panel_challenge").toggleModal() end },
         { id = "army",      label = "军团V",  icon = [[ReplaceableTextures\CommandButtons\BTNGauntletsOfOgrePower.blp]],
           click = function() require("modules.army").toggleModal() end },
+        { id = "meta",      label = "成长F8", icon = [[ReplaceableTextures\CommandButtons\BTNTome.blp]],
+          click = function() require("ui.panel_meta").toggle() end },
         { id = "help",      label = "说明",   icon = [[ReplaceableTextures\CommandButtons\BTNTomeOfRetraining.blp]],
           click = function() UiPool.toggle("help") end },
     }
@@ -714,6 +716,7 @@ function UIPanel.init()
     buildSysRibbon(gameUI)
     createTooltipWindow(gameUI, dc)
     createHelpModal(gameUI)
+    require("ui.panel_meta").init()
 
     UiPool.onModalStateChanged(function(isOpen)
         Bridge.UI.setVisible(_panelRoot, not isOpen)
@@ -737,6 +740,7 @@ function UIPanel.init()
         Bridge.Event.onKeyDown(0x72, function() require("ui.panel_pet").toggleModal() end)             -- F3 装备中心
         Bridge.Event.onKeyDown(0x74, function() Shop.toggleEquipShop() end)                            -- F5 装备商城
         Bridge.Event.onKeyDown(0x76, function() require("ui.panel_challenge").toggleModal() end)       -- F7 战场挑战
+        Bridge.Event.onKeyDown(0x77, function() require("ui.panel_meta").toggle() end)                 -- F8 局外成长
         Bridge.Event.onKeyDown(0x56, function() require("modules.army").toggleModal() end)             -- V  军团强化
         Bridge.Event.onKeyDown(0x54, function()                                                        -- T  天赋三选一
             local Talent = require "modules.talent_system"
@@ -758,7 +762,7 @@ function UIPanel.init()
         end)
     end
 
-    Bridge.Log.info("[UIPanel] 左侧精简战术栏、底部快捷横条与安全热键（F2/F3/F5/F7/V/T/ESC）就绪")
+    Bridge.Log.info("[UIPanel] 左侧精简战术栏、底部快捷横条与安全热键（F2/F3/F5/F7/F8/V/T/ESC）就绪")
 end
 
 return UIPanel
