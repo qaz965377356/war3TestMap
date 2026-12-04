@@ -1,0 +1,692 @@
+{
+  "version": 1,
+  "packs": {
+    "equip_icons": {
+      "name": "通用装备图标包",
+      "desc": "16 套经典魔兽厚涂装备图标（武器/防具/饰品/消耗战利品），含黑曜石边框 BTN 与标准目录 DISBTN。"
+    },
+    "equip_models": {
+      "name": "通用装备与掉落模型",
+      "desc": "6 个实体与掉落表现模型（剑/斧/法杖/盾牌 + 开合鎏金宝箱 + 掉落光柱）。"
+    },
+    "shop_models": {
+      "name": "简单商店与祭坛模型",
+      "desc": "3 个低模建筑商店（铁匠武器摊、秘法药水棚、符文遗物祭坛），含挂点与碰撞盒。"
+    },
+    "vfx_pack": {
+      "name": "通用技能特效包",
+      "desc": "10 个高动态战斗特效（3 刀光 + 2 冲击波 + 5 法术），双骨骼、UV 流动与标准参考半径。"
+    }
+  },
+  "textures": [
+    {
+      "name": "CommonEquipAtlas.blp",
+      "game_path": "common\\textures\\CommonEquipAtlas.blp",
+      "size": 256,
+      "mode": "opaque",
+      "zh": "装备实体纹理图集"
+    },
+    {
+      "name": "CommonShopAtlas.blp",
+      "game_path": "common\\textures\\CommonShopAtlas.blp",
+      "size": 256,
+      "mode": "opaque",
+      "zh": "商店建筑纹理图集"
+    },
+    {
+      "name": "CommonSlashArc.blp",
+      "game_path": "common\\textures\\CommonSlashArc.blp",
+      "size": 128,
+      "mode": "additive",
+      "zh": "刀光流光条带"
+    },
+    {
+      "name": "CommonShockRing.blp",
+      "game_path": "common\\textures\\CommonShockRing.blp",
+      "size": 128,
+      "mode": "additive",
+      "zh": "径向冲击波纹"
+    },
+    {
+      "name": "CommonSpellRune.blp",
+      "game_path": "common\\textures\\CommonSpellRune.blp",
+      "size": 128,
+      "mode": "additive",
+      "zh": "同心法阵与符文圈"
+    },
+    {
+      "name": "CommonFlameWave.blp",
+      "game_path": "common\\textures\\CommonFlameWave.blp",
+      "size": 128,
+      "mode": "additive",
+      "zh": "竖向烈焰/光柱条带"
+    },
+    {
+      "name": "CommonFrostShard.blp",
+      "game_path": "common\\textures\\CommonFrostShard.blp",
+      "size": 128,
+      "mode": "additive",
+      "zh": "多面冰晶/符文晶簇"
+    },
+    {
+      "name": "CommonSpark.blp",
+      "game_path": "common\\textures\\CommonSpark.blp",
+      "size": 64,
+      "mode": "additive",
+      "zh": "火星与星尘粒子"
+    }
+  ],
+  "icons": [
+    {
+      "id": "CommonLongsword",
+      "zh": "符文长剑",
+      "pack": "equip_icons",
+      "cat": "武器",
+      "usage": "物理武器 / 攻速装 / 主手剑图标",
+      "game_path": "common\\icons\\BTNCommonLongsword.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonLongsword.blp",
+      "files": [
+        "common\\icons\\BTNCommonLongsword.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonLongsword.blp"
+      ],
+      "size_bytes": 6410
+    },
+    {
+      "id": "CommonBattleAxe",
+      "zh": "暗铁战斧",
+      "pack": "equip_icons",
+      "cat": "武器",
+      "usage": "重武器 / 破甲 / 暴击战斧图标",
+      "game_path": "common\\icons\\BTNCommonBattleAxe.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonBattleAxe.blp",
+      "files": [
+        "common\\icons\\BTNCommonBattleAxe.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonBattleAxe.blp"
+      ],
+      "size_bytes": 6860
+    },
+    {
+      "id": "CommonArcaneStaff",
+      "zh": "秘法法杖",
+      "pack": "equip_icons",
+      "cat": "武器",
+      "usage": "法强 / 减冷却 / 法师主手图标",
+      "game_path": "common\\icons\\BTNCommonArcaneStaff.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonArcaneStaff.blp",
+      "files": [
+        "common\\icons\\BTNCommonArcaneStaff.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonArcaneStaff.blp"
+      ],
+      "size_bytes": 6456
+    },
+    {
+      "id": "CommonWarBow",
+      "zh": "猎风长弓",
+      "pack": "equip_icons",
+      "cat": "武器",
+      "usage": "远程 / 敏捷 / 穿透弓箭图标",
+      "game_path": "common\\icons\\BTNCommonWarBow.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonWarBow.blp",
+      "files": [
+        "common\\icons\\BTNCommonWarBow.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonWarBow.blp"
+      ],
+      "size_bytes": 6963
+    },
+    {
+      "id": "CommonIronHelm",
+      "zh": "铁卫头盔",
+      "pack": "equip_icons",
+      "cat": "防具",
+      "usage": "生命 / 护甲 / 头盔防具图标",
+      "game_path": "common\\icons\\BTNCommonIronHelm.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonIronHelm.blp",
+      "files": [
+        "common\\icons\\BTNCommonIronHelm.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonIronHelm.blp"
+      ],
+      "size_bytes": 7047
+    },
+    {
+      "id": "CommonPlateArmor",
+      "zh": "圣钢胸甲",
+      "pack": "equip_icons",
+      "cat": "防具",
+      "usage": "重甲 / 格挡 / 护胸图标",
+      "game_path": "common\\icons\\BTNCommonPlateArmor.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonPlateArmor.blp",
+      "files": [
+        "common\\icons\\BTNCommonPlateArmor.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonPlateArmor.blp"
+      ],
+      "size_bytes": 7920
+    },
+    {
+      "id": "CommonLeatherBoots",
+      "zh": "疾行战靴",
+      "pack": "equip_icons",
+      "cat": "防具",
+      "usage": "移速 / 闪避 / 鞋子图标",
+      "game_path": "common\\icons\\BTNCommonLeatherBoots.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonLeatherBoots.blp",
+      "files": [
+        "common\\icons\\BTNCommonLeatherBoots.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonLeatherBoots.blp"
+      ],
+      "size_bytes": 6930
+    },
+    {
+      "id": "CommonTowerShield",
+      "zh": "纹章钢盾",
+      "pack": "equip_icons",
+      "cat": "防具",
+      "usage": "减伤 / 格挡 / 盾牌副手图标",
+      "game_path": "common\\icons\\BTNCommonTowerShield.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonTowerShield.blp",
+      "files": [
+        "common\\icons\\BTNCommonTowerShield.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonTowerShield.blp"
+      ],
+      "size_bytes": 7107
+    },
+    {
+      "id": "CommonRubyRing",
+      "zh": "红宝石戒指",
+      "pack": "equip_icons",
+      "cat": "饰品",
+      "usage": "吸血 / 暴伤 / 戒指图标",
+      "game_path": "common\\icons\\BTNCommonRubyRing.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonRubyRing.blp",
+      "files": [
+        "common\\icons\\BTNCommonRubyRing.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonRubyRing.blp"
+      ],
+      "size_bytes": 7066
+    },
+    {
+      "id": "CommonSunAmulet",
+      "zh": "烈阳护符",
+      "pack": "equip_icons",
+      "cat": "饰品",
+      "usage": "全属性 / 护盾 / 项链护符图标",
+      "game_path": "common\\icons\\BTNCommonSunAmulet.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonSunAmulet.blp",
+      "files": [
+        "common\\icons\\BTNCommonSunAmulet.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonSunAmulet.blp"
+      ],
+      "size_bytes": 7331
+    },
+    {
+      "id": "CommonShadowCloak",
+      "zh": "暗影披风",
+      "pack": "equip_icons",
+      "cat": "饰品",
+      "usage": "魔抗 / 闪避 / 披风图标",
+      "game_path": "common\\icons\\BTNCommonShadowCloak.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonShadowCloak.blp",
+      "files": [
+        "common\\icons\\BTNCommonShadowCloak.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonShadowCloak.blp"
+      ],
+      "size_bytes": 6226
+    },
+    {
+      "id": "CommonRuneBelt",
+      "zh": "符文腰带",
+      "pack": "equip_icons",
+      "cat": "饰品",
+      "usage": "力量 / 韧性 / 腰带图标",
+      "game_path": "common\\icons\\BTNCommonRuneBelt.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonRuneBelt.blp",
+      "files": [
+        "common\\icons\\BTNCommonRuneBelt.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonRuneBelt.blp"
+      ],
+      "size_bytes": 6705
+    },
+    {
+      "id": "CommonHealthPotion",
+      "zh": "生命药水",
+      "pack": "equip_icons",
+      "cat": "消耗/战利品",
+      "usage": "即时回血 / 补给药剂图标",
+      "game_path": "common\\icons\\BTNCommonHealthPotion.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonHealthPotion.blp",
+      "files": [
+        "common\\icons\\BTNCommonHealthPotion.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonHealthPotion.blp"
+      ],
+      "size_bytes": 6955
+    },
+    {
+      "id": "CommonManaPotion",
+      "zh": "法力药水",
+      "pack": "equip_icons",
+      "cat": "消耗/战利品",
+      "usage": "回蓝 / 充能药剂图标",
+      "game_path": "common\\icons\\BTNCommonManaPotion.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonManaPotion.blp",
+      "files": [
+        "common\\icons\\BTNCommonManaPotion.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonManaPotion.blp"
+      ],
+      "size_bytes": 6782
+    },
+    {
+      "id": "CommonScrollTome",
+      "zh": "技能卷轴",
+      "pack": "equip_icons",
+      "cat": "消耗/战利品",
+      "usage": "随机技能书 / 天赋 / 合成卷轴图标",
+      "game_path": "common\\icons\\BTNCommonScrollTome.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonScrollTome.blp",
+      "files": [
+        "common\\icons\\BTNCommonScrollTome.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonScrollTome.blp"
+      ],
+      "size_bytes": 7730
+    },
+    {
+      "id": "CommonTreasureChest",
+      "zh": "鎏金宝箱",
+      "pack": "equip_icons",
+      "cat": "消耗/战利品",
+      "usage": "战利品宝箱 / 遗物盲盒 / 商店礼包图标",
+      "game_path": "common\\icons\\BTNCommonTreasureChest.blp",
+      "disabled_path": "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonTreasureChest.blp",
+      "files": [
+        "common\\icons\\BTNCommonTreasureChest.blp",
+        "ReplaceableTextures\\CommandButtonsDisabled\\DISBTNCommonTreasureChest.blp"
+      ],
+      "size_bytes": 7708
+    }
+  ],
+  "models": [
+    {
+      "name": "CommonRuneSword",
+      "zh": "符文长剑",
+      "pack": "equip_models",
+      "cat": "武器挂件",
+      "usage": "原点在握柄，可挂 hand/weapon 挂点，或配合 CommonLootBeam 作掉落展示。",
+      "game_path": "common\\models\\CommonRuneSword.mdx",
+      "textures": [
+        "common\\textures\\CommonEquipAtlas.blp",
+        "common\\textures\\CommonFlameWave.blp"
+      ],
+      "files": [
+        "common\\models\\CommonRuneSword.mdx",
+        "common\\textures\\CommonEquipAtlas.blp",
+        "common\\textures\\CommonFlameWave.blp"
+      ],
+      "ref_radius": 78.0,
+      "size_bytes": 10499
+    },
+    {
+      "name": "CommonWarAxe",
+      "zh": "暗铁战斧",
+      "pack": "equip_models",
+      "cat": "武器挂件",
+      "usage": "原点在握柄，适合力量型英雄重斧挂件或战利品展示。",
+      "game_path": "common\\models\\CommonWarAxe.mdx",
+      "textures": [
+        "common\\textures\\CommonEquipAtlas.blp",
+        "common\\textures\\CommonSlashArc.blp"
+      ],
+      "files": [
+        "common\\models\\CommonWarAxe.mdx",
+        "common\\textures\\CommonEquipAtlas.blp",
+        "common\\textures\\CommonSlashArc.blp"
+      ],
+      "ref_radius": 82.0,
+      "size_bytes": 11924
+    },
+    {
+      "name": "CommonArcaneStaff",
+      "zh": "秘法法杖",
+      "pack": "equip_models",
+      "cat": "武器挂件",
+      "usage": "原点在握柄，顶端晶核自动旋转，适合法系武器/法杖图腾。",
+      "game_path": "common\\models\\CommonArcaneStaff.mdx",
+      "textures": [
+        "common\\textures\\CommonEquipAtlas.blp",
+        "common\\textures\\CommonFrostShard.blp"
+      ],
+      "files": [
+        "common\\models\\CommonArcaneStaff.mdx",
+        "common\\textures\\CommonEquipAtlas.blp",
+        "common\\textures\\CommonFrostShard.blp"
+      ],
+      "ref_radius": 96.0,
+      "size_bytes": 12740
+    },
+    {
+      "name": "CommonKiteShield",
+      "zh": "骑士鸢盾",
+      "pack": "equip_models",
+      "cat": "防具挂件",
+      "usage": "原点在盾背握把，带烈阳纹章与护盾微光边环。",
+      "game_path": "common\\models\\CommonKiteShield.mdx",
+      "textures": [
+        "common\\textures\\CommonEquipAtlas.blp",
+        "common\\textures\\CommonSpellRune.blp"
+      ],
+      "files": [
+        "common\\models\\CommonKiteShield.mdx",
+        "common\\textures\\CommonEquipAtlas.blp",
+        "common\\textures\\CommonSpellRune.blp"
+      ],
+      "ref_radius": 62.0,
+      "size_bytes": 6620
+    },
+    {
+      "name": "CommonLootChest",
+      "zh": "鎏金宝箱",
+      "pack": "equip_models",
+      "cat": "拾取实体",
+      "usage": "可点选宝箱单位：Birth 落地弹跳，Stand 金光微闪，Death 掀盖爆发金光粒子。",
+      "game_path": "common\\models\\CommonLootChest.mdx",
+      "textures": [
+        "common\\textures\\CommonEquipAtlas.blp",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\CommonLootChest.mdx",
+        "common\\textures\\CommonEquipAtlas.blp",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 68.0,
+      "size_bytes": 11867
+    },
+    {
+      "name": "CommonLootBeam",
+      "zh": "掉落光柱",
+      "pack": "equip_models",
+      "cat": "拾取表现",
+      "usage": "通用稀有装备/遗物掉落光柱，可借 SetSpecialEffectColor / 缩放区分品质。",
+      "game_path": "common\\models\\CommonLootBeam.mdx",
+      "textures": [
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonFlameWave.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\CommonLootBeam.mdx",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonFlameWave.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 90.0,
+      "size_bytes": 10167
+    },
+    {
+      "name": "CommonWeaponShop",
+      "zh": "铁匠武器摊",
+      "pack": "shop_models",
+      "cat": "建筑商店",
+      "usage": "武器/锻造商店单位模型：含红金布篷、武器架、铁砧炉火与标准头顶/胸口挂点。",
+      "game_path": "common\\models\\CommonWeaponShop.mdx",
+      "textures": [
+        "common\\textures\\CommonShopAtlas.blp",
+        "common\\textures\\CommonFlameWave.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\CommonWeaponShop.mdx",
+        "common\\textures\\CommonShopAtlas.blp",
+        "common\\textures\\CommonFlameWave.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 148.0,
+      "size_bytes": 20165
+    },
+    {
+      "name": "CommonPotionShop",
+      "zh": "秘法药水棚",
+      "pack": "shop_models",
+      "cat": "建筑商店",
+      "usage": "补给/药水/卷轴商店单位模型：八角木台、紫金尖顶帐篷、发光药瓶与星尘。",
+      "game_path": "common\\models\\CommonPotionShop.mdx",
+      "textures": [
+        "common\\textures\\CommonShopAtlas.blp",
+        "common\\textures\\CommonFrostShard.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\CommonPotionShop.mdx",
+        "common\\textures\\CommonShopAtlas.blp",
+        "common\\textures\\CommonFrostShard.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 142.0,
+      "size_bytes": 25173
+    },
+    {
+      "name": "CommonRelicAltar",
+      "zh": "符文遗物祭坛",
+      "pack": "shop_models",
+      "cat": "建筑商店",
+      "usage": "肉鸽遗物商店 / 强化祭坛 / 传送交互台：双层石台 + 四铭文柱 + 悬浮旋转水晶。",
+      "game_path": "common\\models\\CommonRelicAltar.mdx",
+      "textures": [
+        "common\\textures\\CommonShopAtlas.blp",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\CommonRelicAltar.mdx",
+        "common\\textures\\CommonShopAtlas.blp",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 140.0,
+      "size_bytes": 24839
+    },
+    {
+      "name": "VfxSlashHorizontal",
+      "zh": "银白横斩刀光",
+      "pack": "vfx_pack",
+      "cat": "刀光",
+      "usage": "180° 普攻/顺劈横斩（参考半径 200），按英雄朝向旋转播放。",
+      "game_path": "common\\models\\VfxSlashHorizontal.mdx",
+      "textures": [
+        "common\\textures\\CommonSlashArc.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\VfxSlashHorizontal.mdx",
+        "common\\textures\\CommonSlashArc.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 200.0,
+      "size_bytes": 6737
+    },
+    {
+      "name": "VfxSlashCross",
+      "zh": "猩红十字双斩",
+      "pack": "vfx_pack",
+      "cat": "刀光",
+      "usage": "双弧交叉突刺/处决斩击（参考半径 200），猩红+金高光。",
+      "game_path": "common\\models\\VfxSlashCross.mdx",
+      "textures": [
+        "common\\textures\\CommonSlashArc.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\VfxSlashCross.mdx",
+        "common\\textures\\CommonSlashArc.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 200.0,
+      "size_bytes": 8383
+    },
+    {
+      "name": "VfxSlashHeavyCleave",
+      "zh": "裂地重劈斩浪",
+      "pack": "vfx_pack",
+      "cat": "刀光",
+      "usage": "沿 +X 方向纵劈斩浪与地面裂光（参考半径 240）。",
+      "game_path": "common\\models\\VfxSlashHeavyCleave.mdx",
+      "textures": [
+        "common\\textures\\CommonSlashArc.blp",
+        "common\\textures\\CommonFlameWave.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\VfxSlashHeavyCleave.mdx",
+        "common\\textures\\CommonSlashArc.blp",
+        "common\\textures\\CommonFlameWave.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 240.0,
+      "size_bytes": 5739
+    },
+    {
+      "name": "VfxShockwaveRing",
+      "zh": "环形震荡波",
+      "pack": "vfx_pack",
+      "cat": "冲击波",
+      "usage": "360° 踩踏/爆震扩散波（参考半径 250，z>=14 防穿模）。",
+      "game_path": "common\\models\\VfxShockwaveRing.mdx",
+      "textures": [
+        "common\\textures\\CommonShockRing.blp",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\VfxShockwaveRing.mdx",
+        "common\\textures\\CommonShockRing.blp",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 250.0,
+      "size_bytes": 11677
+    },
+    {
+      "name": "VfxShockwaveCone",
+      "zh": "前方扇形冲击波",
+      "pack": "vfx_pack",
+      "cat": "冲击波",
+      "usage": "沿 +X 方向 90° 三重推进冲击波（参考半径 320）。",
+      "game_path": "common\\models\\VfxShockwaveCone.mdx",
+      "textures": [
+        "common\\textures\\CommonShockRing.blp",
+        "common\\textures\\CommonSlashArc.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\VfxShockwaveCone.mdx",
+        "common\\textures\\CommonShockRing.blp",
+        "common\\textures\\CommonSlashArc.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 320.0,
+      "size_bytes": 7295
+    },
+    {
+      "name": "VfxTelegraphCircle",
+      "zh": "通用蓄力预警红圈",
+      "pack": "vfx_pack",
+      "cat": "法术",
+      "usage": "外环静态锁定范围 R=200，内圈 Stand 期间从 15% 线性蓄满至 100%，适配 Boss 读条。",
+      "game_path": "common\\models\\VfxTelegraphCircle.mdx",
+      "textures": [
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonShockRing.blp"
+      ],
+      "files": [
+        "common\\models\\VfxTelegraphCircle.mdx",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonShockRing.blp"
+      ],
+      "ref_radius": 200.0,
+      "size_bytes": 10028
+    },
+    {
+      "name": "VfxSpellFireBurst",
+      "zh": "烈焰爆裂",
+      "pack": "vfx_pack",
+      "cat": "法术",
+      "usage": "定点爆炸/火球引爆特效（参考半径 200）：上升焰瓣 + 地面热浪。",
+      "game_path": "common\\models\\VfxSpellFireBurst.mdx",
+      "textures": [
+        "common\\textures\\CommonFlameWave.blp",
+        "common\\textures\\CommonShockRing.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\VfxSpellFireBurst.mdx",
+        "common\\textures\\CommonFlameWave.blp",
+        "common\\textures\\CommonShockRing.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 200.0,
+      "size_bytes": 10189
+    },
+    {
+      "name": "VfxSpellFrostNova",
+      "zh": "寒冰新星",
+      "pack": "vfx_pack",
+      "cat": "法术",
+      "usage": "范围冻结/冰霜环特效（参考半径 220）：地面霜阵 + 8 根倾斜冰刺冲起。",
+      "game_path": "common\\models\\VfxSpellFrostNova.mdx",
+      "textures": [
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonFrostShard.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\VfxSpellFrostNova.mdx",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonFrostShard.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 220.0,
+      "size_bytes": 12215
+    },
+    {
+      "name": "VfxSpellArcaneOrb",
+      "zh": "奥术弹道法球",
+      "pack": "vfx_pack",
+      "cat": "法术",
+      "usage": "Projectile 通用飞行法球（参考半径 80），Stand 循环旋转，Death 爆散。",
+      "game_path": "common\\models\\VfxSpellArcaneOrb.mdx",
+      "textures": [
+        "common\\textures\\CommonFrostShard.blp",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\VfxSpellArcaneOrb.mdx",
+        "common\\textures\\CommonFrostShard.blp",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 80.0,
+      "size_bytes": 9161
+    },
+    {
+      "name": "VfxSpellHolyAura",
+      "zh": "圣光治疗护盾光环",
+      "pack": "vfx_pack",
+      "cat": "法术",
+      "usage": "治疗阵 / Buff 光环 / 护盾开启表现（参考半径 180），z>=14。",
+      "game_path": "common\\models\\VfxSpellHolyAura.mdx",
+      "textures": [
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonFlameWave.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "files": [
+        "common\\models\\VfxSpellHolyAura.mdx",
+        "common\\textures\\CommonSpellRune.blp",
+        "common\\textures\\CommonFlameWave.blp",
+        "common\\textures\\CommonSpark.blp"
+      ],
+      "ref_radius": 180.0,
+      "size_bytes": 11927
+    }
+  ]
+}
