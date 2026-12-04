@@ -1,5 +1,7 @@
-# 开发入口
+# 开发入口重定向
 
-本仓库只维护一份开发规则：[AGENTS.md](AGENTS.md)。开发者和自动化代理都从那里进入；不要在本文件另写一套约定。
+本仓库只维护一份权威协作规则：[AGENTS.md](AGENTS.md)（不要在本文件另写或分叉规则）。
 
-本轮玩法、模式边界和验收编号见 [英雄主导的防守样板 spec](docs/superpowers/specs/2026-12-03-hero-led-defense-design.md)。
+- **通用五层框架与新图（肉鸽爬塔 / 生存 / 对抗）工作流**：[通用框架规范与新图工作流](docs/通用框架规范与新图工作流.md)
+- **通用框架与存档/局外成长契约（`FW1–FW6`）**：[2026-12-04-generic-framework-architecture-design.md](docs/superpowers/specs/2026-12-04-generic-framework-architecture-design.md)
+- **烈阳守望防守玩法与模式边界（`H1–M4`）**：[2026-12-03-hero-led-defense-design.md](docs/superpowers/specs/2026-12-03-hero-led-defense-design.md)
