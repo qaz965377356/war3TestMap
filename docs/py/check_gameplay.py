@@ -8,7 +8,10 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-REQUIRED_SUITES = {'mode_spec.lua', 'encounters_spec.lua', 'frontline_spec.lua', 'mountain_spec.lua'}
+REQUIRED_SUITES = {
+    'mode_spec.lua', 'encounters_spec.lua', 'frontline_spec.lua', 'mountain_spec.lua',
+    'framework_core_spec.lua', 'archive_meta_spec.lua', 'multi_genre_spec.lua',
+}
 # 只识别字面量 require，而非执行代码或声称可分析动态加载。先跳过 Lua 注释、字符串。
 TOKEN = re.compile(r'''(?P<comment>--\[(?P<ce>=*)\[.*?\](?P=ce)\]|--[^\r\n]*)
     |(?P<space>\s+)|(?P<quoted>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')
@@ -42,13 +45,38 @@ def literal_imports(text):
             yield lineno, tokens[j][1].replace('/', '.')
 
 
+LAYER_FORBIDDEN = {
+    'xg': {'bridge', 'core', 'systems', 'ui_core', 'modules', 'modes', 'ui', 'config'},
+    'bridge': {'core', 'systems', 'ui_core', 'modules', 'modes', 'ui', 'config'},
+    'core': {'systems', 'ui_core', 'modules', 'modes', 'ui', 'config'},
+    'systems': {'modules', 'modes', 'ui'},
+    'ui_core': {'modules', 'modes', 'ui'},
+}
+
+
 def layer_errors(scripts):
     issues = []
-    for layer in ('xg', 'bridge', 'core'):
-        for path in sorted((scripts / layer).rglob('*.lua')):
+    for layer, forbidden in LAYER_FORBIDDEN.items():
+        layer_dir = scripts / layer
+        if not layer_dir.exists():
+            continue
+        for path in sorted(layer_dir.rglob('*.lua')):
             for line, name in literal_imports(path.read_text(encoding='utf-8')):
-                if name.split('.', 1)[0] in ('modules', 'modes', 'ui'):
+                top = name.split('.', 1)[0]
+                if top in forbidden:
                     issues.append(f"{path.relative_to(scripts).as_posix()}:{line}: {layer} 不得导入 {name}")
+
+    modes_dir = scripts / 'modes'
+    if modes_dir.exists():
+        for path in sorted(modes_dir.rglob('*.lua')):
+            rel = path.relative_to(modes_dir)
+            owner = path.stem if len(rel.parts) == 1 else rel.parts[0]
+            for line, name in literal_imports(path.read_text(encoding='utf-8')):
+                parts = name.split('.')
+                if len(parts) >= 2 and parts[0] == 'modes' and parts[1] != owner:
+                    issues.append(
+                        f"{path.relative_to(scripts).as_posix()}:{line}: mode({owner}) 不得跨模式导入 {name}"
+                    )
     return issues
 
 
@@ -77,7 +105,9 @@ def main():
         subprocess.run([luac, '-p', str(path)], cwd=ROOT, check=True)
     print(f'[OK] 共享层依赖、{len(lua_files)} 个 Lua 文件语法', flush=True)
     subprocess.run([sys.executable, '-I', '-B', 'tests/test_gameplay_check.py'], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, '-I', '-B', 'tests/test_terrain_designer.py'], cwd=ROOT, check=True)
     subprocess.run([sys.executable, '-I', '-B', 'docs/py/check_resource_imports.py'], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, '-I', '-B', 'docs/py/terrain_designer.py', '--verify-only'], cwd=ROOT, check=True)
     for path in suites:
         print(f'\n运行 {path.name}', flush=True)
         subprocess.run([lua, str(path)], cwd=ROOT, check=True)
