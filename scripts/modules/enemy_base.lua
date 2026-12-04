@@ -96,6 +96,20 @@ local _reissueAccum = 0
 local _lastHeroWave = 0
 ---@type table|nil 祭坛英雄阵亡后的重新召唤计划 { cfg, wave, accum }
 local _heroRespawn = nil
+---@type unit[] 敌方要塞防御塔有序数组
+local _fortressTowers = {}
+---@type table[] 产线复仇/主城恶魔守卫 BOSS 有序数组
+local _activeBosses = {}
+---@type table<unit, table> BOSS 单位 -> 状态表
+local _bossByUnit = {}
+---@type table<string, boolean> 已触发过复仇 BOSS 的生产建筑键
+local _triggeredBuildings = {}
+---@type string 主城半血魔神阶段状态: "ready" | "locked" | "unlocked"
+local _necropolisPhaseState = "ready"
+---@type unit|nil 触发主城无敌护盾的恶魔 BOSS
+local _necropolisDemonBoss = nil
+---@type effect|nil 主城无敌护盾常驻特效
+local _necropolisShieldFx = nil
 local _inited = false
 
 ---创建敌方基地建筑
@@ -117,26 +131,254 @@ local function createBuilding(typeId, x, y, maxHp, armor, damage)
     return u
 end
 
----建立上方亡灵要塞
+local updateEnemyHeroKit
+local castEnemyKitSkill
+local nearestEnemy
+local spawnSpecialBoss
+local activateNecropolisDemonPhase
+
+---安全销毁主城无敌护盾特效
+local function destroyNecropolisShieldFx()
+    if _necropolisShieldFx ~= nil and type(Bridge.Effect.destroy) == "function" then
+        Bridge.Effect.destroy(_necropolisShieldFx)
+    end
+    _necropolisShieldFx = nil
+end
+
+---解除主城无敌并销毁护盾特效
+---@param fromKill boolean|nil 是否由正常击杀恶魔 BOSS 触发
+local function unlockNecropolisShield(fromKill)
+    if _necropolisPhaseState ~= "locked" then
+        return
+    end
+    _necropolisPhaseState = "unlocked"
+    _necropolisDemonBoss = nil
+    destroyNecropolisShieldFx()
+
+    if _necropolis ~= nil and Bridge.Unit.isAlive(_necropolis) then
+        if type(Bridge.Unit.setInvulnerable) == "function" then
+            Bridge.Unit.setInvulnerable(_necropolis, false)
+        end
+        local nx, ny = Bridge.Unit.getXY(_necropolis)
+        local phaseCfg = Config.enemyFortress and Config.enemyFortress.necropolisPhase
+        local breakVfx = (phaseCfg and phaseCfg.breakVfx) or VFX_SPAWN
+        Bridge.Effect.timed(breakVfx, nx, ny, 1.4, 1.5)
+        if not Defense.state.isGameOver then
+            Bridge.Player.broadcast(Bridge.Util.colorText("66ff66",
+                fromKill and "【亡灵主城】深渊魔王已被击败，亡灵主城的无敌护盾彻底破碎，可以发起总攻！"
+                or "【亡灵主城】恶魔护盾已解除，亡灵主城恢复可被攻击状态！"), 10)
+            if type(Bridge.Player.pingMinimap) == "function" then
+                Bridge.Player.pingMinimap(nx, ny, 4, 255, 220, 80)
+            end
+        end
+    end
+end
+
+---触发主城 50% 血量无敌与恶魔 BOSS 召唤（幂等）
+---@param attacker unit|nil
+activateNecropolisDemonPhase = function(attacker)
+    if _necropolisPhaseState ~= "ready" or Defense.state.isGameOver then
+        return
+    end
+    if _necropolis == nil or not Bridge.Unit.isAlive(_necropolis) then
+        return
+    end
+    local phaseCfg = Config.enemyFortress and Config.enemyFortress.necropolisPhase
+    if phaseCfg == nil or phaseCfg.boss == nil then
+        return
+    end
+
+    _necropolisPhaseState = "locked"
+    if type(Bridge.Unit.setInvulnerable) == "function" then
+        Bridge.Unit.setInvulnerable(_necropolis, true)
+    end
+
+    local maxHp = Bridge.Unit.getMaxHp(_necropolis)
+    local lockHp = math.max(1, maxHp * (phaseCfg.hpRatio or 0.5))
+    if Bridge.Unit.getHp(_necropolis) < lockHp and type(Bridge.Unit.setHp) == "function" then
+        Bridge.Unit.setHp(_necropolis, lockHp)
+    end
+
+    if phaseCfg.shieldVfx ~= nil and type(Bridge.Effect.attach) == "function" then
+        destroyNecropolisShieldFx()
+        _necropolisShieldFx = Bridge.Effect.attach(phaseCfg.shieldVfx, _necropolis, "origin")
+    end
+
+    local nx, ny = Bridge.Unit.getXY(_necropolis)
+    local sx = nx + (phaseCfg.spawnOffsetX or 0)
+    local sy = ny + (phaseCfg.spawnOffsetY or -120)
+
+    local tx, ty = Config.base.x, Config.base.y
+    if attacker ~= nil and Bridge.Unit.isAlive(attacker) then
+        tx, ty = Bridge.Unit.getXY(attacker)
+    else
+        local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
+        local near = nearestEnemy(_necropolis, enemy, sx, sy, 1400)
+        if near ~= nil then
+            tx, ty = Bridge.Unit.getXY(near)
+        end
+    end
+
+    _necropolisDemonBoss = spawnSpecialBoss(phaseCfg.boss, sx, sy, {
+        isDemonGuardian = true,
+        targetX = tx,
+        targetY = ty,
+        markerLabel = "【深渊护城魔神·" .. phaseCfg.boss.name .. "】",
+        markerColor = { 255, 70, 60 },
+        tint = { 255, 110, 90, 255 },
+        broadcast = string.format(
+            "【亡灵主城】主城生命跌至 50%% 触发恶魔封印！%s 降临战场，击败它才能继续摧毁主城！",
+            phaseCfg.boss.name
+        ),
+        broadcastColor = "ff4444",
+    })
+end
+
+---拦截 Lua Damage.fire 对主城的伤害：锁血期间取消伤害，首次跌破 50% 截断至半血并触发魔神阶段
+---@param ctx table
+local function onDamagePre(ctx)
+    if Defense.state.isGameOver or _necropolis == nil or ctx.target ~= _necropolis then
+        return
+    end
+    if _necropolisPhaseState == "locked" then
+        ctx.cancel = true
+        return
+    end
+    if _necropolisPhaseState ~= "ready" then
+        return
+    end
+
+    local phaseCfg = Config.enemyFortress and Config.enemyFortress.necropolisPhase
+    local ratio = (phaseCfg and phaseCfg.hpRatio) or 0.5
+    local hp = Bridge.Unit.getHp(_necropolis)
+    local maxHp = Bridge.Unit.getMaxHp(_necropolis)
+    local lockHp = maxHp * ratio
+    if maxHp > 0 and (hp - ctx.amount) <= lockHp then
+        local cap = math.max(0, hp - lockHp)
+        if cap <= 0 then
+            ctx.cancel = true
+            activateNecropolisDemonPhase(ctx.source)
+        else
+            ctx.amount = cap
+        end
+    end
+end
+
+---伤害落地后检测主城是否已跌入 50% 阈值，立即开启无敌并召唤恶魔守卫
+---@param ctx table
+local function onDamagePost(ctx)
+    if Defense.state.isGameOver or _necropolis == nil or ctx.target ~= _necropolis then
+        return
+    end
+    if _necropolisPhaseState ~= "ready" or not Bridge.Unit.isAlive(_necropolis) then
+        return
+    end
+    local phaseCfg = Config.enemyFortress and Config.enemyFortress.necropolisPhase
+    local ratio = (phaseCfg and phaseCfg.hpRatio) or 0.5
+    local maxHp = Bridge.Unit.getMaxHp(_necropolis)
+    if maxHp > 0 and Bridge.Unit.getHp(_necropolis) <= maxHp * ratio then
+        activateNecropolisDemonPhase(ctx.source)
+    end
+end
+
+---拦截原生普攻/攻城单位对主城的伤害：防止单发高伤越过 50% 直接击碎主城
+---@param dmg number
+---@param source unit|nil
+local function onNecropolisDamaged(dmg, source)
+    if Defense.state.isGameOver or _necropolis == nil or not Bridge.Unit.isAlive(_necropolis) then
+        return
+    end
+    -- Lua Damage.fire 路径已由 onDamagePre 截断并交由 onDamagePost 同步锁血，此处不抢跑
+    if type(Damage.currentDepth) == "function" and Damage.currentDepth() > 0 then
+        return
+    end
+    if _necropolisPhaseState == "locked" then
+        if type(Bridge.Unit.setInvulnerable) == "function" then
+            Bridge.Unit.setInvulnerable(_necropolis, true)
+        end
+        return
+    end
+    if _necropolisPhaseState ~= "ready" then
+        return
+    end
+
+    local phaseCfg = Config.enemyFortress and Config.enemyFortress.necropolisPhase
+    local ratio = (phaseCfg and phaseCfg.hpRatio) or 0.5
+    local hp = Bridge.Unit.getHp(_necropolis)
+    local maxHp = Bridge.Unit.getMaxHp(_necropolis)
+    local lockHp = maxHp * ratio
+    if maxHp <= 0 or (hp - (dmg or 0)) > lockHp then
+        return
+    end
+
+    -- 引擎在 EVENT_UNIT_DAMAGED 之后扣减 dmg：先暂抬生命避开致命溢伤，待本帧结算后精确压回 50%
+    if (dmg or 0) >= hp then
+        local bufferHp = math.min(maxHp, lockHp + dmg)
+        if type(Bridge.Unit.setHp) == "function" then
+            Bridge.Unit.setHp(_necropolis, bufferHp)
+        elseif type(Bridge.Unit.heal) == "function" then
+            Bridge.Unit.heal(_necropolis, dmg)
+        end
+    end
+    activateNecropolisDemonPhase(source)
+    if type(Bridge.Timer.after) == "function" then
+        Bridge.Timer.after(0, function()
+            if _necropolis ~= nil and Bridge.Unit.isAlive(_necropolis)
+                and not Defense.state.isGameOver
+                and _necropolisPhaseState == "locked" then
+                local curHp = Bridge.Unit.getHp(_necropolis)
+                local targetHp = Bridge.Unit.getMaxHp(_necropolis) * ratio
+                if curHp ~= targetHp and type(Bridge.Unit.setHp) == "function" then
+                    Bridge.Unit.setHp(_necropolis, targetHp)
+                end
+            end
+        end)
+    end
+end
+
+---建立上方亡灵要塞（随真人玩家人数增强建筑血甲）
 local function buildFortress()
-    _necropolis = createBuilding("unpl", BASE_BUILD_X, BASE_BUILD_Y + 220, 6500, 9)
-    _crypt = createBuilding("usep", BASE_BUILD_X - 450, BASE_BUILD_Y, 3800, 6)
-    _altar = createBuilding("uaod", BASE_BUILD_X + 450, BASE_BUILD_Y, 3200, 5)
-    _abattoir = createBuilding("uslh", BASE_BUILD_X - 950, BASE_BUILD_Y, 2600, 5) -- 屠场（憎恶线）
-    _boneyard = createBuilding("ubon", BASE_BUILD_X + 950, BASE_BUILD_Y, 2600, 5) -- 埋骨地（冰龙线）
-    _portal = createBuilding("ndke", PORTAL_X, PORTAL_Y, 4200, 8) -- 恶魔传送门（主城后方）
-    createBuilding("uzg1", BASE_BUILD_X - 950, BASE_BUILD_Y + 280, 1600, 6, 55)
-    createBuilding("uzg1", BASE_BUILD_X + 950, BASE_BUILD_Y + 280, 1600, 6, 55)
+    local pm = type(EnemyScaling.getPlayerCountMult) == "function"
+        and EnemyScaling.getPlayerCountMult()
+        or { hp = 1.0, dmg = 1.0, armor = 0 }
+    local extraArmor = pm.armor or 0
+    _necropolis = createBuilding("unpl", BASE_BUILD_X, BASE_BUILD_Y + 220, 14000 * pm.hp, 11 + extraArmor)
+    if _necropolis ~= nil and type(Bridge.onUnitDamaged) == "function" then
+        Bridge.onUnitDamaged(_necropolis, onNecropolisDamaged)
+    end
+    _crypt = createBuilding("usep", BASE_BUILD_X - 450, BASE_BUILD_Y, 5200 * pm.hp, 7 + extraArmor)
+    _altar = createBuilding("uaod", BASE_BUILD_X + 450, BASE_BUILD_Y, 4400 * pm.hp, 6 + extraArmor)
+    _abattoir = createBuilding("uslh", BASE_BUILD_X - 950, BASE_BUILD_Y, 3800 * pm.hp, 6 + extraArmor) -- 屠场（憎恶线）
+    _boneyard = createBuilding("ubon", BASE_BUILD_X + 950, BASE_BUILD_Y, 3800 * pm.hp, 6 + extraArmor) -- 埋骨地（冰龙线）
+    _portal = createBuilding("ndke", PORTAL_X, PORTAL_Y, 7000 * pm.hp, 9 + extraArmor) -- 恶魔传送门（主城后方）
+
+    local towerCfgs = Config.enemyFortress and Config.enemyFortress.towers
+    if towerCfgs ~= nil then
+        for i = 1, #towerCfgs do
+            local tc = towerCfgs[i]
+            local tower = createBuilding(
+                tc.typeId, tc.x, tc.y,
+                tc.maxHp * pm.hp, tc.armor + extraArmor, tc.damage * pm.dmg
+            )
+            if tower ~= nil then
+                _fortressTowers[#_fortressTowers + 1] = tower
+            end
+        end
+    else
+        _fortressTowers[#_fortressTowers + 1] = createBuilding("uzg1", BASE_BUILD_X - 950, BASE_BUILD_Y + 280, 2200 * pm.hp, 7 + extraArmor, 65 * pm.dmg)
+        _fortressTowers[#_fortressTowers + 1] = createBuilding("uzg1", BASE_BUILD_X + 950, BASE_BUILD_Y + 280, 2200 * pm.hp, 7 + extraArmor, 65 * pm.dmg)
+    end
 
     for i = 1, #LANE_CRYPTS do
         local cfg = LANE_CRYPTS[i]
         _laneCrypts[#_laneCrypts + 1] = {
-            unit = createBuilding("usep", cfg.x, cfg.y, 3600, 6),
+            laneIdx = i,
+            unit = createBuilding("usep", cfg.x, cfg.y, 4800 * pm.hp, 7 + extraArmor),
             accum = 0,
         }
     end
 
-    Bridge.Log.info("[EnemyBase] 亡灵要塞已建立（主城/祭坛/屠场/埋骨地/传送门/三路地穴）")
+    Bridge.Log.info("[EnemyBase] 亡灵要塞已建立（主城/祭坛/屠场/埋骨地/传送门/三路地穴/前哨塔阵）")
 end
 
 ---从指定产线建筑放出小队（进攻玩家基地，独立于波次判定）
@@ -184,9 +426,9 @@ local function spawnSquad(wave)
         typeId = "ucry"
     end
 
-    local maxHp = (620 + wave * 300) * EnemyScaling.getSpawnMult().hp
-    local damage = (28 + wave * 13) * EnemyScaling.getSpawnMult().dmg
-    local armor = 3 + wave + EnemyScaling.getSpawnMult().armor
+    local maxHp = (520 + wave * 420) * EnemyScaling.getSpawnMult().hp
+    local damage = (22 + wave * 8) * EnemyScaling.getSpawnMult().dmg
+    local armor = 2 + math.floor(wave * 0.8) + EnemyScaling.getSpawnMult().armor
 
     for i = 1, count do
         local x = cx + (i - (count + 1) / 2) * 80
@@ -225,12 +467,12 @@ local function spawnHeroUnit(cfg, wave, isRespawn)
     end
     pcall(Bridge.Hero.setLevel, hero, level, true)
     local sm = EnemyScaling.getSpawnMult()
-    local heroDamage = (150 + wave * 50) * sm.dmg
+    local heroDamage = (55 + wave * 18) * sm.dmg
     Bridge.Unit.setStats(hero, {
-        maxHp = (3200 + wave * 1200) * sm.hp,
+        maxHp = (2600 + wave * 1400) * sm.hp,
         maxMana = 450 + wave * 110,
         damage = heroDamage,
-        armor = 8 + wave + sm.armor,
+        armor = 6 + math.floor(wave * 0.8) + sm.armor,
         moveSpeed = 305,
     })
     _units[hero] = 280
@@ -305,7 +547,7 @@ end
 ---@param y number
 ---@param radius number
 ---@return unit|nil
-local function nearestEnemy(hero, enemy, x, y, radius)
+nearestEnemy = function(hero, enemy, x, y, radius)
     if type(Bridge.Unit.enumInRange) ~= "function" then
         return nil
     end
@@ -344,7 +586,7 @@ end
 ---@param target unit
 ---@param tx number
 ---@param ty number
-local function castEnemyKitSkill(hero, enemy, skill, wave, target, tx, ty)
+castEnemyKitSkill = function(hero, enemy, skill, wave, target, tx, ty)
     local color = skill.color or { 200, 120, 255 }
     Bridge.Effect.floatText(skill.name .. "!", tx, ty, {
         r = color[1], g = color[2], b = color[3], size = 0.023, z = 70,
@@ -410,7 +652,7 @@ end
 ---@param kitId string 单位 rawcode
 ---@param wave integer
 ---@param cds integer[]
-local function updateEnemyHeroKit(hero, kitId, wave, cds)
+updateEnemyHeroKit = function(hero, kitId, wave, cds)
     local kit = Config.enemyHeroSkills ~= nil and Config.enemyHeroSkills[kitId] or nil
     if kit == nil or cds == nil then
         return
@@ -542,8 +784,8 @@ local function updatePortal()
     local demon = Bridge.Unit.create(enemy, "ninf", px, py - 150, 270)
     if demon ~= nil then
         Bridge.Unit.setStats(demon, {
-            maxHp = (2800 + wave * 600) * sm.hp,
-            damage = (75 + wave * 14) * sm.dmg,
+            maxHp = (2600 + wave * 900) * sm.hp,
+            damage = (55 + wave * 11) * sm.dmg,
             armor = 6 + math.floor(wave / 2) + sm.armor,
             scale = 1.35,
         })
@@ -712,7 +954,7 @@ local function updateHeroMechanics()
                 if #targets > 0 then
                     Bridge.Effect.timed(VFX_SPAWN, hx, hy, 1.0, 1.5)
                     Bridge.Effect.floatText("暗影冲击!", hx, hy, { r = 200, g = 80, b = 255, size = 0.024 })
-                    local dmg = 110 + st.wave * 34
+                    local dmg = 85 + st.wave * 24
                     for i = 1, #targets do
                         Damage.fire { source = hero, target = targets[i], amount = dmg, type = Damage.TYPE_MAGIC }
                     end
@@ -744,9 +986,194 @@ local function updateHeroMechanics()
     end
 end
 
+---创建产线复仇或主城护盾恶魔 BOSS（入 _activeBosses 有序数组与 _bossByUnit）
+---@param bossCfg table
+---@param x number
+---@param y number
+---@param opts table|nil
+---@return unit|nil
+spawnSpecialBoss = function(bossCfg, x, y, opts)
+    if Defense.state.isGameOver or bossCfg == nil then
+        return nil
+    end
+    opts = opts or {}
+    local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
+    local rawWave = Defense.state.currentWave or 0
+    local effWave = math.max(rawWave, bossCfg.minWave or 4)
+    local sm = EnemyScaling.getSpawnMult()
+
+    local boss = Bridge.Unit.create(enemy, bossCfg.id, x, y, 270)
+    if boss == nil then
+        return nil
+    end
+
+    if bossCfg.level ~= nil and Bridge.Unit.isHero(boss) then
+        pcall(Bridge.Hero.setLevel, boss, bossCfg.level, true)
+    end
+
+    local maxHp = ((bossCfg.hpBase or 10000) + effWave * (bossCfg.hpPerWave or 2000)) * sm.hp
+    local dmg = ((bossCfg.dmgBase or 120) + effWave * (bossCfg.dmgPerWave or 20)) * sm.dmg
+    local armor = math.floor((bossCfg.armorBase or 8) + effWave * (bossCfg.armorPerWave or 0.6)) + sm.armor
+    local bounty = (bossCfg.bountyBase or 400) + effWave * (bossCfg.bountyPerWave or 35)
+
+    Bridge.Unit.setStats(boss, {
+        maxHp = maxHp,
+        maxMana = 600 + effWave * 100,
+        damage = dmg,
+        armor = armor,
+        moveSpeed = bossCfg.moveSpeed or 305,
+        scale = bossCfg.scale or 1.65,
+    })
+
+    _units[boss] = bounty
+    local st = {
+        unit = boss,
+        cfg = bossCfg,
+        wave = effWave,
+        baseDamage = dmg,
+        skillCds = {},
+        customCd = 2,
+        enraged = false,
+        isDemonGuardian = opts.isDemonGuardian == true,
+    }
+    _activeBosses[#_activeBosses + 1] = st
+    _bossByUnit[boss] = st
+    Equipment.watchUnit(boss)
+
+    UnitMarker.attach(boss, {
+        overheadFx = [[Abilities\Spells\Other\TalkToMe\TalkToMe.mdl]],
+        originFx = [[Abilities\Spells\Other\Doom\DoomTarget.mdl]],
+        tint = opts.tint or { 255, 130, 80, 255 },
+        label = opts.markerLabel or ("【复仇首领·" .. bossCfg.name .. "】"),
+        color = opts.markerColor or { 255, 135, 65 },
+        size = 0.025,
+        z = 82,
+    })
+
+    if type(Bridge.Unit.issueAttackMove) == "function" then
+        Bridge.Unit.issueAttackMove(boss, opts.targetX or Config.base.x, opts.targetY or Config.base.y)
+    end
+    Bridge.Effect.timed([[Units\Demon\Infernal\InfernalBirth.mdx]], x, y, 1.6, 1.5)
+    if type(Bridge.Player.pingMinimap) == "function" then
+        Bridge.Player.pingMinimap(x, y, 5, 255, 80, 60)
+    end
+    if opts.broadcast ~= nil then
+        Bridge.Player.broadcast(Bridge.Util.colorText(opts.broadcastColor or "ff6644", opts.broadcast), 9)
+    end
+    return boss
+end
+
+---生产建筑被摧毁时触发对应专属 BOSS 进攻（每座建筑仅触发一次）
+---@param buildingKey string
+---@param x number
+---@param y number
+local function spawnProductionRetaliationBoss(buildingKey, x, y)
+    if Defense.state.isGameOver or _triggeredBuildings[buildingKey] then
+        return
+    end
+    local bossMap = Config.enemyFortress and Config.enemyFortress.buildingBosses
+    local cfg = bossMap and bossMap[buildingKey]
+    if cfg == nil then
+        return
+    end
+    _triggeredBuildings[buildingKey] = true
+    spawnSpecialBoss(cfg, x, y, {
+        isDemonGuardian = false,
+        targetX = Config.base.x,
+        targetY = Config.base.y,
+        broadcast = string.format("【亡灵反扑】亡灵产线被毁激怒了深层守卫，%s 从废墟中苏醒并扑向我方基地！", cfg.name),
+        broadcastColor = "ff7733",
+    })
+end
+
+---每秒更新复仇 BOSS 与主城深渊魔王：狂暴/技能/魔神召唤/防卡关兜底
+local function updateSpecialBosses()
+    -- 兜底检查主城是否跌破 50% 但尚未触发锁血
+    if _necropolisPhaseState == "ready" and _necropolis ~= nil and Bridge.Unit.isAlive(_necropolis) then
+        local phaseCfg = Config.enemyFortress and Config.enemyFortress.necropolisPhase
+        local ratio = (phaseCfg and phaseCfg.hpRatio) or 0.5
+        local maxHp = Bridge.Unit.getMaxHp(_necropolis)
+        if maxHp > 0 and Bridge.Unit.getHp(_necropolis) <= maxHp * ratio then
+            activateNecropolisDemonPhase(nil)
+        end
+    end
+
+    -- 防卡关兜底：若锁血期间魔神已非存活却未解锁，自动破盾
+    if _necropolisPhaseState == "locked" and (_necropolisDemonBoss == nil or not Bridge.Unit.isAlive(_necropolisDemonBoss)) then
+        unlockNecropolisShield(false)
+    end
+
+    local enemy = Bridge.Player.get(Config.enemyPlayerIndex)
+    local keep = {}
+    for i = 1, #_activeBosses do
+        local st = _activeBosses[i]
+        local u = st.unit
+        if u ~= nil and Bridge.Unit.isAlive(u) then
+            keep[#keep + 1] = st
+            local cfg = st.cfg
+            local hp = Bridge.Unit.getHp(u)
+            local maxHp = Bridge.Unit.getMaxHp(u)
+            local ratio = maxHp > 0 and (hp / maxHp) or 1
+
+            -- 50% 血量狂暴；主城护盾恶魔额外召唤地狱火助战
+            if not st.enraged and ratio <= 0.50 then
+                st.enraged = true
+                if type(Bridge.Unit.setBaseDamage) == "function" then
+                    Bridge.Unit.setBaseDamage(u, st.baseDamage * 1.35)
+                end
+                local bx, by = Bridge.Unit.getXY(u)
+                Bridge.Effect.floatText("狂暴怒火!", bx, by, { r = 255, g = 75, b = 60, size = 0.025, z = 80 })
+                if st.isDemonGuardian then
+                    local sumCount = cfg.summonCount or 2
+                    local sm = EnemyScaling.getSpawnMult()
+                    for k = 1, sumCount do
+                        local px, py = Bridge.Util.polarOffset(bx, by, 180, (k - 1) * 180)
+                        local inf = Bridge.Unit.create(enemy, "ninf", px, py, 270)
+                        if inf ~= nil then
+                            Bridge.Unit.setStats(inf, {
+                                maxHp = (3400 + st.wave * 700) * sm.hp,
+                                damage = (75 + st.wave * 12) * sm.dmg,
+                                armor = 6 + math.floor(st.wave / 2) + sm.armor,
+                                scale = 1.35,
+                            })
+                            _units[inf] = 90 + st.wave * 8
+                            Equipment.watchUnit(inf)
+                            if type(Bridge.Unit.issueAttackMove) == "function" then
+                                Bridge.Unit.issueAttackMove(inf, Config.base.x, Config.base.y)
+                            end
+                        end
+                    end
+                    Bridge.Player.broadcast(Bridge.Util.colorText("ff4444",
+                        string.format("【深渊魔神】%s 陷入狂暴并召唤了地狱火卫士！", cfg.name)), 7)
+                end
+            end
+
+            -- 技能驱动：英雄走 enemyHeroSkills，非英雄走 customSkill
+            if Config.enemyHeroSkills ~= nil and Config.enemyHeroSkills[cfg.id] ~= nil then
+                updateEnemyHeroKit(u, cfg.id, st.wave, st.skillCds)
+            elseif cfg.customSkill ~= nil then
+                st.customCd = math.max(0, (st.customCd or 0) - 1)
+                if st.customCd <= 0 then
+                    local ux, uy = Bridge.Unit.getXY(u)
+                    local target = nearestEnemy(u, enemy, ux, uy, cfg.customSkill.range or 420)
+                    if target ~= nil then
+                        local tx, ty = Bridge.Unit.getXY(target)
+                        castEnemyKitSkill(u, enemy, cfg.customSkill, st.wave, target, tx, ty)
+                        st.customCd = cfg.customSkill.cd or 8
+                    end
+                end
+            end
+        elseif u ~= nil then
+            _bossByUnit[u] = nil
+        end
+    end
+    _activeBosses = keep
+end
+
 ---每秒推进敌方基地生产进度
 local function productionTick()
     if Defense.state.isGameOver then
+        destroyNecropolisShieldFx()
         return false
     end
 
@@ -770,7 +1197,7 @@ local function productionTick()
             _abomAccum = 0
             local sm = EnemyScaling.getSpawnMult()
             releaseSquad(_abattoir, "uabo", wave >= 8 and 2 or 1,
-                (1000 + wave * 180) * sm.hp, (32 + wave * 7) * sm.dmg,
+                (1100 + wave * 420) * sm.hp, (30 + wave * 6) * sm.dmg,
                 4 + math.floor(wave / 2) + sm.armor, 40 + wave * 4)
         end
     end
@@ -781,7 +1208,7 @@ local function productionTick()
         _wyrmAccum = 0
         local sm = EnemyScaling.getSpawnMult()
         releaseSquad(_boneyard, "ufro", 1,
-            (900 + wave * 120) * sm.hp, (40 + wave * 6) * sm.dmg,
+            (1100 + wave * 320) * sm.hp, (42 + wave * 5) * sm.dmg,
             3 + math.floor(wave / 3) + sm.armor, 60 + wave * 5)
     end
 
@@ -815,6 +1242,7 @@ local function productionTick()
 
     updateHeroMechanics()
     updateResidentHeroes()
+    updateSpecialBosses()
     updateLaneCrypts()
     updatePortal()
 end
@@ -823,37 +1251,83 @@ end
 ---@param dyingUnit unit
 ---@param killingUnit unit
 local function onEnemyDeath(dyingUnit, killingUnit)
-    if Defense.state.isGameOver then return end
+    if Defense.state.isGameOver then
+        destroyNecropolisShieldFx()
+        return
+    end
     if dyingUnit == _necropolis then
+        destroyNecropolisShieldFx()
         _necropolis = nil
         Defense.onVictory()
         return
     end
 
+    local bx, by = BASE_BUILD_X, BASE_BUILD_Y
+    if dyingUnit ~= nil then
+        bx, by = Bridge.Unit.getXY(dyingUnit)
+    end
+
     if dyingUnit == _crypt then
         _crypt = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】亡灵地穴被摧毁，敌方增援停止！"), 10)
+        spawnProductionRetaliationBoss("crypt", bx, by)
     elseif dyingUnit == _altar then
         _altar = nil
         _heroRespawn = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】亡灵祭坛被摧毁，敌方英雄不再出现！"), 10)
+        spawnProductionRetaliationBoss("altar", bx, by)
     elseif dyingUnit == _abattoir then
         _abattoir = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】亡灵屠场被摧毁，憎恶增援停止！"), 10)
+        spawnProductionRetaliationBoss("abattoir", bx, by)
     elseif dyingUnit == _boneyard then
         _boneyard = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】埋骨地被摧毁，冰龙增援停止！"), 10)
+        spawnProductionRetaliationBoss("boneyard", bx, by)
     elseif dyingUnit == _portal then
         _portal = nil
         Bridge.Player.broadcast(Bridge.Util.colorText("66ff66", "【敌方基地】恶魔传送门被摧毁，深渊入侵终止！"), 10)
+        spawnProductionRetaliationBoss("portal", bx, by)
     end
 
     for i = #_laneCrypts, 1, -1 do
         if _laneCrypts[i].unit == dyingUnit then
+            local laneIdx = _laneCrypts[i].laneIdx or i
             table.remove(_laneCrypts, i)
             Bridge.Player.broadcast(Bridge.Util.colorText("66ff66",
                 "【敌方基地】一路地穴被摧毁，该路增援停止！"), 8)
+            spawnProductionRetaliationBoss("lane_" .. laneIdx, bx, by)
         end
+    end
+
+    -- 特殊 BOSS（产线复仇 BOSS / 主城深渊魔王）独立结算：不进入祭坛复活队列
+    local bossState = _bossByUnit[dyingUnit]
+    if bossState ~= nil then
+        _bossByUnit[dyingUnit] = nil
+        local bounty = _units[dyingUnit]
+        _units[dyingUnit] = nil
+        if bounty ~= nil and killingUnit ~= nil and not Defense.state.isGameOver then
+            local owner = Bridge.Player.owner(killingUnit)
+            if owner ~= nil and Bridge.Player.isUser(owner) then
+                Bridge.Player.addGold(owner, bounty)
+                local dx, dy = Bridge.Unit.getXY(dyingUnit)
+                Bridge.Effect.floatText("+" .. bounty .. "G", dx, dy, { r = 255, g = 215, b = 40 })
+            end
+        end
+        if dyingUnit == _necropolisDemonBoss or bossState.isDemonGuardian then
+            unlockNecropolisShield(true)
+        end
+        Equipment.dropFromKill(killingUnit, dyingUnit, bossState.cfg.dropKind or "boss")
+        if bossState.cfg.grantGoldTalent then
+            Talent.grantGoldToAll()
+        end
+        EventBus.emitUnitKill({
+            killer = killingUnit,
+            victim = dyingUnit,
+            kind = "boss",
+            wave = Defense.state.currentWave,
+        })
+        return
     end
 
     local heroState = _heroStates[dyingUnit]
@@ -926,10 +1400,12 @@ function EnemyBase.init()
         _residents[#_residents + 1] = { cfg = cfg, respawnAccum = 0, unit = spawnResident(cfg) }
     end
 
+    EventBus.on("ON_DAMAGE_PRE", onDamagePre)
+    EventBus.on("ON_DAMAGE_POST", onDamagePost)
     Bridge.Event.onUnitDeath(onEnemyDeath)
     Bridge.Timer.every(1.0, productionTick)
 
-    Bridge.Log.info("[EnemyBase] 亡灵基地持续造兵已启用（地穴/屠场/埋骨地三线 + 双常驻英雄）")
+    Bridge.Log.info("[EnemyBase] 亡灵基地纵深防线已启用（8座要塞塔 + 产线复仇BOSS + 主城50%魔神护盾）")
 end
 
 return EnemyBase
