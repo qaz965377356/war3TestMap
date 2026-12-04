@@ -232,8 +232,8 @@ local function buildUI()
     end
 
     local options = getOptions()
-    -- 3+3+2 行布局（规格书 3+2 的 8 英雄适配；无需压缩单卡宽度）
-    local ROW_COUNTS = { 3, 3, 2 }
+    -- 3+3+3 行布局（支持 9 英雄整齐排布，无需压缩单卡宽度）
+    local ROW_COUNTS = { 3, 3, 3 }
     local rows = 0
     do
         local remaining = #options

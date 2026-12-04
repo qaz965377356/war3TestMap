@@ -144,4 +144,98 @@ BalanceCfg.warlord = {
     },
 }
 
+-- 炽焰龙裔·赤龙骑士（H005 人形态剑士 / H006 龙形态红龙）
+-- 单位约定：时间=秒，距离/半径=地图距离，比例=0..1+
+BalanceCfg.dragonknight = {
+    form = {
+        minManaPct = 0.50,         -- 变身所需最低当前法力比例（>= 50%）
+        toggleCd = 1.5,            -- D 龙裔真身基础冷却（秒）
+        drainInterval = 0.20,      -- 龙形态周期耗蓝间隔（秒）
+        drainMaxManaPctPerSec = 0.055, -- 每秒消耗最大法力比例
+        drainFlatPerSec = 12,      -- 每秒固定消耗法力
+        burstRadius = 320,         -- 化龙瞬间烈焰冲击半径
+        burstDmgBase = 80, burstDmgPerLv = 14, burstDmgPerInt = 1.5,
+        burstPushDist = 110,       -- 化龙冲击外推普通敌兵距离
+        dragonMoveSpeed = 315,     -- 龙形态移速基线
+        humanMoveSpeed = 305,      -- 人形态移速基线
+    },
+    passive = {
+        attackManaPct = 0.035,     -- 人形态普攻回复最大法力比例
+        attackManaFlat = 6,        -- 人形态普攻固定回复法力
+        killManaPct = 0.06,        -- 人形态击杀回复最大法力比例
+        furnaceMaxStacks = 5,      -- 龙血余烬上限层数
+        furnaceDur = 8.0,          -- 龙血余烬刷新时长（秒）
+        furnaceAspdPerStack = 3,   -- 每层攻速加成（%）
+        furnaceIntPerStack = 4,    -- 每层额外智力法强（经 AttrManager）
+        dragonSplashRadius = 180,  -- 龙形态普攻远程龙炎溅射半径
+        dragonSplashBase = 24, dragonSplashPerLv = 6, dragonSplashPerInt = 0.75,
+        dragonBurnDur = 3.0,       -- 龙炎灼烧持续秒数
+        dragonBurnDpsBase = 16, dragonBurnDpsPerLv = 4, dragonBurnDpsPerInt = 0.45,
+        dragonManaAmpMax = 0.30,   -- 龙形态满蓝时主动技能最高额外增伤比例
+    },
+    humanQ = {
+        maxRange = 320,            -- 单体突刺有效判定上限距离
+        dmgBase = 110, dmgPerLv = 22, dmgPerInt = 2.4, dmgPerStr = 1.0,
+        manaGainPct = 0.10,        -- 命中立即回复最大法力比例
+        sunderDur = 4.0,           -- 龙炎破甲持续秒数
+        sunderBonus = 0.25,        -- 破甲期间/龙Q引爆额外增伤比例
+        staggerDur = 0.50,         -- 命中停步时长（秒）
+    },
+    dragonQ = {
+        length = 680,              -- 炽焰吐息喷吐长度
+        halfWidth = 185,           -- 炽焰吐息半宽（总宽 370）
+        dmgBase = 125, dmgPerLv = 24, dmgPerInt = 2.6,
+        sunderBonus = 0.25,        -- 引爆龙炎破甲额外增伤比例
+        burnDur = 4.0,             -- 施加龙炎灼烧时长（秒）
+    },
+    humanW = {
+        radius = 300,              -- 龙焰横扫半径
+        dmgBase = 88, dmgPerLv = 16, dmgPerInt = 1.9,
+        slowRatio = 0.30, slowDur = 2.5,
+        manaPerHitPct = 0.015,     -- 每命中 1 名敌人回复最大法力比例
+        manaMaxPct = 0.09,         -- 单次 W 回蓝上限比例
+    },
+    dragonW = {
+        radius = 380,              -- 陨星龙弹落点范围半径
+        waveDelays = { 0.0, 0.25, 0.50 }, -- 三波火雨时刻（秒）
+        dmgBase = 62, dmgPerLv = 12, dmgPerInt = 1.35, -- 单波伤害
+        slowRatio = 0.35, slowDur = 3.0,
+        burnDur = 3.0,
+    },
+    humanE = {
+        duration = 6.0,            -- 龙鳞护佑持续秒数
+        shieldBase = 140, shieldPerLv = 24, shieldPerInt = 3.6,
+        armor = 7,                 -- 额外护甲
+        aspd = 30,                 -- 额外攻速（%）
+        spd = 35,                  -- 额外移速
+        manaRegenPctPerSec = 0.04, -- 每秒额外回复最大法力比例
+    },
+    dragonE = {
+        duration = 6.0,            -- 龙威烈域持续秒数
+        shieldBase = 190, shieldPerLv = 30, shieldPerInt = 4.4,
+        radius = 520,              -- 龙威烈域光环半径
+        tickInterval = 1.0,        -- 灼烧与友军光环刷新间隔（秒）
+        allyAspd = 25,             -- 范围内友军攻速加成（%）
+        allyArmor = 5,             -- 范围内友军护甲加成
+        allyDmgAmp = 0.15,         -- 范围内友军全伤害加成比例
+        burnBase = 48, burnPerLv = 10, burnPerInt = 1.1, -- 每秒灼烧敌人
+    },
+    humanR = {
+        windup = 0.22,             -- 斩龙断空蓄势延迟（秒）
+        length = 650,              -- 直线裂波长度
+        halfWidth = 150,           -- 直线裂波半宽
+        dmgBase = 210, dmgPerLv = 36, dmgPerInt = 4.2,
+        staggerDur = 0.80,         -- 命中停步时长（秒）
+        manaGainPct = 0.25,        -- 斩波成功释放后回复最大法力比例
+    },
+    dragonR = {
+        radius = 460,              -- 烬世龙灾预警与爆裂半径
+        warnDelay = 0.45,          -- 预警时长（秒）
+        pillarDelays = { 0.45, 0.70, 0.95 }, -- 三连炎柱轰落时刻（秒）
+        dmgBase = 155, dmgPerLv = 28, dmgPerInt = 3.2, -- 单道炎柱伤害
+        staggerDur = 0.80,         -- 首道/终道停步时长（秒）
+        burnDur = 6.0,             -- 施加烈焰灼烧时长（秒）
+    },
+}
+
 return BalanceCfg

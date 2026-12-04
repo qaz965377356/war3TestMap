@@ -135,6 +135,23 @@ HeroesCfg.heroSelect = {
             passiveIcon = [[ReplaceableTextures\PassiveButtons\PASBTNGnollCommandAura.blp]],
             specWidget = "hawke",
         },
+        {
+            id = "H005",
+            name = "炽焰龙裔·赤龙骑士",
+            tag = "智力 · 双形态变龙 · 近战蓄蓝转远程轰炸",
+            primary = "int",
+            icon = [[dragonknight\icons\BTNDragonFormToggle.blp]],
+            desc = "人形态近战蓄蓝，法力≥50%按 D 化为红龙，普攻转远程且全技能质变为大范围轰炸。",
+            attrs = { str = 20, agi = 18, int = 28 },
+            stats = { maxHp = 920, maxMana = 440, damage = 36, armor = 5, moveSpeed = 305 },
+            skills = { q = "A029", w = "A030", e = "A031", r = "A032" },
+            trait = "A033",
+            passive = "A034",
+            passiveKey = "dragonknight",
+            passiveName = "龙血熔炉",
+            passiveIcon = [[dragonknight\icons\PASBTNDragonBloodFurnace.blp]],
+            specWidget = "dragonknight",
+        },
     },
 }
 

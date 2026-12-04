@@ -32,6 +32,8 @@ local ICON_HAWKE_IDLE  = [[ReplaceableTextures\PassiveButtons\PASBTNDevotion.blp
 local ICON_HAWKE_RALLY = [[ReplaceableTextures\CommandButtons\BTNInnerFire.blp]]
 local ICON_WARLORD_BLOOD  = [[warlord\icons\WarlordBloodHud.blp]]
 local ICON_WARLORD_CHARGE = [[warlord\icons\WarlordChargeHud.blp]]
+local ICON_DK_HUMAN       = [[dragonknight\icons\DragonKnightHumanHud.blp]]
+local ICON_DK_DRAGON      = [[dragonknight\icons\DragonKnightDragonHud.blp]]
 local ICON_PRISM       = [[vela\icons\VelaPrism.blp]]
 local ICON_DEFAULT     = [[ReplaceableTextures\PassiveButtons\PASBTNEvasion.blp]]
 
@@ -43,6 +45,8 @@ local ICON_BY_TYPE = {
     Ulic = [[ReplaceableTextures\CommandButtons\BTNHeroLich.blp]],
     Udre = [[ReplaceableTextures\CommandButtons\BTNHeroDreadLord.blp]],
     Ucrl = [[ReplaceableTextures\CommandButtons\BTNHeroCryptLord.blp]],
+    H005 = [[dragonknight\icons\BTNDragonFormToggle.blp]],
+    H006 = [[dragonknight\icons\BTNDragonFormRevert.blp]],
 }
 
 local _inited = false
@@ -395,6 +399,37 @@ local function renderSpec(d)
             local shPart = shieldRemain > 0 and ("  " .. ct("38bdf8", "血盾 " .. fmt(shieldRemain))) or ""
             Bridge.UI.setText(_specText,
                 ct("ffd166", string.format("减伤%d%% 增伤+%d%%", st.drPct or 0, st.ampPct or 0))
+                .. shPart)
+        end
+    elseif widgetType == "dragonknight" then
+        local st = spec ~= nil and spec.dragonknight or {}
+        local manaPct = math.max(0, math.min(100, st.manaPct or 0))
+        local stacks = st.furnaceStacks or 0
+        local shieldRemain = st.shieldRemain or 0
+        local shPart = shieldRemain > 0 and ("  " .. ct("38bdf8", "龙盾 " .. fmt(shieldRemain))) or ""
+        if st.isDragon then
+            Bridge.UI.setTexture(_specIcon, ICON_DK_DRAGON)
+            _specBar.setFillTex(UiLayoutCfg.tex.barFlame)
+            _specBar.setRatio(manaPct / 100)
+            setShow(_specBar.root, true)
+            setPips(false, 0)
+            Bridge.UI.setText(_tagText, ct("f87171", string.format("[红龙 %.1fs]", st.remainSec or 0)))
+            Bridge.UI.setText(_specText,
+                ct("fb923c", string.format("龙形态耗蓝 %d/s  法力 %d%%", st.drainPerSec or 0, manaPct))
+                .. shPart)
+        else
+            local ready = st.canTransform == true
+            Bridge.UI.setTexture(_specIcon, ICON_DK_HUMAN)
+            _specBar.setFillTex(ready and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMana)
+            _specBar.setRatio(math.min(1, manaPct / 50))
+            setShow(_specBar.root, true)
+            setPips(false, 0)
+            Bridge.UI.setText(_tagText, ready
+                and ct("ffd166", "[D 化龙就绪]")
+                or ct("94a3b8", string.format("[蓄蓝 %d%%/50%%]", manaPct)))
+            Bridge.UI.setText(_specText,
+                ct(ready and "ffd166" or "c5d0e0", ready and "按 D 化为红龙远程轰炸" or "剑士普攻/技能快速回蓝")
+                .. (stacks > 0 and ("  " .. ct("fb923c", string.format("熔炉 %d/5", stacks))) or "")
                 .. shPart)
         end
     else

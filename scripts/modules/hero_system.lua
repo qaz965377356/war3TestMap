@@ -33,6 +33,19 @@ local function ensureCustomSkills(hero, option)
         if Bridge.Unit.getAbilityLevel(hero, numPassive) <= 0 then
             Bridge.Unit.addAbility(hero, passiveId, 1)
         end
+        if type(Bridge.Unit.makeAbilityPermanent) == "function" then
+            Bridge.Unit.makeAbilityPermanent(hero, numPassive)
+        end
+    end
+    local traitId = option ~= nil and option.trait or nil
+    if traitId ~= nil and traitId ~= "" then
+        local numTrait = Bridge.Util.s2id(traitId)
+        if Bridge.Unit.getAbilityLevel(hero, numTrait) <= 0 then
+            Bridge.Unit.addAbility(hero, traitId, 1)
+        end
+        if type(Bridge.Unit.makeAbilityPermanent) == "function" then
+            Bridge.Unit.makeAbilityPermanent(hero, numTrait)
+        end
     end
 end
 
@@ -222,6 +235,8 @@ function Hero.createForPlayer(p, option)
         require("modules.ally_ai").refreshAllFighters()
     elseif option.specWidget == "warlord" then
         require("modules.skills.hero_warlord").setupForPlayer(pid, hero)
+    elseif option.specWidget == "dragonknight" then
+        require("modules.skills.hero_dragonknight").setupForPlayer(pid, hero)
     else
         require("modules.skills.hero_passives").setupForPlayer(pid, option)
     end
@@ -269,6 +284,8 @@ function Hero.init()
                 require("modules.skills.hero_vela").syncOrb(dyingUnit)
             elseif Defense.state.heroSpecWidget ~= nil and Defense.state.heroSpecWidget[pid] == "warlord" then
                 require("modules.skills.hero_warlord").setupForPlayer(pid, dyingUnit)
+            elseif Defense.state.heroSpecWidget ~= nil and Defense.state.heroSpecWidget[pid] == "dragonknight" then
+                require("modules.skills.hero_dragonknight").setupForPlayer(pid, dyingUnit)
             end
             Bridge.Player.panCamera(owner, rx, ry, 0.3)
             Bridge.Player.selectUnit(owner, dyingUnit)

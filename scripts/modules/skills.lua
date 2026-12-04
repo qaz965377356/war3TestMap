@@ -537,6 +537,8 @@ function Skills.init()
     gale.init()
     local warlord = require "modules.skills.hero_warlord"
     warlord.init()
+    local dragonknight = require "modules.skills.hero_dragonknight"
+    dragonknight.init()
     Bridge.Event.onSpellEffect(Config.skills.q, function(caster, _, tx, ty)
         -- 共用通魔槽和冷却，只在山丘之王自己的施法事件上替换陨星。
         if Bridge.Unit.typeId(caster) == mountainType then

@@ -322,19 +322,43 @@ function unitExt.getMoveSpeed(u)
     return jass.GetUnitMoveSpeed(u) or 0
 end
 
----移除单位技能
+---移除单位技能（支持四字符字符串或整数 ID）
 function unitExt.removeAbility(u, abilId)
     if u ~= nil and u ~= 0 and abilId ~= nil then
-        jass.UnitRemoveAbility(u, abilId)
+        local id = type(abilId) == "string" and Bridge.Util.s2id(abilId) or abilId
+        jass.UnitRemoveAbility(u, id)
     end
 end
 
----读取单位技能等级（未习得返回 0）
+---读取单位技能等级（未习得返回 0；支持四字符字符串或整数 ID）
 function unitExt.getAbilityLevel(u, abilId)
     if u == nil or u == 0 or abilId == nil then
         return 0
     end
-    return jass.GetUnitAbilityLevel(u, abilId) or 0
+    local id = type(abilId) == "string" and Bridge.Util.s2id(abilId) or abilId
+    return jass.GetUnitAbilityLevel(u, id) or 0
+end
+
+---将技能标记为永久（防止变形时被引擎移除；支持四字符字符串或整数 ID）
+function unitExt.makeAbilityPermanent(u, abilId)
+    if u ~= nil and u ~= 0 and abilId ~= nil and type(jass.UnitMakeAbilityPermanent) == "function" then
+        local id = type(abilId) == "string" and Bridge.Util.s2id(abilId) or abilId
+        pcall(jass.UnitMakeAbilityPermanent, u, true, id)
+    end
+end
+
+---通过 Reverse Bear Form (Abrf) 执行零按钮残留的瞬间双英雄真变形
+function unitExt.morphViaReverseBearForm(u, morphAbilId)
+    if u == nil or u == 0 or morphAbilId == nil then
+        return false
+    end
+    local id = type(morphAbilId) == "string" and Bridge.Util.s2id(morphAbilId) or morphAbilId
+    if type(jass.UnitAddAbility) ~= "function" or type(jass.UnitRemoveAbility) ~= "function" then
+        return false
+    end
+    jass.UnitAddAbility(u, id)
+    jass.UnitRemoveAbility(u, id)
+    return true
 end
 
 ---设置/解除无敌
@@ -1256,6 +1280,12 @@ local function syncNow()
         end
     end
     return os.clock()
+end
+
+---获取确定性同步游戏时钟（秒；跨形态冷却继承专用）
+---@return number
+function Bridge.now()
+    return syncNow()
 end
 
 ------------------------------------------------------------------

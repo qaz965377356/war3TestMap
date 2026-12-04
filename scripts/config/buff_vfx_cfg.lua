@@ -100,6 +100,56 @@ BuffVfxCfg.visuals = {
     },
 
     ------------------------------------------------------------------
+    -- 炽焰龙裔·赤龙骑士（H005 / H006）
+    ------------------------------------------------------------------
+    dragon_form = {
+        name = "赤龙真身", kind = "buff", noCountdown = true, managed = true,
+        icon = [[dragonknight\icons\BTNDragonFormRevert.blp]],
+        tip = "化身为红龙：普攻转为远程龙息，Q/W/E/R 升级为范围版本；每秒高速消耗法力",
+    },
+    dragon_furnace = {
+        name = "龙血余烬", kind = "buff", managed = true,
+        icon = [[dragonknight\icons\PASBTNDragonBloodFurnace.blp]],
+        tip = "人形态普攻与击杀叠层，提升攻速与法强，快速积攒变身法力",
+    },
+    dragon_burn = {
+        name = "龙炎灼烧", kind = "debuff",
+        icon = [[dragonknight\icons\BTNDragonBreath.blp]],
+        model = [[Abilities\Spells\Other\Incinerate\FireLordDeathExplode.mdx]], point = "origin",
+        tip = "被炽焰龙息灼伤，每秒受到火焰持续伤害",
+    },
+    dragon_sunder = {
+        name = "龙炎破甲", kind = "debuff", managed = true,
+        icon = [[dragonknight\icons\BTNDragonLance.blp]],
+        tip = "护甲灼穿：受到龙裔伤害 +25%，可被龙形态【炽焰吐息】额外引爆",
+    },
+    dragon_stagger = {
+        name = "龙威震慑", kind = "debuff", managed = true,
+        icon = [[dragonknight\icons\BTNDragonSlash.blp]],
+        tip = "被斩龙裂波或赤龙炎柱震慑，暂时无法行动",
+    },
+    dragon_scale_buff = {
+        name = "龙鳞护佑", kind = "buff", managed = true,
+        icon = [[dragonknight\icons\BTNDragonScale.blp]],
+        tip = "+7护甲 +30%攻速 +35移速，每秒额外回复 4% 最大法力",
+    },
+    dragon_scale_shield = {
+        name = "龙鳞护盾", kind = "buff", managed = true,
+        icon = [[dragonknight\icons\BTNDragonScale.blp]],
+        tip = "炽金龙鳞护盾，吸收所受物理与技能伤害",
+    },
+    dragon_domain_self = {
+        name = "龙威烈域", kind = "buff", managed = true,
+        icon = [[dragonknight\icons\BTNDragonDomain.blp]],
+        tip = "展开 520 码烈焰领域：强化护盾，每秒灼烧周围敌人并强化友军",
+    },
+    dragon_domain_ally = {
+        name = "龙威赐福", kind = "buff", managed = true,
+        icon = [[dragonknight\icons\BTNDragonDomain.blp]],
+        tip = "受龙威烈域庇佑：+25%攻速 +5护甲 +15%全伤害",
+    },
+
+    ------------------------------------------------------------------
     -- 铁幕统帅·霍克
     ------------------------------------------------------------------
     hawke_wall_shield = {
