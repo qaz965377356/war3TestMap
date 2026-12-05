@@ -46,6 +46,7 @@ ItemsConfig.affixPool = {
     { key = "critDmg",      name = "物理暴伤",   min = 15,  max = 45,  pct = true },
     { key = "spellCrit",    name = "法术暴击率", min = 4,   max = 12,  pct = true },
     { key = "spellCritDmg", name = "法术暴伤",   min = 18,  max = 55,  pct = true },
+    { key = "spellAmp",     name = "技能增伤",   min = 10,  max = 32,  pct = true },
     { key = "cdr",          name = "冷却缩减",   min = 3,   max = 10,  pct = true },
     { key = "leech",        name = "吸血",       min = 3,   max = 9,   pct = true },
     { key = "regen",        name = "每秒回复",   min = 12,  max = 35,  pct = false },
@@ -133,7 +134,7 @@ ItemsConfig.items = {
     {
         id = "w5", name = "烈阳神剑", slot = "weapon", rarity = 5,
         icon = CICON .. "BTNCommonLongsword.blp", price = 3600,
-        stats = { dmg = 110, crit = 26, critDmg = 55, str = 20, leech = 14 }, enchant = "fire",
+        stats = { dmg = 110, crit = 26, critDmg = 55, str = 20, leech = 14, spellAmp = 25 }, enchant = "fire",
     },
 
     -- ============ 头盔 ============
@@ -233,7 +234,7 @@ ItemsConfig.items = {
     {
         id = "n4", name = "烈阳圣契", slot = "neck", rarity = 5,
         icon = CICON .. "BTNCommonSunAmulet.blp", price = 3000,
-        stats = { int = 28, hp = 560, spellCrit = 20, spellCritDmg = 65, cdr = 12 },
+        stats = { int = 28, hp = 560, spellCrit = 20, spellCritDmg = 65, spellAmp = 35, cdr = 12 },
     },
 
     -- ============ 戒指 ============
@@ -262,7 +263,7 @@ ItemsConfig.items = {
     {
         id = "w6", name = "秘法权杖", slot = "weapon", rarity = 5,
         icon = CICON .. "BTNCommonArcaneStaff.blp", price = 3600,
-        stats = { dmg = 55, int = 32, spellCrit = 22, spellCritDmg = 60, cdr = 10 },
+        stats = { dmg = 55, int = 32, spellCrit = 22, spellCritDmg = 60, spellAmp = 40, cdr = 10 },
     },
     {
         id = "w7", name = "巨神重锤", slot = "weapon", rarity = 4,
@@ -272,7 +273,7 @@ ItemsConfig.items = {
     {
         id = "h5", name = "秘法之冠", slot = "head", rarity = 4,
         icon = ICON .. "BTNBansheeAdept.blp", price = 1600,
-        stats = { armor = 6, int = 20, hp = 380, spellCrit = 14, spellCritDmg = 25 },
+        stats = { armor = 6, int = 20, hp = 380, spellCrit = 14, spellCritDmg = 25, spellAmp = 22 },
     },
     {
         id = "h6", name = "狂战面甲", slot = "head", rarity = 4,
@@ -282,7 +283,7 @@ ItemsConfig.items = {
     {
         id = "c5", name = "秘法长袍", slot = "chest", rarity = 3,
         icon = CICON .. "BTNCommonShadowCloak.blp", price = 780, shop = true,
-        stats = { armor = 5, int = 12, hp = 320, spellCrit = 8 },
+        stats = { armor = 5, int = 12, hp = 320, spellCrit = 8, spellAmp = 15 },
     },
     {
         id = "c6", name = "龙鳞战甲", slot = "chest", rarity = 4,
@@ -297,7 +298,7 @@ ItemsConfig.items = {
     {
         id = "b5", name = "秘法腰带", slot = "belt", rarity = 3,
         icon = CICON .. "BTNCommonRuneBelt.blp", price = 840,
-        stats = { hp = 260, int = 12, cdr = 6, regen = 15 },
+        stats = { hp = 260, int = 12, cdr = 6, regen = 15, spellAmp = 15 },
     },
     {
         id = "o4", name = "坚韧之靴", slot = "boots", rarity = 3,
@@ -312,7 +313,7 @@ ItemsConfig.items = {
     {
         id = "n6", name = "暴风项圈", slot = "neck", rarity = 4,
         icon = ICON .. "BTNPipeOfInsight.blp", price = 1700,
-        stats = { int = 20, hp = 260, spellCrit = 14, spellCritDmg = 40 },
+        stats = { int = 20, hp = 260, spellCrit = 14, spellCritDmg = 40, spellAmp = 25 },
     },
     {
         id = "r5x", name = "巨石指环", slot = "ring", rarity = 3,
@@ -349,7 +350,7 @@ ItemsConfig.items = {
     {
         id = "w17", name = "圣辉之刃", slot = "weapon", rarity = 4,
         icon = ICON .. "BTNHealing.blp", price = 1900,
-        stats = { dmg = 45, int = 18, spellCrit = 14, spellCritDmg = 30 }, enchant = "light",
+        stats = { dmg = 45, int = 18, spellCrit = 14, spellCritDmg = 30, spellAmp = 22 }, enchant = "light",
     },
 
     -- ============ 顺劈系（AOE 流派：普攻溅射，掉落获取）============
@@ -373,7 +374,7 @@ ItemsConfig.items = {
     {
         id = "w14", name = "鹰神长弓", slot = "weapon", rarity = 5,
         icon = CICON .. "BTNCommonWarBow.blp", price = 3600,
-        stats = { dmg = 92, agi = 24, crit = 22, critDmg = 40, split = 3 },
+        stats = { dmg = 92, agi = 24, crit = 22, critDmg = 40, split = 3, spellAmp = 20 },
     },
 
     -- ============ 测试装备（保留 rawcode 映射，已从正式商城下架）============
@@ -392,7 +393,7 @@ ItemsConfig.items = {
     {
         id = "w8", name = "斗神战刃", slot = "weapon", rarity = 5,
         icon = CICON .. "BTNCommonBattleAxe.blp", price = 3800,
-        stats = { dmg = 125, str = 24, crit = 30, critDmg = 65, leech = 16 }, enchant = "fire",
+        stats = { dmg = 125, str = 24, crit = 30, critDmg = 65, leech = 16, spellAmp = 20 }, enchant = "fire",
     },
     {
         id = "h7", name = "斗神战盔", slot = "head", rarity = 5,
@@ -511,7 +512,7 @@ ItemsConfig.sets = {
         items = { "w6", "h5", "c5", "b5" },
         bonuses = {
             [2] = { stats = { cdr = 10, spellCrit = 10 }, desc = "冷却缩减 +10% · 法术暴击 +10%" },
-            [3] = { stats = { spellCritDmg = 45, int = 24 }, desc = "法术暴伤 +45% · 智力 +24" },
+            [3] = { stats = { spellCritDmg = 45, spellAmp = 35, int = 24 }, desc = "法术暴伤 +45% · 技能增伤 +35% · 智力 +24" },
         },
     },
     {
@@ -531,7 +532,7 @@ ItemsConfig.sets = {
         items = { "w5", "n4", "n3", "r4x" },
         bonuses = {
             [2] = { stats = { crit = 10, spellCrit = 10, cdr = 8 }, desc = "双暴 +10% · 冷却缩减 +8%" },
-            [3] = { stats = { str = 20, agi = 20, int = 20, critDmg = 45, spellCritDmg = 45 }, desc = "全属性 +20 · 双暴伤 +45%" },
+            [3] = { stats = { str = 20, agi = 20, int = 20, critDmg = 45, spellCritDmg = 45, spellAmp = 30 }, desc = "全属性 +20 · 双暴伤 +45% · 技能增伤 +30%" },
         },
     },
 }

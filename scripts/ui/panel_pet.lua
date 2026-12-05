@@ -160,6 +160,7 @@ local function statSummary(s)
     if (s.critDmg or 0) > 0 then parts[#parts + 1] = "物暴伤+" .. s.critDmg .. "%" end
     if (s.spellCrit or 0) > 0 then parts[#parts + 1] = "法暴+" .. s.spellCrit .. "%" end
     if (s.spellCritDmg or 0) > 0 then parts[#parts + 1] = "法暴伤+" .. s.spellCritDmg .. "%" end
+    if (s.spellAmp or 0) > 0 then parts[#parts + 1] = "技伤+" .. s.spellAmp .. "%" end
     if (s.cdr or 0) > 0 then parts[#parts + 1] = "冷却-" .. s.cdr .. "%" end
     if (s.leech or 0) > 0 then parts[#parts + 1] = "吸血+" .. s.leech .. "%" end
     if (s.thorn or 0) > 0 then parts[#parts + 1] = "反伤+" .. s.thorn end

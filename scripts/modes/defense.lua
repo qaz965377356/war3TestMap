@@ -28,6 +28,17 @@ local function configureFrameworkBindings()
 
     local okCfg, EquipCfg = pcall(require, "config.items_cfg")
     local maxCdr = (okCfg and type(EquipCfg) == "table" and EquipCfg.maxCooldownReduction) or 40
+    local Damage = require "core.damage_pipeline"
+    Damage.configure({
+        baseCritDamage = (okCfg and type(EquipCfg) == "table" and EquipCfg.baseCritDamage) or 180,
+        skillScaling = {
+            enabled = true,
+            apBaseline = 120,
+            apDivisor = 300,
+            lvPivot = 6,
+            lvPer = 0.08,
+        },
+    })
     local AttrManager = require "core.attr_manager"
     if type(AttrManager.setCaps) == "function" then
         AttrManager.setCaps({

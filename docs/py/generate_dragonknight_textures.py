@@ -180,16 +180,16 @@ def _draw_meteor_core(size: int) -> Image.Image:
             n = _fbm(dx * 5.2 + 5.0, dy * 5.2 + 5.0, 811, 3)
             rn = _ridged(dx * 8.0 + 2.0, dy * 8.0 + 2.0, 829, 3)
             r_shift = rad + (n - 0.5) * 0.11
-            front = math.exp(-(((r_shift - 0.78) / 0.066) ** 2))
-            wake = max(0.0, 1.0 - abs(r_shift - 0.60) / 0.26) ** 2.1 * (0.48 + 0.52 * rn) * 0.70
-            energy = min(1.0, front * (0.76 + 0.36 * rn) + wake)
+            front = math.exp(-(((r_shift - 0.78) / 0.058) ** 2))
+            wake = max(0.0, 1.0 - abs(r_shift - 0.60) / 0.26) ** 2.1 * (0.48 + 0.52 * rn) * 0.58
+            energy = min(0.96, front * (0.72 + 0.34 * rn) + wake)
             edge_fade = max(0.0, min(1.0, (0.96 - rad) / 0.12)) * max(0.0, min(1.0, (rad - 0.20) / 0.18))
             energy *= edge_fade
-            alpha = int(min(255, energy * 255))
+            alpha = int(min(238, energy * 250))
             if alpha <= 2:
                 px[x, y] = (0, 0, 0, 0)
             else:
-                heat = min(1.0, front * 1.02 + wake * 0.62)
+                heat = min(0.88, front * 0.90 + wake * 0.56)
                 r, g, b = _ramp_solar_dragon(heat)
                 px[x, y] = (r, g, b, alpha)
     return img
@@ -256,13 +256,13 @@ def _draw_rune_aura(size: int) -> Image.Image:
             # 内部龙息流光旋纹
             swirl = ((math.sin(ang * 4.0 + rad * 10.0 + n * 2.2) * 0.5 + 0.5) ** 2.6) * math.exp(-(((rad - 0.30) / 0.16) ** 2)) * 0.65
 
-            energy = min(1.0, (r_outer + r_outer2 + r_inner + glyphs + nodes + star + swirl) * (0.82 + 0.25 * n))
+            energy = min(0.98, (r_outer + r_outer2 + r_inner + glyphs + nodes + star + swirl) * (0.80 + 0.24 * n))
             energy *= max(0.0, min(1.0, (0.96 - rad) / 0.07))
-            alpha = int(min(255, energy * 255))
+            alpha = int(min(240, energy * 252))
             if alpha <= 2:
                 px[x, y] = (0, 0, 0, 0)
             else:
-                heat = min(1.0, nodes * 1.05 + star * 0.95 + r_outer * 0.92 + glyphs * 0.82 + swirl * 0.62)
+                heat = min(0.92, nodes * 0.96 + star * 0.90 + r_outer * 0.88 + glyphs * 0.78 + swirl * 0.58)
                 r, g, b = _ramp_solar_dragon(heat)
                 px[x, y] = (r, g, b, alpha)
     return img
@@ -282,7 +282,7 @@ def _draw_ember_flipbook(size: int) -> Image.Image:
             rise = t * 1.55
             rot = -t * 0.85
             cr, sr = math.cos(rot), math.sin(rot)
-            max_r = 0.82 + 0.12 * math.sin(min(1.0, t * 1.2) * math.pi * 0.5)
+            max_r = 0.78 + 0.11 * math.sin(min(1.0, t * 1.2) * math.pi * 0.5)
             for ly in range(cell):
                 dy = ly * inv_c - 1.0
                 for lx in range(cell):
@@ -295,15 +295,15 @@ def _draw_ember_flipbook(size: int) -> Image.Image:
                     wx = _fbm(rx * 2.6 + 5.0, ry * 2.6 + 2.0, seed, 2) - 0.5
                     wy = _fbm(rx * 2.6 + 11.0, ry * 2.6 + 7.0, seed + 13, 2) - 0.5
                     turb = _fbm((rx + wx * 0.90) * 3.4 + 4.0, (ry + wy * 0.90) * 3.4 + 3.0, seed + 29, 3)
-                    erosion = 0.08 + 0.27 * (t ** 1.15)
+                    erosion = 0.11 + 0.30 * (t ** 1.15)
                     shape = max(0.0, 1.0 - (rad / max_r) ** 1.85)
                     wisp = max(0.0, (turb * shape * 1.88 - erosion) / max(0.25, 1.0 - erosion))
-                    core = math.exp(-((rad / (0.52 - 0.14 * t)) ** 2)) * (1.0 - 0.42 * t)
+                    core = math.exp(-((rad / (0.42 - 0.12 * t)) ** 2)) * (0.78 - 0.35 * t)
                     edge = max(0.0, min(1.0, (0.96 - rad) / 0.14))
-                    energy = min(1.0, (wisp * 1.38 + core * 1.18) * edge)
-                    alpha = int(min(255, energy * 255))
+                    energy = min(0.96, (wisp * 1.18 + core * 0.88) * edge)
+                    alpha = int(min(242, energy * 255))
                     if alpha > 2:
-                        heat = min(1.0, core * 1.18 + wisp * (0.98 - 0.20 * t))
+                        heat = min(0.86, core * 0.86 + wisp * (0.78 - 0.18 * t))
                         r, g, b = _ramp_solar_dragon(heat)
                         px[cx * cell + lx, cy * cell + ly] = (r, g, b, alpha)
     return img
@@ -385,19 +385,19 @@ def _draw_spark(size: int) -> Image.Image:
         dy = (y - cx) * inv
         for x in range(size):
             dx = (x - cx) * inv
-            rad_core = math.hypot(dx * 2.1, dy * 0.85)
-            rad_halo = math.hypot(dx * 1.35, dy * 0.95)
+            rad_core = math.hypot(dx * 2.5, dy * 0.88)
+            rad_halo = math.hypot(dx * 1.45, dy * 0.95)
             if rad_halo >= 1.0:
                 px[x, y] = (0, 0, 0, 0)
                 continue
-            core = math.exp(-((rad_core / 0.28) ** 2))
+            core = math.exp(-((rad_core / 0.26) ** 2))
             halo = max(0.0, 1.0 - rad_halo) ** 2.3
-            energy = min(1.0, core * 1.06 + halo * 0.68)
-            alpha = int(min(255, energy * 255))
+            energy = min(0.98, core * 1.02 + halo * 0.56)
+            alpha = int(min(248, energy * 255))
             if alpha <= 2:
                 px[x, y] = (0, 0, 0, 0)
             else:
-                r, g, b = _ramp_solar_dragon(min(1.0, core * 1.04 + halo * 0.62))
+                r, g, b = _ramp_solar_dragon(min(0.94, core * 0.96 + halo * 0.52))
                 px[x, y] = (r, g, b, alpha)
     return img
 

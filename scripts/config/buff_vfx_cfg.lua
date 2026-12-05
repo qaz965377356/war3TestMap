@@ -150,6 +150,31 @@ BuffVfxCfg.visuals = {
     },
 
     ------------------------------------------------------------------
+    -- 逐风游侠·希尔维娅（H007）
+    ------------------------------------------------------------------
+    ranger_focus = {
+        name = "追风箭意", kind = "buff", managed = true,
+        icon = [[ReplaceableTextures\PassiveButtons\PASBTNEvasion.blp]],
+        tip = "普攻叠层（上限6层）：每层提升敏捷、物理暴击率与移速",
+    },
+    ranger_mark = {
+        name = "猎风印记", kind = "debuff",
+        icon = [[ReplaceableTextures\CommandButtons\BTNFaerieFire.blp]],
+        model = [[Abilities\Spells\NightElf\FaerieFire\FaerieFireTarget.mdx]], point = "overhead",
+        tip = "被游侠技能引爆时额外承受 +30%/+60% 伤害",
+    },
+    ranger_haste = {
+        name = "逐风疾步", kind = "buff", managed = true,
+        icon = [[ReplaceableTextures\CommandButtons\BTNBootsOfSpeed.blp]],
+        tip = "移速+75 物暴+20% 分裂箭+2",
+    },
+    ranger_stagger = {
+        name = "箭雨震慑", kind = "debuff", managed = true,
+        icon = [[ReplaceableTextures\CommandButtons\BTNStarfall.blp]],
+        tip = "被箭雨裁决命中，暂时无法行动",
+    },
+
+    ------------------------------------------------------------------
     -- 铁幕统帅·霍克
     ------------------------------------------------------------------
     hawke_wall_shield = {

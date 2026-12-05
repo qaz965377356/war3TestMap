@@ -97,8 +97,8 @@ Materials 3 {
 			Alpha 4 {
 				Linear,
 				0: 0,
-				140: 0.86,
-				1600: 0.86,
+				140: 0.82,
+				1600: 0.82,
 				1900: 0,
 			}
 		}
@@ -114,8 +114,8 @@ Materials 3 {
 			Alpha 4 {
 				Linear,
 				0: 0,
-				140: 0.92,
-				1600: 0.92,
+				140: 0.88,
+				1600: 0.88,
 				1900: 0,
 			}
 		}
@@ -480,8 +480,8 @@ ParticleEmitter2 "Em_DomainSparks" {
 	EmissionRate 4 {
 		Linear,
 		0: 0,
-		133: 44,
-		1600: 48,
+		133: 36,
+		1600: 40,
 		1680: 0,
 	}
 	static Speed 200,
@@ -495,15 +495,15 @@ ParticleEmitter2 "Em_DomainSparks" {
 	Rows 1,
 	Columns 1,
 	Tail,
-	TailLength 0.56,
-	Time 0.5,
+	TailLength 0.54,
+	Time 0.44,
 	SegmentColor {
-		Color { 1, 0.98, 0.76 },
-		Color { 1, 0.54, 0.12 },
+		Color { 1, 0.9, 0.42 },
+		Color { 1, 0.5, 0.08 },
 		Color { 0.45, 0.06, 0.02 },
 	},
-	Alpha { 250, 210, 0 },
-	ParticleScaling { 18, 12, 4 },
+	Alpha { 225, 165, 0 },
+	ParticleScaling { 14, 9.5, 3 },
 	LifeSpanUVAnim { 0, 0, 1 },
 	DecayUVAnim { 0, 0, 1 },
 	TailUVAnim { 0, 0, 1 },
@@ -519,8 +519,8 @@ ParticleEmitter2 "Em_DomainFlame" {
 	EmissionRate 4 {
 		Linear,
 		0: 0,
-		133: 40,
-		1600: 44,
+		133: 32,
+		1600: 36,
 		1680: 0,
 	}
 	static Speed 105,
@@ -535,14 +535,14 @@ ParticleEmitter2 "Em_DomainFlame" {
 	Columns 4,
 	Head,
 	TailLength 0,
-	Time 0.5,
+	Time 0.44,
 	SegmentColor {
-		Color { 1, 0.96, 0.74 },
-		Color { 1, 0.56, 0.12 },
-		Color { 0.95, 0.18, 0.03 },
+		Color { 1, 0.86, 0.3 },
+		Color { 1, 0.46, 0.06 },
+		Color { 0.85, 0.14, 0.02 },
 	},
-	Alpha { 255, 235, 0 },
-	ParticleScaling { 52, 82, 36 },
+	Alpha { 195, 145, 0 },
+	ParticleScaling { 42, 68, 30 },
 	LifeSpanUVAnim { 0, 7, 1 },
 	DecayUVAnim { 8, 15, 1 },
 	TailUVAnim { 0, 0, 1 },
@@ -552,9 +552,9 @@ ParticleEmitter2 "Em_DomainFlame" {
 RibbonEmitter "Rib_DomainGoldA" {
 	ObjectId 6,
 	Parent 2,
-	static HeightAbove 18,
-	static HeightBelow 16,
-	static Alpha 0.9,
+	static HeightAbove 16,
+	static HeightBelow 14,
+	static Alpha 0.88,
 	static Color { 1, 1, 1 },
 	static TextureSlot 0,
 	EmissionRate 46,
@@ -573,9 +573,9 @@ RibbonEmitter "Rib_DomainGoldA" {
 RibbonEmitter "Rib_DomainGoldB" {
 	ObjectId 7,
 	Parent 3,
-	static HeightAbove 18,
-	static HeightBelow 16,
-	static Alpha 0.88,
+	static HeightAbove 16,
+	static HeightBelow 14,
+	static Alpha 0.86,
 	static Color { 1, 1, 1 },
 	static TextureSlot 0,
 	EmissionRate 46,

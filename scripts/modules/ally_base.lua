@@ -102,8 +102,9 @@ end
 
 ---按当前波数选择训练兵种与费用（属性随波数成长，中后期仍能形成有效战力）
 ---@param wave integer
+---@param trainCount integer|nil
 ---@return string typeId, integer cost, table stats
-local function getTrainConfig(wave)
+local function getTrainConfig(wave, trainCount)
     local maxHp = 560 + wave * 150
     local damage = 17 + wave * 7
     local armor = 3 + math.floor((wave + 1) / 2)
@@ -112,6 +113,8 @@ local function getTrainConfig(wave)
         return "hfoo", 120, { maxHp = maxHp, damage = damage, armor = armor, moveSpeed = 270 }
     elseif wave <= 4 then
         return "hrif", 180, { maxHp = maxHp - 50, damage = damage + 6, armor = armor, moveSpeed = 270 }
+    elseif wave >= 7 and trainCount ~= nil and trainCount % 3 == 1 then
+        return "hgry", 260, { maxHp = maxHp + 180, damage = damage + 22, armor = armor + 1, moveSpeed = 300 }
     else
         return "hkni", 240, { maxHp = maxHp + 250, damage = damage + 10, armor = armor + 2, moveSpeed = 285 }
     end
@@ -138,11 +141,12 @@ local function tryTrain(base)
     if base.barracks == nil or not Bridge.Unit.isAlive(base.barracks) then
         return
     end
-    if AITeam.getAliveFighterCount(base.player) >= UNIT_CAP then
+    local wave = math.max(1, Defense.state.currentWave)
+    local unitCap = wave >= 9 and 18 or (wave >= 6 and 15 or UNIT_CAP)
+    if AITeam.getAliveFighterCount(base.player) >= unitCap then
         return
     end
 
-    local wave = math.max(1, Defense.state.currentWave)
     base.trainCount = (base.trainCount or 0) + 1
 
     -- 每 4 名部队中固定出 1 名投石车（第 2 波起），专攻敌方建筑
@@ -152,7 +156,7 @@ local function tryTrain(base)
         typeId = "hmtm"
         cost, stats = getMortarConfig(wave)
     else
-        typeId, cost, stats = getTrainConfig(wave)
+        typeId, cost, stats = getTrainConfig(wave, base.trainCount)
     end
 
     if not Bridge.Player.spendGold(base.player, cost) then
@@ -197,15 +201,17 @@ local function trainTick()
     end
 end
 
----金矿收益结算：城镇大厅存活时持续给 AI 补金币
+---金矿收益结算：城镇大厅存活时持续给 AI 补金币（第 4 波起随波次增长）
 local function incomeTick()
     if Defense.state.isGameOver then
         return false
     end
+    local wave = math.max(0, Defense.state.currentWave or 0)
+    local gold = INCOME_GOLD + math.max(0, wave - 3) * 14
     for i = 1, #_bases do
         local base = _bases[i]
         if base.townHall ~= nil and Bridge.Unit.isAlive(base.townHall) then
-            Bridge.Player.addGold(base.player, INCOME_GOLD)
+            Bridge.Player.addGold(base.player, gold)
         end
     end
 end

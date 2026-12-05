@@ -99,8 +99,8 @@ Materials 3 {
 			Alpha 4 {
 				Linear,
 				0: 0,
-				100: 0.96,
-				1800: 1,
+				100: 0.9,
+				1800: 0.94,
 				2066: 0,
 			}
 		}
@@ -116,8 +116,8 @@ Materials 3 {
 			Alpha 4 {
 				Linear,
 				0: 0,
-				100: 0.9,
-				1800: 0.95,
+				100: 0.86,
+				1800: 0.9,
 				2066: 0,
 			}
 		}
@@ -849,8 +849,8 @@ ParticleEmitter2 "Em_PreviewSparks" {
 	EmissionRate 4 {
 		Linear,
 		0: 0,
-		120: 32,
-		1800: 38,
+		120: 30,
+		1800: 34,
 		1860: 0,
 	}
 	static Speed 140,
@@ -864,15 +864,15 @@ ParticleEmitter2 "Em_PreviewSparks" {
 	Rows 1,
 	Columns 1,
 	Tail,
-	TailLength 0.45,
-	Time 0.5,
+	TailLength 0.48,
+	Time 0.44,
 	SegmentColor {
-		Color { 1, 0.9, 0.5 },
+		Color { 1, 0.86, 0.4 },
 		Color { 1, 0.32, 0.06 },
 		Color { 0.45, 0.04, 0.02 },
 	},
-	Alpha { 230, 180, 0 },
-	ParticleScaling { 14, 10, 3 },
+	Alpha { 225, 165, 0 },
+	ParticleScaling { 14, 9, 3 },
 	LifeSpanUVAnim { 0, 0, 1 },
 	DecayUVAnim { 0, 0, 1 },
 	TailUVAnim { 0, 0, 1 },

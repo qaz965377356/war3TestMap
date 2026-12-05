@@ -244,6 +244,8 @@ function Hero.createForPlayer(p, option)
         require("modules.skills.hero_warlord").setupForPlayer(pid, hero)
     elseif option.specWidget == "dragonknight" then
         require("modules.skills.hero_dragonknight").setupForPlayer(pid, hero)
+    elseif option.specWidget == "ranger" then
+        require("modules.skills.hero_ranger").setupForPlayer(pid, hero)
     else
         require("modules.skills.hero_passives").setupForPlayer(pid, option)
     end
@@ -296,6 +298,8 @@ function Hero.init()
                 require("modules.skills.hero_warlord").setupForPlayer(pid, dyingUnit)
             elseif widget == "dragonknight" then
                 require("modules.skills.hero_dragonknight").setupForPlayer(pid, dyingUnit)
+            elseif widget == "ranger" then
+                require("modules.skills.hero_ranger").setupForPlayer(pid, dyingUnit)
             end
             Bridge.Player.panCamera(owner, rx, ry, 0.3)
             Bridge.Player.selectUnit(owner, dyingUnit)

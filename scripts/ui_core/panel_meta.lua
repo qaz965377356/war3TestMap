@@ -171,7 +171,7 @@ function PanelMeta.getSnapshot(pid)
     local highestDiff = tonumber(rec.highestDiff) or 0
     local heroMask = tonumber(rec.heroMask) or 0
     local heroClearCount = type(MetaProgression.countBits) == "function"
-        and MetaProgression.countBits(heroMask, 9) or 0
+        and MetaProgression.countBits(heroMask, 10) or 0
     local bestEndless = tonumber(rec.bestEndless) or 0
 
     return {
@@ -375,7 +375,7 @@ function PanelMeta.refresh()
                 ms.next.clears or 0, ms.next.label or ms.next.key or "")
         end
         local diffStr = (snap.highestDiff or 0) > 0 and ("N" .. tostring(snap.highestDiff)) or "未通关"
-        rules = rules .. string.format("|n|cff38bdf8图鉴：|r最高难度 %s · 英雄通关 %d/9 · 最高无尽 %d 波",
+        rules = rules .. string.format("|n|cff38bdf8图鉴：|r最高难度 %s · 英雄通关 %d/10 · 最高无尽 %d 波",
             diffStr, snap.heroClearCount or 0, snap.bestEndless or 0)
     end
     if snap.debugHint ~= "" then

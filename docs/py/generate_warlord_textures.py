@@ -206,16 +206,16 @@ def _draw_quake(size: int) -> Image.Image:
             rn = _ridged(dx * 8.2 + 9.0, dy * 8.2 + 9.0, 421, 3)
             # 撕裂感外扩气浪锋面（前锐后柔羽化拖尾，绝无几何辐条）
             r_shift = rad + (n - 0.5) * 0.11
-            front = math.exp(-(((r_shift - 0.78) / 0.068) ** 2))
-            wake = max(0.0, 1.0 - abs(r_shift - 0.62) / 0.24) ** 2.2 * (0.45 + 0.55 * rn) * 0.68
-            energy = min(1.0, (front * (0.72 + 0.40 * rn) + wake))
+            front = math.exp(-(((r_shift - 0.78) / 0.058) ** 2))
+            wake = max(0.0, 1.0 - abs(r_shift - 0.62) / 0.24) ** 2.2 * (0.45 + 0.55 * rn) * 0.58
+            energy = min(0.96, (front * (0.72 + 0.36 * rn) + wake))
             edge_fade = max(0.0, min(1.0, (0.96 - rad) / 0.12)) * max(0.0, min(1.0, (rad - 0.22) / 0.18))
             energy *= edge_fade
-            alpha = int(min(255, energy * 255))
+            alpha = int(min(238, energy * 250))
             if alpha <= 2:
                 px[x, y] = (0, 0, 0, 0)
             else:
-                heat = min(1.0, front * 0.98 + wake * 0.58)
+                heat = min(0.88, front * 0.90 + wake * 0.56)
                 r, g, b = _ramp_blood_magma(heat)
                 px[x, y] = (r, g, b, alpha)
     return img
@@ -248,14 +248,14 @@ def _draw_vortex(size: int) -> Image.Image:
             # 战斧锯齿符文环
             glyph = (math.sin(ang * 8.0 + 0.4) * 0.5 + 0.5) ** 5.0 * math.exp(-(((rad - 0.74) / 0.065) ** 2)) * 0.85
 
-            energy = min(1.0, ((swirl * 1.15 + swirl2 * 0.70) * band + outer_rim + inner_rim + glyph) * (0.72 + 0.40 * rn))
+            energy = min(0.98, ((swirl * 1.08 + swirl2 * 0.66) * band + outer_rim + inner_rim + glyph) * (0.72 + 0.36 * rn))
             edge_fade = max(0.0, min(1.0, (0.96 - rad) / 0.08)) * max(0.0, min(1.0, (rad - 0.06) / 0.08))
             energy *= edge_fade
-            alpha = int(min(255, energy * 255))
+            alpha = int(min(240, energy * 252))
             if alpha <= 2:
                 px[x, y] = (0, 0, 0, 0)
             else:
-                heat = min(1.0, outer_rim * 0.95 + glyph * 0.85 + swirl * band * 0.85 + inner_rim * 0.70)
+                heat = min(0.92, outer_rim * 0.90 + glyph * 0.82 + swirl * band * 0.82 + inner_rim * 0.66)
                 r, g, b = _ramp_blood_magma(heat)
                 px[x, y] = (r, g, b, alpha)
     return img
@@ -277,8 +277,8 @@ def _draw_ember_flipbook(size: int) -> Image.Image:
             rise = t * 1.55
             rot = t * 0.85
             cr, sr = math.cos(rot), math.sin(rot)
-            # 满格饱满半径（0.82 -> 0.94），让每个粒子在远镜头下足够醒目
-            max_r = 0.82 + 0.12 * math.sin(min(1.0, t * 1.2) * math.pi * 0.5)
+            # 饱满火舌与透空层次（低蓝防中心死白，亮地面保持清晰对比）
+            max_r = 0.78 + 0.11 * math.sin(min(1.0, t * 1.2) * math.pi * 0.5)
             for ly in range(cell):
                 dy = ly * inv_c - 1.0
                 for lx in range(cell):
@@ -291,16 +291,16 @@ def _draw_ember_flipbook(size: int) -> Image.Image:
                     wx = _fbm(rx * 2.6 + 3.0, ry * 2.6 + 1.0, seed, 2) - 0.5
                     wy = _fbm(rx * 2.6 + 9.0, ry * 2.6 + 6.0, seed + 11, 2) - 0.5
                     turb = _fbm((rx + wx * 0.90) * 3.4 + 5.0, (ry + wy * 0.90) * 3.4 + 2.0, seed + 23, 3)
-                    # 温和侵蚀：后期拆成跃动火舌但依然保持明亮发光！
-                    erosion = 0.08 + 0.28 * (t ** 1.15)
+                    # 适度侵蚀留出透空火舌负空间
+                    erosion = 0.11 + 0.30 * (t ** 1.15)
                     shape = max(0.0, 1.0 - (rad / max_r) ** 1.85)
                     wisp = max(0.0, (turb * shape * 1.85 - erosion) / max(0.25, 1.0 - erosion))
-                    core = math.exp(-((rad / (0.50 - 0.14 * t)) ** 2)) * (1.0 - 0.45 * t)
+                    core = math.exp(-((rad / (0.42 - 0.12 * t)) ** 2)) * (0.78 - 0.35 * t)
                     edge = max(0.0, min(1.0, (0.96 - rad) / 0.14))
-                    energy = min(1.0, (wisp * 1.35 + core * 1.15) * edge)
-                    alpha = int(min(255, energy * 255))
+                    energy = min(0.96, (wisp * 1.18 + core * 0.88) * edge)
+                    alpha = int(min(242, energy * 255))
                     if alpha > 2:
-                        heat = min(1.0, core * 1.15 + wisp * (0.96 - 0.22 * t))
+                        heat = min(0.84, core * 0.84 + wisp * (0.76 - 0.18 * t))
                         r, g, b = _ramp_blood_magma(heat)
                         px[cx * cell + lx, cy * cell + ly] = (r, g, b, alpha)
     return img
@@ -386,19 +386,19 @@ def _draw_spark(size: int) -> Image.Image:
         for x in range(size):
             dx = (x - cx) * inv
             # 竖向针状高光核 + 柔晕
-            rad_core = math.hypot(dx * 2.2, dy * 0.85)
-            rad_halo = math.hypot(dx * 1.4, dy * 0.95)
+            rad_core = math.hypot(dx * 2.5, dy * 0.88)
+            rad_halo = math.hypot(dx * 1.45, dy * 0.95)
             if rad_halo >= 1.0:
                 px[x, y] = (0, 0, 0, 0)
                 continue
-            core = math.exp(-((rad_core / 0.28) ** 2))
-            halo = max(0.0, 1.0 - rad_halo) ** 2.4
-            energy = min(1.0, core * 1.05 + halo * 0.65)
-            alpha = int(min(255, energy * 255))
+            core = math.exp(-((rad_core / 0.26) ** 2))
+            halo = max(0.0, 1.0 - rad_halo) ** 2.3
+            energy = min(0.98, core * 1.02 + halo * 0.56)
+            alpha = int(min(248, energy * 255))
             if alpha <= 2:
                 px[x, y] = (0, 0, 0, 0)
             else:
-                r, g, b = _ramp_blood_magma(min(1.0, core * 1.02 + halo * 0.55))
+                r, g, b = _ramp_blood_magma(min(0.94, core * 0.96 + halo * 0.52))
                 px[x, y] = (r, g, b, alpha)
     return img
 

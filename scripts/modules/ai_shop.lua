@@ -21,15 +21,24 @@ local TRAIN_RESERVE = 300
 -- self：仅购买者英雄生效（累计进 rec.shopBonus，经属性重放生效）
 -- team：全体 AI 部队生效（累计进 Defense.state.talentArmy，与玩家军团天赋同管线）
 local SELF_ITEMS = {
-    { id = "s_atk",   name = "攻击结晶", price = 500, key = "atk",   value = 15, cap = 5 },
-    { id = "s_hp",    name = "生命结晶", price = 450, key = "hp",    value = 400, cap = 5 },
-    { id = "s_armor", name = "护甲结晶", price = 600, key = "armor", value = 3, cap = 4 },
+    { id = "s_atk",   name = "攻击结晶", price = 500, key = "atk",   value = 15,  cap = 10 },
+    { id = "s_hp",    name = "生命结晶", price = 450, key = "hp",    value = 400, cap = 10 },
+    { id = "s_armor", name = "护甲结晶", price = 600, key = "armor", value = 3,   cap = 8 },
 }
 local TEAM_ITEMS = {
-    { id = "t_flag",  name = "军团战旗", price = 900,  key = "atk",   value = 10, cap = 4 },
-    { id = "t_shield", name = "军团圣盾", price = 900, key = "hp",    value = 250, cap = 4 },
-    { id = "t_wall",  name = "军团壁垒", price = 1000, key = "armor", value = 1, cap = 4 },
+    { id = "t_flag",   name = "军团战旗", price = 900,  key = "atk",   value = 10,  cap = 8 },
+    { id = "t_shield", name = "军团圣盾", price = 900,  key = "hp",    value = 250, cap = 8 },
+    { id = "t_wall",   name = "军团壁垒", price = 1000, key = "armor", value = 1,   cap = 6 },
 }
+
+local function scaledItemValue(item)
+    local wave = math.max(0, Defense.state.currentWave or 0)
+    if wave < 6 then
+        return item.value
+    end
+    local mult = 1 + math.floor((wave - 4) / 2) * 0.35
+    return math.max(item.value, math.floor(item.value * mult + 0.5))
+end
 
 ---@type table<unit, table<string, integer>> 英雄 -> 各类自身装备已购数量
 local _boughtByUnit = {}
@@ -60,17 +69,18 @@ local function buy(rec, item, isTeam)
         return false
     end
 
+    local val = scaledItemValue(item)
     if isTeam then
         Defense.state.talentArmy = Defense.state.talentArmy or { atk = 0, hp = 0, armor = 0 }
-        Defense.state.talentArmy[item.key] = (Defense.state.talentArmy[item.key] or 0) + item.value
+        Defense.state.talentArmy[item.key] = (Defense.state.talentArmy[item.key] or 0) + val
         _teamBought[item.id] = (_teamBought[item.id] or 0) + 1
         AITeam.refreshAllFighters()
         Bridge.Player.broadcast(Bridge.Util.colorText("66ddff",
             string.format("【军团商店】AI 英雄购得「%s」！全体友军部队 %s +%d（金币 -%d）",
-                item.name, item.name, item.value, item.price)), 6)
+                item.name, item.name, val, item.price)), 6)
     else
         rec.shopBonus = rec.shopBonus or { atk = 0, hp = 0, armor = 0 }
-        rec.shopBonus[item.key] = (rec.shopBonus[item.key] or 0) + item.value
+        rec.shopBonus[item.key] = (rec.shopBonus[item.key] or 0) + val
         getBought(rec.unit)[item.id] = (getBought(rec.unit)[item.id] or 0) + 1
         AITeam.refreshFighterStats(rec)
         local hx, hy = Bridge.Unit.getXY(rec.unit)

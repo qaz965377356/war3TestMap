@@ -304,6 +304,7 @@ local function castShockWall(caster)
     radialRing(hx, hy, 250, 8, VFX_MONSOON, 1.0)
 
     local dmg = w.dmgBase + lv * w.dmgPerLv + strVal * w.dmgPerStr + armor * w.dmgPerArmor
+    local critMult = type(Damage.rollSpellCrit) == "function" and Damage.rollSpellCrit(caster, hx, hy) or 1
     local targets = Bridge.Unit.enumInRange(hx, hy, w.radius, function(u)
         return Bridge.Unit.isAlive(u)
             and not Bridge.Unit.isStructure(u)
@@ -313,6 +314,7 @@ local function castShockWall(caster)
         Damage.fire {
             source = caster, target = targets[i],
             amount = dmg, type = Damage.TYPE_MAGIC, element = "thunder",
+            spellCritMult = critMult,
         }
     end
 
@@ -405,6 +407,7 @@ local function castRally(caster)
     radialRing(cx, cy, 380, 10, VFX_HOLY, 1.25)
 
     local castDmg = r.dmgBase + lv * r.dmgPerLv + strVal * r.dmgPerStr
+    local critMult = type(Damage.rollSpellCrit) == "function" and Damage.rollSpellCrit(caster, cx, cy) or 1
     local targets = Bridge.Unit.enumInRange(cx, cy, r.radius, function(u)
         return Bridge.Unit.isAlive(u)
             and not Bridge.Unit.isStructure(u)
@@ -414,6 +417,7 @@ local function castRally(caster)
         Damage.fire {
             source = caster, target = targets[i],
             amount = castDmg, type = Damage.TYPE_MAGIC, element = "light",
+            spellCritMult = critMult,
         }
         applySlowSafe(targets[i], r.slowRatio, r.slowDur)
     end

@@ -87,6 +87,33 @@ function CdrManager.getHeroCdr(target)
     return math.min((s and s.cdr) or 0, _maxCdr)
 end
 
+---取消指定单位已排期的 CDR 重挂计划（变形或死亡时防跨形态误挂回）
+---@param unit unit
+---@param idStr string|nil 传入四字符技能 ID 时仅取消该技能；nil 时取消该单位全部计划
+function CdrManager.cancelUnitPlans(unit, idStr)
+    if unit == nil or unit == 0 then
+        return
+    end
+    local plans = _plans[unit]
+    if plans == nil then
+        return
+    end
+    if idStr ~= nil then
+        local handle = plans[idStr]
+        plans[idStr] = nil
+        if handle ~= nil and handle.cancel ~= nil then
+            handle.cancel()
+        end
+        return
+    end
+    _plans[unit] = nil
+    for _, handle in Bridge.Util.safePairs(plans) do
+        if handle ~= nil and handle.cancel ~= nil then
+            handle.cancel()
+        end
+    end
+end
+
 ---初始化：施法监听 + CDR 重挂计划 + 施法事件派发
 function CdrManager.init()
     Bridge.Event.onSpellEffect(nil, function(caster, abilId)
@@ -139,8 +166,13 @@ function CdrManager.init()
             prev.cancel()
         end
         plans[idStr] = Bridge.Timer.after(baseCd * (1 - cdr / 100), function()
-            plans[idStr] = nil
+            if _plans[caster] == plans then
+                plans[idStr] = nil
+            end
             if Match.isOver() or not Bridge.Unit.isAlive(caster) then
+                return
+            end
+            if type(Bridge.Unit.getAbilityLevel) == "function" and Bridge.Unit.getAbilityLevel(caster, abilId) <= 0 then
                 return
             end
             Bridge.Unit.removeAbility(caster, abilId)
@@ -148,9 +180,9 @@ function CdrManager.init()
         end)
     end)
 
-    -- 施法者死亡时清理重挂计划，防句柄悬挂
+    -- 施法者死亡时取消并清理重挂计划，防句柄悬挂与复活后误触发
     Bridge.Event.onUnitDeath(function(dyingUnit)
-        _plans[dyingUnit] = nil
+        CdrManager.cancelUnitPlans(dyingUnit)
     end)
 
     Bridge.Log.info("[CdrManager] 冷却缩减管理初始化完成")

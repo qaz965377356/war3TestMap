@@ -50,8 +50,8 @@ def build_warlord_specs() -> dict[str, dict]:
         ],
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (160, 0.56), (1666, 0.58), (1966, 0.0)]},
-            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.0), (160, 0.68), (1666, 0.72), (1966, 0.0)]},
-            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.0), (150, 0.92), (1666, 0.92), (1966, 0.0)]},
+            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.0), (160, 0.64), (1666, 0.68), (1966, 0.0)]},
+            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.0), (150, 0.88), (1666, 0.88), (1966, 0.0)]},
         ],
         "bones": [
             {
@@ -74,13 +74,13 @@ def build_warlord_specs() -> dict[str, dict]:
         "ribbons": [
             {
                 "name": "Rib_ChargeSwirlA", "parent": 2, "pivot": (108, 0, 32),
-                "height_above": 18, "height_below": 16, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
+                "height_above": 16, "height_below": 14, "alpha": 0.88, "color": (1.0, 1.0, 1.0),
                 "rate": 46, "life": 0.34, "material_id": 2, "grav": 30.0,
                 "visibility": [(0, 1), (1680, 0), (1966, 0)],
             },
             {
                 "name": "Rib_ChargeSwirlB", "parent": 3, "pivot": (-108, 0, 56),
-                "height_above": 18, "height_below": 16, "alpha": 0.88, "color": (1.0, 1.0, 1.0),
+                "height_above": 16, "height_below": 14, "alpha": 0.86, "color": (1.0, 1.0, 1.0),
                 "rate": 46, "life": 0.34, "material_id": 2, "grav": 30.0,
                 "visibility": [(0, 1), (1680, 0), (1966, 0)],
             },
@@ -89,26 +89,26 @@ def build_warlord_specs() -> dict[str, dict]:
             {
                 "name": "Em_ChargeSmoke", "parent": 0, "pivot": (0, 0, 22), "tex_id": 5,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 65, "variation": 0.40, "lat": 48, "grav": 55, "life": 0.65,
-                "rate": [(0, 0), (120, 26), (1666, 30), (1740, 0)], "w": 110, "l": 110, "tail_length": 0.0,
+                "speed": 65, "variation": 0.40, "lat": 48, "grav": 55, "life": 0.65, "time": 0.42,
+                "rate": [(0, 0), (120, 22), (1666, 24), (1740, 0)], "w": 110, "l": 110, "tail_length": 0.0,
                 "c1": (0.85, 0.45, 0.38), "c2": (0.38, 0.22, 0.22), "c3": (0.14, 0.12, 0.14),
-                "alpha": (95, 52, 0), "scale": (48, 86, 115),
+                "alpha": (102, 54, 0), "scale": (43, 77, 104),
             },
             {
                 "name": "Em_ChargeFlame", "parent": 0, "pivot": (0, 0, 24), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 115, "variation": 0.38, "lat": 36, "grav": 115, "life": 0.54,
-                "rate": [(0, 0), (120, 62), (1666, 72), (1740, 0)], "w": 105, "l": 105, "tail_length": 0.0,
-                "c1": (1.0, 0.96, 0.72), "c2": (1.0, 0.48, 0.12), "c3": (1.0, 0.18, 0.04),
-                "alpha": (255, 245, 0), "scale": (52, 86, 42),
+                "speed": 115, "variation": 0.38, "lat": 36, "grav": 115, "life": 0.54, "time": 0.44,
+                "rate": [(0, 0), (120, 44), (1666, 50), (1740, 0)], "w": 105, "l": 105, "tail_length": 0.0,
+                "c1": (1.0, 0.74, 0.24), "c2": (1.0, 0.30, 0.04), "c3": (0.78, 0.08, 0.02),
+                "alpha": (195, 145, 0), "scale": (42, 70, 34),
             },
             {
                 "name": "Em_ChargeSparks", "parent": 0, "pivot": (0, 0, 32), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": -190, "variation": 0.35, "lat": 58, "grav": 105, "life": 0.48,
-                "rate": [(0, 0), (120, 62), (1666, 74), (1740, 0)], "w": 145, "l": 145, "tail_length": 0.56,
-                "c1": (1.0, 0.96, 0.72), "c2": (1.0, 0.36, 0.08), "c3": (0.52, 0.05, 0.02),
-                "alpha": (255, 225, 0), "scale": (18, 12, 4),
+                "speed": -190, "variation": 0.35, "lat": 58, "grav": 105, "life": 0.48, "time": 0.44,
+                "rate": [(0, 0), (120, 42), (1666, 48), (1740, 0)], "w": 145, "l": 145, "tail_length": 0.54,
+                "c1": (1.0, 0.86, 0.42), "c2": (1.0, 0.36, 0.08), "c3": (0.52, 0.05, 0.02),
+                "alpha": (225, 165, 0), "scale": (15, 10, 3),
             },
         ],
     }
@@ -128,8 +128,8 @@ def build_warlord_specs() -> dict[str, dict]:
         ],
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (133, 0.62), (1800, 0.66), (2066, 0.0)]},
-            {"tex_id": 1, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.0), (100, 0.96), (1800, 1.0), (2066, 0.0)]},
-            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 1, "alpha": [(0, 0.0), (100, 0.90), (1800, 0.95), (2066, 0.0)]},
+            {"tex_id": 1, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.0), (100, 0.90), (1800, 0.94), (2066, 0.0)]},
+            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 1, "alpha": [(0, 0.0), (100, 0.86), (1800, 0.90), (2066, 0.0)]},
         ],
         "bones": [
             {
@@ -162,10 +162,10 @@ def build_warlord_specs() -> dict[str, dict]:
             {
                 "name": "Em_PreviewSparks", "parent": 0, "pivot": (200, 0, 20), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 140, "variation": 0.4, "lat": 25, "grav": 80, "life": 0.42,
-                "rate": [(0, 0), (120, 32), (1800, 38), (1860, 0)], "w": 170, "l": 360, "tail_length": 0.45,
-                "c1": (1.0, 0.90, 0.50), "c2": (1.0, 0.32, 0.06), "c3": (0.45, 0.04, 0.02),
-                "alpha": (230, 180, 0), "scale": (14, 10, 3),
+                "speed": 140, "variation": 0.4, "lat": 25, "grav": 80, "life": 0.42, "time": 0.44,
+                "rate": [(0, 0), (120, 30), (1800, 34), (1860, 0)], "w": 170, "l": 360, "tail_length": 0.48,
+                "c1": (1.0, 0.86, 0.40), "c2": (1.0, 0.32, 0.06), "c3": (0.45, 0.04, 0.02),
+                "alpha": (225, 165, 0), "scale": (14, 9, 3),
             },
         ],
     }
@@ -187,8 +187,8 @@ def build_warlord_specs() -> dict[str, dict]:
         ],
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (80, 0.36), (420, 0.24), (733, 0.0)]},
-            {"tex_id": 1, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 1.0), (240, 1.0), (480, 0.55), (733, 0.0)]},
-            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.96), (120, 0.88), (240, 0.0), (733, 0.0)]},
+            {"tex_id": 1, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.94), (240, 0.92), (480, 0.50), (733, 0.0)]},
+            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.90), (120, 0.82), (240, 0.0), (733, 0.0)]},
         ],
         "bones": [
             {"name": "Bone_Root", "parent": None, "pivot": (0, 0, 0), "scl": [(0, 0.75), (160, 1.05), (733, 1.0)]},
@@ -212,13 +212,13 @@ def build_warlord_specs() -> dict[str, dict]:
         "ribbons": [
             {
                 "name": "Rib_OuterPlasmaBlade", "parent": 2, "pivot": (195, 0, 50),
-                "height_above": 58, "height_below": 48, "alpha": 1.0, "color": (1.0, 1.0, 1.0),
+                "height_above": 50, "height_below": 42, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
                 "rate": 80, "life": 0.28, "material_id": 1, "grav": 0.0,
                 "visibility": [(0, 1), (220, 0), (733, 0)],
             },
             {
                 "name": "Rib_InnerFlameBlade", "parent": 3, "pivot": (130, 0, 44),
-                "height_above": 46, "height_below": 38, "alpha": 0.95, "color": (1.0, 1.0, 1.0),
+                "height_above": 40, "height_below": 34, "alpha": 0.88, "color": (1.0, 1.0, 1.0),
                 "rate": 68, "life": 0.30, "material_id": 1, "grav": 10.0,
                 "visibility": [(0, 1), (220, 0), (733, 0)],
             },
@@ -228,46 +228,46 @@ def build_warlord_specs() -> dict[str, dict]:
                 # 1) Blend 4x4 轻烟衬托：点缀刀锋体积，不糊暗画面
                 "name": "Em_SlashSmoke", "parent": 3, "pivot": (130, 0, 42), "tex_id": 5,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 95, "variation": 0.45, "lat": 65, "grav": 42, "life": 0.56,
-                "rate": [(0, 52), (185, 42), (225, 0), (733, 0)], "w": 60, "l": 60, "tail_length": 0.0,
+                "speed": 95, "variation": 0.45, "lat": 65, "grav": 42, "life": 0.56, "time": 0.42,
+                "rate": [(0, 42), (185, 34), (225, 0), (733, 0)], "w": 60, "l": 60, "tail_length": 0.0,
                 "c1": (0.85, 0.55, 0.45), "c2": (0.45, 0.28, 0.28), "c3": (0.18, 0.14, 0.16),
-                "alpha": (105, 58, 0), "scale": (56, 102, 132),
+                "alpha": (102, 54, 0), "scale": (50, 92, 118),
             },
             {
-                # 2) Additive 4x4 16帧高亮卷曲血焰：远镜头依然耀眼夺目
+                # 2) Additive 4x4 16帧饱满血焰刃风
                 "name": "Em_SlashFire", "parent": 2, "pivot": (195, 0, 50), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 175, "variation": 0.42, "lat": 60, "grav": 55, "life": 0.52,
-                "rate": [(0, 380), (205, 400), (245, 0), (733, 0)], "w": 68, "l": 68, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.90), "c2": (1.0, 0.58, 0.16), "c3": (1.0, 0.18, 0.04),
-                "alpha": (255, 255, 0), "scale": (92, 165, 195),
+                "speed": 175, "variation": 0.42, "lat": 60, "grav": 55, "life": 0.52, "time": 0.44,
+                "rate": [(0, 185), (200, 175), (240, 0), (733, 0)], "w": 68, "l": 68, "tail_length": 0.0,
+                "c1": (1.0, 0.74, 0.24), "c2": (1.0, 0.30, 0.04), "c3": (0.78, 0.08, 0.02),
+                "alpha": (225, 175, 0), "scale": (68, 126, 152),
             },
             {
-                # 3) Tail 高速切向迸射白金金属火花
+                # 3) Tail 高速切向迸射金属火花
                 "name": "Em_SlashSparks", "parent": 4, "pivot": (195, 0, 50), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 640, "variation": 0.40, "lat": 48, "grav": -540, "life": 0.48,
-                "rate": [(0, 340), (195, 360), (235, 0), (733, 0)], "w": 55, "l": 55, "tail_length": 0.68,
-                "c1": (1.0, 0.98, 0.84), "c2": (1.0, 0.54, 0.12), "c3": (0.85, 0.14, 0.03),
-                "alpha": (255, 250, 0), "scale": (28, 18, 5),
+                "speed": 640, "variation": 0.40, "lat": 48, "grav": -540, "life": 0.48, "time": 0.44,
+                "rate": [(0, 185), (195, 175), (235, 0), (733, 0)], "w": 55, "l": 55, "tail_length": 0.62,
+                "c1": (1.0, 0.86, 0.42), "c2": (1.0, 0.42, 0.06), "c3": (0.80, 0.10, 0.02),
+                "alpha": (235, 185, 0), "scale": (20, 13, 4),
             },
             {
                 # 4) XYQuad 贴地瞬爆冲击波环（无几何棱边！）
                 "name": "Em_SlashShockXY", "parent": 0, "pivot": (115, 0, 18), "tex_id": 2,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 1, "cols": 1, "xy_quad": True,
-                "speed": 0, "variation": 0.1, "lat": 5, "grav": 0, "life": 0.34,
-                "rate": [(0, 0), (55, 28), (145, 0), (733, 0)], "w": 20, "l": 20, "tail_length": 0.0,
-                "c1": (1.0, 0.94, 0.68), "c2": (1.0, 0.46, 0.10), "c3": (0.85, 0.12, 0.03),
-                "alpha": (245, 185, 0), "scale": (115, 310, 410),
+                "speed": 0, "variation": 0.1, "lat": 5, "grav": 0, "life": 0.34, "time": 0.42,
+                "rate": [(0, 0), (55, 16), (140, 0), (733, 0)], "w": 20, "l": 20, "tail_length": 0.0,
+                "c1": (1.0, 0.78, 0.28), "c2": (1.0, 0.36, 0.05), "c3": (0.78, 0.10, 0.02),
+                "alpha": (210, 145, 0), "scale": (95, 250, 330),
             },
             {
                 # 5) 滞空余烬星火缓缓飘散
                 "name": "Em_SlashCinders", "parent": 2, "pivot": (195, 0, 48), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 1, "cols": 1,
-                "speed": 115, "variation": 0.50, "lat": 75, "grav": 85, "life": 0.65,
-                "rate": [(0, 95), (200, 100), (240, 0), (733, 0)], "w": 60, "l": 60, "tail_length": 0.0,
-                "c1": (1.0, 0.90, 0.52), "c2": (1.0, 0.34, 0.06), "c3": (0.50, 0.04, 0.02),
-                "alpha": (255, 210, 0), "scale": (14, 10, 3),
+                "speed": 115, "variation": 0.50, "lat": 75, "grav": 85, "life": 0.65, "time": 0.44,
+                "rate": [(0, 46), (200, 48), (240, 0), (733, 0)], "w": 60, "l": 60, "tail_length": 0.0,
+                "c1": (1.0, 0.84, 0.40), "c2": (1.0, 0.34, 0.06), "c3": (0.50, 0.04, 0.02),
+                "alpha": (225, 165, 0), "scale": (14, 9, 3),
             },
         ],
     }
@@ -303,47 +303,47 @@ def build_warlord_specs() -> dict[str, dict]:
                 # 1) XYQuad 纯柔边湍流血焰冲击气浪环
                 "name": "Em_QuakeShockXY", "parent": 0, "pivot": (0, 0, 18), "tex_id": 1,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 1, "cols": 1, "xy_quad": True,
-                "speed": 0, "variation": 0.1, "lat": 4, "grav": 0, "life": 0.44,
-                "rate": [(0, 36), (180, 20), (260, 0), (900, 0)], "w": 20, "l": 20, "tail_length": 0.0,
-                "c1": (1.0, 0.98, 0.78), "c2": (1.0, 0.48, 0.10), "c3": (0.85, 0.14, 0.03),
-                "alpha": (255, 210, 0), "scale": (95, 360, 495),
+                "speed": 0, "variation": 0.1, "lat": 4, "grav": 0, "life": 0.44, "time": 0.42,
+                "rate": [(0, 18), (150, 9), (230, 0), (900, 0)], "w": 20, "l": 20, "tail_length": 0.0,
+                "c1": (1.0, 0.78, 0.28), "c2": (1.0, 0.36, 0.05), "c3": (0.78, 0.10, 0.02),
+                "alpha": (220, 150, 0), "scale": (82, 295, 405),
             },
             {
                 # 2) Blend 4x4 轻烟冲击环（点缀轮廓，绝不糊暗地面）
                 "name": "Em_QuakeDustSmoke", "parent": 0, "pivot": (0, 0, 24), "tex_id": 4,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 310, "variation": 0.42, "lat": 82, "grav": 40, "life": 0.72,
-                "rate": [(0, 48), (170, 38), (250, 0), (900, 0)], "w": 115, "l": 115, "tail_length": 0.0,
+                "speed": 310, "variation": 0.42, "lat": 82, "grav": 40, "life": 0.72, "time": 0.42,
+                "rate": [(0, 38), (170, 30), (250, 0), (900, 0)], "w": 115, "l": 115, "tail_length": 0.0,
                 "c1": (0.90, 0.56, 0.42), "c2": (0.44, 0.28, 0.26), "c3": (0.16, 0.13, 0.15),
-                "alpha": (105, 58, 0), "scale": (62, 128, 175),
+                "alpha": (102, 54, 0), "scale": (56, 115, 158),
             },
             {
                 # 3) Additive 4x4 径向爆散滚滚熔岩火环
                 "name": "Em_QuakeFireRing", "parent": 0, "pivot": (0, 0, 24), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 360, "variation": 0.40, "lat": 80, "grav": -40, "life": 0.68,
-                "rate": [(0, 250), (260, 210), (380, 0), (900, 0)], "w": 100, "l": 100, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.88), "c2": (1.0, 0.56, 0.14), "c3": (1.0, 0.16, 0.03),
-                "alpha": (255, 255, 0), "scale": (90, 185, 220),
+                "speed": 360, "variation": 0.40, "lat": 80, "grav": -40, "life": 0.68, "time": 0.44,
+                "rate": [(0, 152), (240, 122), (360, 0), (900, 0)], "w": 100, "l": 100, "tail_length": 0.0,
+                "c1": (1.0, 0.74, 0.24), "c2": (1.0, 0.30, 0.04), "c3": (0.78, 0.08, 0.02),
+                "alpha": (225, 175, 0), "scale": (70, 142, 172),
             },
             {
                 # 4) Tail 高抛碎岩熔岩火花喷溅
                 "name": "Em_QuakeSparks", "parent": 0, "pivot": (0, 0, 30), "tex_id": 2,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 580, "variation": 0.44, "lat": 62, "grav": -660, "life": 0.62,
-                "rate": [(0, 320), (200, 290), (295, 0), (900, 0)], "w": 125, "l": 125, "tail_length": 0.68,
-                "c1": (1.0, 0.99, 0.84), "c2": (1.0, 0.50, 0.10), "c3": (0.85, 0.14, 0.03),
-                "alpha": (255, 245, 0), "scale": (28, 18, 5),
+                "speed": 580, "variation": 0.44, "lat": 62, "grav": -660, "life": 0.62, "time": 0.44,
+                "rate": [(0, 175), (200, 145), (295, 0), (900, 0)], "w": 125, "l": 125, "tail_length": 0.60,
+                "c1": (1.0, 0.86, 0.42), "c2": (1.0, 0.42, 0.06), "c3": (0.80, 0.10, 0.02),
+                "alpha": (235, 185, 0), "scale": (20, 13, 4),
             },
             {
-                # 5) 砸地瞬间白金核爆闪光
+                # 5) 砸地瞬间核心烈金点闪
                 "name": "Em_QuakeFlash", "parent": 0, "pivot": (0, 0, 38), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
                 "head_uv": (0, 3, 1), "head_decay_uv": (4, 7, 1),
-                "speed": 15, "variation": 0.1, "lat": 10, "grav": 0, "life": 0.28,
-                "rate": [(0, 48), (110, 0), (900, 0)], "w": 20, "l": 20, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.95), "c2": (1.0, 0.80, 0.36), "c3": (1.0, 0.24, 0.04),
-                "alpha": (255, 235, 0), "scale": (145, 315, 75),
+                "speed": 15, "variation": 0.1, "lat": 10, "grav": 0, "life": 0.25, "time": 0.34,
+                "rate": [(0, 18), (95, 0), (900, 0)], "w": 20, "l": 20, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.38), "c2": (1.0, 0.56, 0.14), "c3": (0.82, 0.16, 0.03),
+                "alpha": (205, 115, 0), "scale": (80, 190, 50),
             },
         ],
     }
@@ -365,7 +365,7 @@ def build_warlord_specs() -> dict[str, dict]:
         ],
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (66, 0.42), (760, 0.30), (1166, 0.0)]},
-            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 1.0), (580, 0.96), (960, 0.0), (1166, 0.0)]},
+            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.94), (580, 0.88), (960, 0.0), (1166, 0.0)]},
         ],
         "bones": [
             {"name": "Bone_Root", "parent": None, "pivot": (0, 0, 0), "scl": [(0, 0.35), (180, 1.08), (800, 1.04), (1166, 0.85)]},
@@ -386,13 +386,13 @@ def build_warlord_specs() -> dict[str, dict]:
         "ribbons": [
             {
                 "name": "Rib_MagmaHelixA", "parent": 2, "pivot": (135, 0, 18),
-                "height_above": 42, "height_below": 42, "alpha": 1.0, "color": (1.0, 1.0, 1.0),
+                "height_above": 37, "height_below": 37, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
                 "rate": 56, "life": 0.44, "material_id": 1, "grav": 40.0,
                 "visibility": [(0, 1), (620, 0), (1166, 0)],
             },
             {
                 "name": "Rib_MagmaHelixB", "parent": 3, "pivot": (-135, 0, 18),
-                "height_above": 42, "height_below": 42, "alpha": 1.0, "color": (1.0, 1.0, 1.0),
+                "height_above": 37, "height_below": 37, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
                 "rate": 56, "life": 0.44, "material_id": 1, "grav": 40.0,
                 "visibility": [(0, 1), (620, 0), (1166, 0)],
             },
@@ -402,56 +402,56 @@ def build_warlord_specs() -> dict[str, dict]:
                 # 1) XYQuad 贴地双重扩张裂地震波
                 "name": "Em_CataShockXY", "parent": 0, "pivot": (0, 0, 18), "tex_id": 1,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 1, "cols": 1, "xy_quad": True,
-                "speed": 0, "variation": 0.1, "lat": 4, "grav": 0, "life": 0.48,
-                "rate": [(0, 40), (260, 26), (480, 0), (1166, 0)], "w": 24, "l": 24, "tail_length": 0.0,
-                "c1": (1.0, 0.98, 0.80), "c2": (1.0, 0.52, 0.12), "c3": (0.90, 0.16, 0.03),
-                "alpha": (255, 225, 0), "scale": (105, 395, 550),
+                "speed": 0, "variation": 0.1, "lat": 4, "grav": 0, "life": 0.48, "time": 0.42,
+                "rate": [(0, 20), (220, 11), (380, 0), (1166, 0)], "w": 24, "l": 24, "tail_length": 0.0,
+                "c1": (1.0, 0.78, 0.28), "c2": (1.0, 0.36, 0.05), "c3": (0.78, 0.10, 0.02),
+                "alpha": (220, 150, 0), "scale": (90, 325, 450),
             },
             {
                 # 2) Blend 4x4 轻透火山暗烟云（仅做体积对比衬托，绝不遮盖烈焰！）
                 "name": "Em_CataDarkSmoke", "parent": 0, "pivot": (0, 0, 28), "tex_id": 5,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 245, "variation": 0.45, "lat": 68, "grav": 58, "life": 0.82,
-                "rate": [(0, 58), (280, 42), (420, 0), (1166, 0)], "w": 135, "l": 135, "tail_length": 0.0,
+                "speed": 245, "variation": 0.45, "lat": 68, "grav": 58, "life": 0.82, "time": 0.42,
+                "rate": [(0, 46), (280, 32), (420, 0), (1166, 0)], "w": 135, "l": 135, "tail_length": 0.0,
                 "c1": (0.95, 0.58, 0.42), "c2": (0.48, 0.28, 0.26), "c3": (0.16, 0.13, 0.15),
-                "alpha": (108, 62, 0), "scale": (68, 138, 185),
+                "alpha": (102, 54, 0), "scale": (61, 124, 166),
             },
             {
-                # 3) Additive 4x4 冲天熔岩火柱喷流（高能持续喷涌，远镜头极度耀眼！）
+                # 3) Additive 4x4 冲天熔岩火柱喷流
                 "name": "Em_CataGeyser", "parent": 0, "pivot": (0, 0, 24), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 580, "variation": 0.38, "lat": 22, "grav": -220, "life": 0.78,
-                "rate": [(0, 260), (480, 230), (640, 0), (1166, 0)], "w": 96, "l": 96, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.90), "c2": (1.0, 0.60, 0.14), "c3": (1.0, 0.18, 0.04),
-                "alpha": (255, 255, 0), "scale": (102, 215, 255),
+                "speed": 580, "variation": 0.38, "lat": 22, "grav": -220, "life": 0.78, "time": 0.44,
+                "rate": [(0, 160), (460, 134), (620, 0), (1166, 0)], "w": 96, "l": 96, "tail_length": 0.0,
+                "c1": (1.0, 0.74, 0.24), "c2": (1.0, 0.30, 0.04), "c3": (0.78, 0.08, 0.02),
+                "alpha": (225, 175, 0), "scale": (74, 160, 195),
             },
             {
                 # 4) Additive 4x4 贴地径向外爆滚滚火浪
                 "name": "Em_CataRadialBlast", "parent": 0, "pivot": (0, 0, 26), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 395, "variation": 0.40, "lat": 84, "grav": -50, "life": 0.68,
-                "rate": [(0, 230), (400, 195), (540, 0), (1166, 0)], "w": 115, "l": 115, "tail_length": 0.0,
-                "c1": (1.0, 0.98, 0.84), "c2": (1.0, 0.54, 0.12), "c3": (1.0, 0.16, 0.03),
-                "alpha": (255, 255, 0), "scale": (96, 195, 230),
+                "speed": 395, "variation": 0.40, "lat": 84, "grav": -50, "life": 0.68, "time": 0.44,
+                "rate": [(0, 135), (380, 110), (520, 0), (1166, 0)], "w": 115, "l": 115, "tail_length": 0.0,
+                "c1": (1.0, 0.72, 0.22), "c2": (0.98, 0.28, 0.04), "c3": (0.74, 0.08, 0.02),
+                "alpha": (210, 155, 0), "scale": (70, 146, 178),
             },
             {
                 # 5) Tail 高速喷泉式熔岩火花雨
                 "name": "Em_CataSparks", "parent": 0, "pivot": (0, 0, 38), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 740, "variation": 0.42, "lat": 52, "grav": -650, "life": 0.72,
-                "rate": [(0, 380), (400, 320), (540, 0), (1166, 0)], "w": 150, "l": 150, "tail_length": 0.72,
-                "c1": (1.0, 0.99, 0.86), "c2": (1.0, 0.52, 0.12), "c3": (0.85, 0.14, 0.03),
-                "alpha": (255, 245, 0), "scale": (34, 22, 6),
+                "speed": 740, "variation": 0.42, "lat": 52, "grav": -650, "life": 0.72, "time": 0.44,
+                "rate": [(0, 205), (400, 165), (540, 0), (1166, 0)], "w": 150, "l": 150, "tail_length": 0.62,
+                "c1": (1.0, 0.86, 0.42), "c2": (1.0, 0.42, 0.06), "c3": (0.80, 0.10, 0.02),
+                "alpha": (235, 185, 0), "scale": (22, 14, 4),
             },
             {
-                # 6) 爆发核心白金烈阳爆闪
+                # 6) 爆发核心烈金点闪
                 "name": "Em_CataCoreFlash", "parent": 0, "pivot": (0, 0, 44), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
                 "head_uv": (0, 3, 1), "head_decay_uv": (4, 7, 1),
-                "speed": 20, "variation": 0.1, "lat": 12, "grav": 0, "life": 0.30,
-                "rate": [(0, 52), (240, 28), (340, 0), (1166, 0)], "w": 24, "l": 24, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.95), "c2": (1.0, 0.82, 0.38), "c3": (1.0, 0.24, 0.04),
-                "alpha": (255, 240, 0), "scale": (175, 360, 95),
+                "speed": 20, "variation": 0.1, "lat": 12, "grav": 0, "life": 0.25, "time": 0.34,
+                "rate": [(0, 20), (105, 9), (145, 0), (1166, 0)], "w": 24, "l": 24, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.38), "c2": (1.0, 0.56, 0.14), "c3": (0.82, 0.16, 0.03),
+                "alpha": (205, 115, 0), "scale": (92, 220, 58),
             },
         ],
     }
@@ -472,8 +472,8 @@ def build_warlord_specs() -> dict[str, dict]:
         ],
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (160, 0.52), (1600, 0.52), (1900, 0.0)]},
-            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.0), (140, 0.64), (1600, 0.64), (1900, 0.0)]},
-            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.0), (140, 0.92), (1600, 0.92), (1900, 0.0)]},
+            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.0), (140, 0.62), (1600, 0.62), (1900, 0.0)]},
+            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.0), (140, 0.88), (1600, 0.88), (1900, 0.0)]},
         ],
         "bones": [
             {
@@ -496,13 +496,13 @@ def build_warlord_specs() -> dict[str, dict]:
         "ribbons": [
             {
                 "name": "Rib_BloodAuraA", "parent": 2, "pivot": (96, 0, 42),
-                "height_above": 18, "height_below": 16, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
+                "height_above": 16, "height_below": 14, "alpha": 0.88, "color": (1.0, 1.0, 1.0),
                 "rate": 46, "life": 0.36, "material_id": 2, "grav": 42.0,
                 "visibility": [(0, 1), (1620, 0), (1900, 0)],
             },
             {
                 "name": "Rib_BloodAuraB", "parent": 3, "pivot": (-96, 0, 70),
-                "height_above": 18, "height_below": 16, "alpha": 0.88, "color": (1.0, 1.0, 1.0),
+                "height_above": 16, "height_below": 14, "alpha": 0.86, "color": (1.0, 1.0, 1.0),
                 "rate": 46, "life": 0.36, "material_id": 2, "grav": 42.0,
                 "visibility": [(0, 1), (1620, 0), (1900, 0)],
             },
@@ -511,26 +511,26 @@ def build_warlord_specs() -> dict[str, dict]:
             {
                 "name": "Em_BloodSmoke", "parent": 0, "pivot": (0, 0, 26), "tex_id": 5,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 70, "variation": 0.40, "lat": 36, "grav": 68, "life": 0.68,
-                "rate": [(0, 0), (133, 24), (1600, 26), (1680, 0)], "w": 100, "l": 100, "tail_length": 0.0,
+                "speed": 70, "variation": 0.40, "lat": 36, "grav": 68, "life": 0.68, "time": 0.42,
+                "rate": [(0, 0), (133, 20), (1600, 22), (1680, 0)], "w": 100, "l": 100, "tail_length": 0.0,
                 "c1": (0.85, 0.38, 0.34), "c2": (0.36, 0.18, 0.18), "c3": (0.14, 0.10, 0.12),
-                "alpha": (95, 52, 0), "scale": (46, 82, 112),
+                "alpha": (102, 54, 0), "scale": (41, 74, 100),
             },
             {
                 "name": "Em_BloodAuraMist", "parent": 0, "pivot": (0, 0, 28), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 125, "variation": 0.38, "lat": 30, "grav": 115, "life": 0.62,
-                "rate": [(0, 0), (133, 52), (1600, 56), (1680, 0)], "w": 96, "l": 96, "tail_length": 0.0,
-                "c1": (1.0, 0.90, 0.52), "c2": (1.0, 0.36, 0.08), "c3": (0.95, 0.12, 0.03),
-                "alpha": (255, 240, 0), "scale": (52, 86, 40),
+                "speed": 125, "variation": 0.38, "lat": 30, "grav": 115, "life": 0.62, "time": 0.44,
+                "rate": [(0, 0), (133, 38), (1600, 42), (1680, 0)], "w": 96, "l": 96, "tail_length": 0.0,
+                "c1": (1.0, 0.74, 0.24), "c2": (1.0, 0.30, 0.04), "c3": (0.78, 0.08, 0.02),
+                "alpha": (195, 145, 0), "scale": (42, 70, 32),
             },
             {
                 "name": "Em_BloodRiseSparks", "parent": 0, "pivot": (0, 0, 26), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 230, "variation": 0.35, "lat": 24, "grav": 145, "life": 0.60,
-                "rate": [(0, 0), (133, 46), (1600, 50), (1680, 0)], "w": 110, "l": 110, "tail_length": 0.56,
-                "c1": (1.0, 0.88, 0.54), "c2": (0.98, 0.18, 0.06), "c3": (0.42, 0.02, 0.02),
-                "alpha": (250, 210, 0), "scale": (18, 12, 4),
+                "speed": 230, "variation": 0.35, "lat": 24, "grav": 145, "life": 0.60, "time": 0.44,
+                "rate": [(0, 0), (133, 34), (1600, 38), (1680, 0)], "w": 110, "l": 110, "tail_length": 0.54,
+                "c1": (1.0, 0.84, 0.40), "c2": (0.98, 0.18, 0.06), "c3": (0.42, 0.02, 0.02),
+                "alpha": (225, 165, 0), "scale": (15, 10, 3),
             },
         ],
     }

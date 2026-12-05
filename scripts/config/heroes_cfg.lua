@@ -152,6 +152,22 @@ HeroesCfg.heroSelect = {
             passiveIcon = [[dragonknight\icons\PASBTNDragonBloodFurnace.blp]],
             specWidget = "dragonknight",
         },
+        {
+            id = "H007",
+            name = "逐风游侠·希尔维娅",
+            tag = "敏捷 · 远程箭雨 · 穿刺风筝",
+            primary = "agi",
+            icon = [[ReplaceableTextures\CommandButtons\BTNBansheeRanger.blp]],
+            desc = "650码远程敏捷射手：普攻叠追风箭意并每3箭齐射标印，Q穿云裂箭、W霜风箭雨、E逐风后跃获分裂箭，R星陨万箭。",
+            attrs = { str = 16, agi = 30, int = 16 },
+            stats = { maxHp = 820, maxMana = 300, damage = 40, armor = 4, moveSpeed = 325 },
+            skills = { q = "A041", w = "A042", e = "A043", r = "A044" },
+            passive = "A045",
+            passiveKey = "ranger",
+            passiveName = "追风箭意",
+            passiveIcon = [[ReplaceableTextures\PassiveButtons\PASBTNEvasion.blp]],
+            specWidget = "ranger",
+        },
     },
 }
 

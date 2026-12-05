@@ -460,23 +460,23 @@ local function releaseCharge(caster, reason)
     end)
 
     -- 表现随档位显著强化（缩放、沿锁定方向推进、2/3 档追加走廊裂地连爆）
-    local arcScale = 0.92 + ratio * 0.65
+    local arcScale = 0.88 + ratio * 0.54
     local fxDist = length * 0.40
     local ax, ay = ox + dx * fxDist, oy + dy * fxDist
     Bridge.Effect.timed(VFX.cleaveArc, ax, ay, 0.72, { scale = arcScale, yawDeg = yawDeg }, { core = true })
     if tier >= 2 then
         Bridge.Effect.timed(VFX.warStomp, ox + dx * (length * 0.52), oy + dy * (length * 0.52),
-            0.85, 1.05 + ratio * 0.45, { core = true })
+            0.85, 0.98 + ratio * 0.38, { core = true })
         Bridge.Effect.timed(VFX.fireExplode, ox + dx * (length * 0.34), oy + dy * (length * 0.34),
-            0.60, 0.90 + ratio * 0.30, { core = true })
+            0.60, 0.78 + ratio * 0.26, { core = true })
     end
     if tier >= 3 then
         local ex, ey = ox + dx * (length * 0.66), oy + dy * (length * 0.66)
-        Bridge.Effect.timed(VFX.cataclysm, ex, ey, 1.20, { scale = 1.32, yawDeg = yawDeg }, { core = true })
-        Bridge.Effect.timed(VFX.quakeRing, ex, ey, 0.92, 1.40, { core = true })
+        Bridge.Effect.timed(VFX.cataclysm, ex, ey, 1.20, { scale = 1.20, yawDeg = yawDeg }, { core = true })
+        Bridge.Effect.timed(VFX.quakeRing, ex, ey, 0.92, 1.24, { core = true })
         Bridge.Timer.after(0.08, function()
             if not isGameEnded() then
-                Bridge.Effect.timed(VFX.fireExplode, ox + dx * (length * 0.84), oy + dy * (length * 0.84), 0.75, 1.25, { core = true })
+                Bridge.Effect.timed(VFX.fireExplode, ox + dx * (length * 0.84), oy + dy * (length * 0.84), 0.75, 1.02, { core = true })
             end
         end)
         playSfxLayers({
@@ -538,8 +538,8 @@ local function releaseCharge(caster, reason)
                 return
             end
             local cx, cy = ox + dx * (length * 0.65), oy + dy * (length * 0.65)
-            Bridge.Effect.timed(VFX.quakeRing, cx, cy, 0.85, 1.20, { core = true })
-            Bridge.Effect.timed(VFX.fireExplode, cx, cy, 0.85, 1.40, { core = true })
+            Bridge.Effect.timed(VFX.quakeRing, cx, cy, 0.85, 1.08, { core = true })
+            Bridge.Effect.timed(VFX.fireExplode, cx, cy, 0.85, 1.08, { core = true })
             playSfxLayers({
                 { path = SFX.quake,       volume = 104, pitch = 0.94, cd = 0.08 },
                 { path = SFX.flameImpact, volume = 96,  pitch = 0.98, cd = 0.08 },
@@ -549,7 +549,7 @@ local function releaseCharge(caster, reason)
                 Damage.fire {
                     source = caster, target = afterHits[i],
                     amount = afterDmg, type = Damage.TYPE_MAGIC,
-                    element = "fire", isSecondary = true,
+                    element = "fire", isSecondary = true, isSkill = true,
                 }
             end
         end)
@@ -752,9 +752,9 @@ function Warlord.castW(caster, tx, ty)
             -- 落地归零高度并引爆碎甲震地
             _leapState[caster] = nil
             safeSetFlyHeight(caster, 0, 0)
-            Bridge.Effect.timed(VFX.quakeRing, ex, ey, 0.95, 1.28, { core = true })
-            Bridge.Effect.timed(VFX.warStomp, ex, ey, 0.90, 1.45, { core = true })
-            Bridge.Effect.timed(VFX.fireExplode, ex, ey, 0.70, 1.10, { core = true })
+            Bridge.Effect.timed(VFX.quakeRing, ex, ey, 0.95, 1.18, { core = true })
+            Bridge.Effect.timed(VFX.warStomp, ex, ey, 0.90, 1.30, { core = true })
+            Bridge.Effect.timed(VFX.fireExplode, ex, ey, 0.70, 0.90, { core = true })
             playSfxLayers({
                 { path = SFX.slam,  volume = 112, pitch = 0.94, cd = 0.08 },
                 { path = SFX.quake, volume = 92,  pitch = 0.98, cd = 0.08 },
@@ -816,8 +816,8 @@ function Warlord.castE(caster)
     local shieldVal = math.floor(spend * e.shieldMult + e.shieldBase + lv * e.shieldPerLv + strVal * e.shieldPerStr)
     local hx, hy = Bridge.Unit.getXY(caster)
     pcall(Bridge.Unit.setAnimation, caster, "stand victory")
-    Bridge.Effect.timed(VFX.quakeRing, hx, hy, 0.72, 0.92, { core = true })
-    Bridge.Effect.timed(VFX.warStomp, hx, hy, 0.75, 1.25, { core = true })
+    Bridge.Effect.timed(VFX.quakeRing, hx, hy, 0.72, 0.86, { core = true })
+    Bridge.Effect.timed(VFX.warStomp, hx, hy, 0.75, 1.10, { core = true })
     Bridge.Effect.floatText(string.format("燃血战体 +%d盾!", shieldVal), hx, hy, {
         r = 255, g = 95, b = 80, size = 0.026, z = 66,
     })
@@ -947,14 +947,14 @@ function Warlord.castR(caster, tx, ty)
 
             local yawShift = (stepIdx == 1 and -14) or (stepIdx == 2 and 14) or 0
             Bridge.Effect.timed(VFX.cleaveArc, nx + dx * (len * 0.40), ny + dy * (len * 0.40),
-                0.78, { scale = 1.00 + stepIdx * 0.30, yawDeg = yawDeg + yawShift }, { core = true })
+                0.78, { scale = 0.94 + stepIdx * 0.24, yawDeg = yawDeg + yawShift }, { core = true })
             if stepIdx == 1 then
                 playSfxLayers({
                     { path = SFX.cleave,      volume = 108, pitch = 1.02, cd = 0.05 },
                     { path = SFX.cleaveSteel, volume = 90,  pitch = 1.04, cd = 0.05 },
                 }, nx, ny, 75)
             elseif stepIdx == 2 then
-                Bridge.Effect.timed(VFX.fireExplode, nx + dx * (len * 0.52), ny + dy * (len * 0.52), 0.70, 1.18, { core = true })
+                Bridge.Effect.timed(VFX.fireExplode, nx + dx * (len * 0.52), ny + dy * (len * 0.52), 0.70, 0.96, { core = true })
                 playSfxLayers({
                     { path = SFX.cleave,      volume = 110, pitch = 0.94, cd = 0.05 },
                     { path = SFX.shockwave,   volume = 96,  pitch = 0.98, cd = 0.05 },
@@ -962,7 +962,7 @@ function Warlord.castR(caster, tx, ty)
                 }, nx, ny, 75)
             else
                 Bridge.Effect.timed(VFX.cleaveArc, nx + dx * (len * 0.42), ny + dy * (len * 0.42),
-                    0.78, { scale = 1.55, yawDeg = yawDeg + 22 }, { core = true })
+                    0.78, { scale = 1.35, yawDeg = yawDeg + 22 }, { core = true })
                 playSfxLayers({
                     { path = SFX.slam,        volume = 114, pitch = 0.88, cd = 0.05 },
                     { path = SFX.cataclysm,   volume = 106, pitch = 0.94, delay = 0.04, cd = 0.05 },
@@ -979,13 +979,13 @@ function Warlord.castR(caster, tx, ty)
             end
             if stepIdx == 3 then
                 local txEnd, tyEnd = nx + dx * (len * 0.45), ny + dy * (len * 0.45)
-                Bridge.Effect.timed(VFX.cataclysm, txEnd, tyEnd, 1.28, { scale = 1.55, yawDeg = yawDeg }, { core = true })
-                Bridge.Effect.timed(VFX.quakeRing, txEnd, tyEnd, 1.05, 1.55, { core = true })
+                Bridge.Effect.timed(VFX.cataclysm, txEnd, tyEnd, 1.28, { scale = 1.35, yawDeg = yawDeg }, { core = true })
+                Bridge.Effect.timed(VFX.quakeRing, txEnd, tyEnd, 1.05, 1.35, { core = true })
                 -- 终段三向爆裂火环增强天崩视觉张力
                 local perpX, perpY = -dy, dx
-                Bridge.Effect.timed(VFX.fireExplode, txEnd + perpX * 135, tyEnd + perpY * 135, 0.72, 1.15)
-                Bridge.Effect.timed(VFX.fireExplode, txEnd - perpX * 135, tyEnd - perpY * 135, 0.72, 1.15)
-                Bridge.Effect.timed(VFX.fireExplode, txEnd + dx * 155, tyEnd + dy * 155, 0.78, 1.28, { core = true })
+                Bridge.Effect.timed(VFX.fireExplode, txEnd + perpX * 135, tyEnd + perpY * 135, 0.72, 0.92)
+                Bridge.Effect.timed(VFX.fireExplode, txEnd - perpX * 135, tyEnd - perpY * 135, 0.72, 0.92)
+                Bridge.Effect.timed(VFX.fireExplode, txEnd + dx * 155, tyEnd + dy * 155, 0.78, 1.05, { core = true })
                 local circleHits = enumEnemiesSorted(owner, txEnd, tyEnd, r.finaleRadius)
                 for i = 1, #circleHits do
                     if not seen[circleHits[i]] then

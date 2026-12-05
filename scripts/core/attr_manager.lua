@@ -31,7 +31,7 @@ local _preRecalcHooks = {}
 local DEFAULT_KEYS = {
     "str", "agi", "int",
     "hp", "dmg", "armor", "spd",
-    "crit", "critDmg", "spellCrit", "spellCritDmg",
+    "crit", "critDmg", "spellCrit", "spellCritDmg", "spellAmp",
     "leech", "thorn", "regen", "cdr",
     "cleave", "split",
     "hpPct", "dmgPct", "armorPct", "spdPct",

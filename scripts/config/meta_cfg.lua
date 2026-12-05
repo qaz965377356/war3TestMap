@@ -9,7 +9,7 @@ return {
     schema = {
         clears = { type = "int", default = 0, min = 0, max = 50 },
         highestDiff = { type = "int", default = 0, min = 0, max = 4 },
-        heroMask = { type = "int", default = 0, min = 0, max = 511 },
+        heroMask = { type = "int", default = 0, min = 0, max = 1023 },
         bestEndless = { type = "int", default = 0, min = 0, max = 999 },
     },
     milestones = {

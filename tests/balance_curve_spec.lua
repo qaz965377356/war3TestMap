@@ -145,6 +145,16 @@ local function makeWorld(users)
             end,
             baseDamageState = function() return 18 end,
             setBaseDamage = function(u, v) u.dmg = v end,
+            damage = function(_, target, amt)
+                if target ~= nil then
+                    target.hp = math.max(0, (target.hp or 0) - (amt or 0))
+                end
+            end,
+            damageTrue = function(_, target, amt)
+                if target ~= nil then
+                    target.hp = math.max(0, (target.hp or 0) - (amt or 0))
+                end
+            end,
             getMoveSpeed = function(u) return u.spd end,
             setMoveSpeed = function(u, v) u.spd = v end,
             setStats = function(u, s)
@@ -482,6 +492,49 @@ spec("NB6: devouring set items with empty native 6 slots preserves 2/3-piece set
     Equipment.acquireNative(0, "w8")
     local setsAfter = Equipment.getActiveSets(0)
     eq(setsAfter.warlord.count, 3, "duplicate w8 in native does not exceed 3")
+end)
+
+spec("NB7: late-game skill scaling & spellAmp lift 25-min skill damage without altering early baseline or native attacks", function()
+    local w = makeWorld({ 0 })
+    local Bridge = w.load("bridge.engine_bridge")
+    local Defense = w.load("modules.defense")
+    local Equipment = w.load("modules.equip_system")
+    local Hero = w.load("modules.hero_system")
+    local Damage = w.load("core.damage_pipeline")
+    local AttrManager = w.load("core.attr_manager")
+    Defense.init()
+    Equipment.init()
+    Damage.configure({
+        baseCritDamage = 180,
+        skillScaling = { enabled = true, apBaseline = 120, apDivisor = 300, lvPivot = 6, lvPer = 0.08 },
+    })
+
+    local hero = Hero.createForPlayer(0, { id = "H005", name = "DK", primary = "int", stats = { maxHp = 920 } })
+    local foe = Bridge.Unit.create(11, "ugho", 100, 0)
+    foe.maxHp = 999999
+    foe.hp = 999999
+
+    -- 1) 前期基线：Lv3 / AP=60 / spellAmp=0 => 技能倍率严格 1.0x
+    w.heroLevels[hero] = 3
+    Bridge.Unit.setBaseDamage(hero, 57.5) -- +2.5 = 60 AP
+    local dealtEarly = Damage.fire { source = hero, target = foe, amount = 200, type = Damage.TYPE_MAGIC }
+    eq(math.floor(dealtEarly + 0.5), 200, "early game skill damage stays at 1.0x baseline")
+
+    -- 2) 25 分钟后期：Lv22 / AP=1320 / spellAmp=80% / spellCrit=100%
+    -- growthMult = 1 + (1320-120)/300 + (22-6)*0.08 = 1 + 4 + 1.28 = 6.28
+    -- ampMult = 1.80; auto spellCrit (180%) => 200 * 6.28 * 1.80 * 1.80 = 4069.44
+    w.heroLevels[hero] = 22
+    AttrManager.setSource(0, "test_late", { spellAmp = 80, spellCrit = 100 })
+    AttrManager.recalc(0)
+    Bridge.Unit.setBaseDamage(hero, 1317.5) -- +2.5 = 1320 AP
+    local dealtLate = Damage.fire { source = hero, target = foe, amount = 200, type = Damage.TYPE_MAGIC }
+    assert(dealtLate > 4000 and dealtLate < 4150, "late-game skill damage scales ~20x with AP+Lv+spellAmp+autoSpellCrit")
+
+    -- 3) 普攻派生伤害 (fromNativeAttack) 不受 skillScaling / spellAmp 重复放大
+    local dealtNativeDerived = Damage.fire {
+        source = hero, target = foe, amount = 200, type = Damage.TYPE_PHYSICAL, fromNativeAttack = true,
+    }
+    eq(math.floor(dealtNativeDerived + 0.5), 200, "fromNativeAttack bypasses skillScaling and spellAmp")
 end)
 
 print(string.format("\nbalance_curve_spec: %d passed, %d failed", passed, failed))

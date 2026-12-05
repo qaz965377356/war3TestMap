@@ -469,6 +469,7 @@ local function scoreStatsTable(s)
         + (s.critDmg or 0) * 0.4
         + (s.spellCrit or 0) * 2
         + (s.spellCritDmg or 0) * 0.4
+        + (s.spellAmp or 0) * 2.5
         + (s.cdr or 0) * 4
         + (s.leech or 0) * 3
         + (s.thorn or 0) * 1.2
@@ -847,7 +848,7 @@ end
 -- 属性键全集（装备 stats 键与源追踪池汇总形状一致）
 local STAT_KEYS = {
     "str", "agi", "int", "hp", "dmg", "armor", "spd",
-    "crit", "critDmg", "spellCrit", "spellCritDmg",
+    "crit", "critDmg", "spellCrit", "spellCritDmg", "spellAmp",
     "leech", "thorn", "regen", "cdr", "cleave", "split",
 }
 
@@ -2230,9 +2231,9 @@ local function entryAffixValue(entry)
     return total
 end
 
----统计材料多数部位类别（3 件中有 ≥2 件同部位时返回该部位，用于定向合成保底）
+---统计材料多数部位类别（3 件中有 ≥2 件同部位时返回该部位及最大同部位件数）
 ---@param picked table[]
----@return string|nil
+---@return string|nil, integer
 local function majoritySlotOf(picked)
     local counts = {}
     local slotsOrder = {}
@@ -2246,13 +2247,91 @@ local function majoritySlotOf(picked)
             counts[s] = counts[s] + 1
         end
     end
+    local bestSlot, bestCnt = nil, 0
     for i = 1, #slotsOrder do
         local s = slotsOrder[i]
-        if counts[s] >= 2 then
-            return s
+        if counts[s] > bestCnt then
+            bestSlot = s
+            bestCnt = counts[s]
         end
     end
-    return nil
+    if bestCnt >= 2 then
+        return bestSlot, bestCnt
+    end
+    return nil, bestCnt
+end
+
+---汇总玩家当前已持有与已吞噬的装备 ID（用于合成智能防重）
+---@param p player
+---@return table<string, boolean>
+local function collectOwnedItemIds(p)
+    local owned = {}
+    local natives = Equipment.getNativeItems(p)
+    for i = 1, #natives do
+        if natives[i].cfg ~= nil then
+            owned[natives[i].cfg.id] = true
+        end
+    end
+    local bag = Equipment.getBagItems(p)
+    for i = 1, #bag do
+        local id = entryId(bag[i])
+        if id ~= nil then
+            owned[id] = true
+        end
+    end
+    local col = Equipment.getCollection(p)
+    for i = 1, #col do
+        local id = entryId(col[i])
+        if id ~= nil then
+            owned[id] = true
+        end
+    end
+    return owned
+end
+
+---为三合一选择产出装备：兼顾同部位定向与高阶单部位防重复死循环
+---@param p player
+---@param picked table[]
+---@param chosenRarity integer
+---@param outputRarity integer
+---@return table|nil cfg, string|nil usedPreferSlot
+local function pickSynthOutput(p, picked, chosenRarity, outputRarity)
+    local preferSlot, slotCount = majoritySlotOf(picked)
+    local allPool = EquipConfig.getItemsByRarity(outputRarity)
+    if #allPool == 0 then
+        return nil, nil
+    end
+    local matched = preferSlot ~= nil and EquipConfig.getItemsByRarity(outputRarity, preferSlot) or {}
+    local owned = collectOwnedItemIds(p)
+
+    local usePrefer = preferSlot
+    local candPool = allPool
+    if preferSlot ~= nil and #matched > 0 then
+        -- 传说→暗金单部位池只有 1 件（如 c4 永恒守誓铠甲），或 2+1 混合且唯一目标已持有时，自动放宽全池破除循环
+        if chosenRarity >= 5 and #matched <= 1 then
+            usePrefer = nil
+        elseif slotCount == 2 and #matched == 1 and owned[matched[1].id] then
+            usePrefer = nil
+        else
+            candPool = matched
+        end
+    else
+        usePrefer = nil
+    end
+
+    -- 同池有多种产出时，优先抽取尚未持有的装备，避免连续重复同件
+    if #candPool > 1 then
+        local unowned = {}
+        for i = 1, #candPool do
+            if not owned[candPool[i].id] then
+                unowned[#unowned + 1] = candPool[i]
+            end
+        end
+        if #unowned > 0 then
+            candPool = unowned
+        end
+    end
+    return candPool[math.random(#candPool)], usePrefer
 end
 
 ---跨栏可合成预览（供面板按钮显示，如 "普通→优秀"；只计未锁定、非暗金装备）
@@ -2410,13 +2489,11 @@ function Equipment.synthesizeAny(p, targetRarity)
         end
     end
 
-    local preferSlot = majoritySlotOf(picked)
     local outputRarity = math.min(5, chosenRarity + 1)
-    local pool = EquipConfig.getItemsByRarity(outputRarity, preferSlot)
-    if #pool == 0 then
+    local newCfg, preferSlot = pickSynthOutput(p, picked, chosenRarity, outputRarity)
+    if newCfg == nil then
         return false
     end
-    local newCfg = pool[math.random(#pool)]
 
     -- 先移除背包材料（倒序索引防漂移），再移除原生材料
     table.sort(bagIndices, function(a, b) return a > b end)
@@ -2529,13 +2606,11 @@ function Equipment.synthesize(p, slotsCsv)
         Bridge.Player.msg(p, Bridge.Util.colorText("ff9933", "暗金装备无法继续合成。"), 4)
         return false
     end
-    local preferSlot = majoritySlotOf(picked)
     local outputRarity = math.min(5, sourceRarity + 1)
-    local pool = EquipConfig.getItemsByRarity(outputRarity, preferSlot)
-    if #pool == 0 then
+    local newCfg = pickSynthOutput(p, picked, sourceRarity, outputRarity)
+    if newCfg == nil then
         return false
     end
-    local newCfg = pool[math.random(#pool)]
     for i = 1, #picked do
         removeItemFromHero(hero, picked[i].item)
     end
@@ -2549,28 +2624,6 @@ function Equipment.synthesize(p, slotsCsv)
             playerName(p), EquipConfig.rarities[sourceRarity] ~= nil and EquipConfig.rarities[sourceRarity].name or "装备",
             newCfg.name)), 6)
     return newEntry ~= nil
-end
-
----连续跨栏 3 合 1（直到材料不足 3 件，上限 30 次；UX9）
----@param p player
----@return integer synthesizedCount
-function Equipment.synthesizeAll(p)
-    if p == nil or Defense.state.isGameOver then
-        return 0
-    end
-    local count = 0
-    for _ = 1, 30 do
-        if Equipment.synthesizeAny(p) then
-            count = count + 1
-        else
-            break
-        end
-    end
-    if count > 0 then
-        Bridge.Player.msg(p, Bridge.Util.colorText("66ff66",
-            string.format("连续合成完成，本次共合成 %d 次！", count)), 5)
-    end
-    return count
 end
 
 ---备用背包一键合成（转发至跨栏合成，优先消耗备用背包材料、继承星级与定向类别）
@@ -3027,6 +3080,7 @@ function Equipment.buildStatDesc(cfg)
     if s.critDmg then parts[#parts + 1] = "物暴伤+" .. s.critDmg .. "%" end
     if s.spellCrit then parts[#parts + 1] = "法暴+" .. s.spellCrit .. "%" end
     if s.spellCritDmg then parts[#parts + 1] = "法暴伤+" .. s.spellCritDmg .. "%" end
+    if s.spellAmp then parts[#parts + 1] = "技能增伤+" .. s.spellAmp .. "%" end
     if s.cdr then parts[#parts + 1] = "冷却-" .. s.cdr .. "%" end
     if s.leech then parts[#parts + 1] = "吸血+" .. s.leech .. "%" end
     if s.thorn then parts[#parts + 1] = "反伤+" .. s.thorn end

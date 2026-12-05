@@ -110,7 +110,7 @@ end
 ---@param idx integer 选项序号
 ---@param option table 英雄配置
 local function createCard(parent, idx, option)
-    local cardW, cardH = 0.188, 0.080
+    local cardW, cardH = 0.166, 0.080
     local box = UiKit.CreateBox({
         name = "hero_pick_card_" .. idx,
         parent = parent,
@@ -126,18 +126,18 @@ local function createCard(parent, idx, option)
     local iconBox = UiKit.CreateBox({
         name = "hero_pick_icon_box_" .. idx,
         parent = box.root,
-        w = 0.046,
-        h = 0.046,
+        w = 0.042,
+        h = 0.042,
         borderTex = UiLayout.tex.borderGold,
         fillTex = UiLayout.tex.fillInset,
         inset = 0.0012,
         ignoreTrack = true,
     })
-    Bridge.UI.setRelPos(iconBox.root, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, 0.008, 0)
+    Bridge.UI.setRelPos(iconBox.root, Bridge.UI.Anchor.LEFT, box.root, Bridge.UI.Anchor.LEFT, 0.006, 0)
     track(iconBox.root)
     track(iconBox.fill)
 
-    local icon = track(Bridge.UI.createBackdrop("hero_pick_icon_" .. idx, iconBox.root, option.icon, 0.042, 0.042))
+    local icon = track(Bridge.UI.createBackdrop("hero_pick_icon_" .. idx, iconBox.root, option.icon, 0.038, 0.038))
     Bridge.UI.setRelPos(icon, Bridge.UI.Anchor.CENTER, iconBox.root, Bridge.UI.Anchor.CENTER, 0, 0)
     Bridge.UI.setIgnoreTrackEvents(icon, true)
 
@@ -145,36 +145,36 @@ local function createCard(parent, idx, option)
         "hero_pick_name_" .. idx,
         box.root,
         Bridge.Util.colorText(UiLayout.colors.textMain, option.name),
-        0.0124,
+        0.0118,
         Bridge.UI.Align.LEFT,
-        0.088,
+        0.076,
         0.017
     ))
-    Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.060, -0.006)
+    Bridge.UI.setRelPos(name, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.054, -0.006)
     Bridge.UI.setIgnoreTrackEvents(name, true)
 
     local tag = track(Bridge.UI.createText(
         "hero_pick_tag_" .. idx,
         box.root,
         Bridge.Util.colorText(UiLayout.colors.gold, option.tag or ""),
-        0.0106,
+        0.0100,
         Bridge.UI.Align.LEFT,
-        0.120,
+        0.106,
         0.014
     ))
-    Bridge.UI.setRelPos(tag, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.060, -0.024)
+    Bridge.UI.setRelPos(tag, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.054, -0.024)
     Bridge.UI.setIgnoreTrackEvents(tag, true)
 
     local desc = track(Bridge.UI.createText(
         "hero_pick_desc_" .. idx,
         box.root,
         Bridge.Util.colorText("d8dfea", option.desc or ""),
-        0.0102,
+        0.0096,
         Bridge.UI.Align.LEFT_TOP,
-        0.120,
+        0.106,
         0.034
     ))
-    Bridge.UI.setRelPos(desc, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.060, -0.040)
+    Bridge.UI.setRelPos(desc, Bridge.UI.Anchor.TOP_LEFT, box.root, Bridge.UI.Anchor.TOP_LEFT, 0.054, -0.040)
     Bridge.UI.setIgnoreTrackEvents(desc, true)
 
     local mark = track(Bridge.UI.createText(
@@ -244,8 +244,8 @@ local function buildUI()
     end
 
     local options = getOptions()
-    -- 3+3+3 行布局（支持 9 英雄整齐排布，无需压缩单卡宽度）
-    local ROW_COUNTS = { 3, 3, 3 }
+    -- 4+3+3 行布局（支持 10 英雄三行居中排布）
+    local ROW_COUNTS = { 4, 3, 3 }
     local rows = 0
     do
         local remaining = #options
@@ -257,14 +257,14 @@ local function buildUI()
         end
         while remaining > 0 do
             rows = rows + 1
-            remaining = remaining - 3
+            remaining = remaining - 4
         end
     end
-    local colStep = 0.198
+    local colStep = 0.174
     local rowStep = 0.088
     local headerH = 0.076
     local previewH = 0.088
-    local panelW = 0.612
+    local panelW = 0.716
     local panelH = headerH + rows * rowStep + previewH + 0.030
 
     local rootBox = UiKit.CreateBox({
@@ -332,8 +332,8 @@ local function buildUI()
         local idx = 1
         for row = 0, rows - 1 do
             local count = ROW_COUNTS[row + 1] or 3
-            -- 本行居中：总宽 = count*0.198 - 0.010（首尾不含多余间隔）
-            local totalW = count * colStep - 0.010
+            -- 本行居中：总宽 = count*0.174 - 0.008（首尾不含多余间隔）
+            local totalW = count * colStep - 0.008
             local startX = (panelW - totalW) / 2
             for col = 0, count - 1 do
                 if idx <= #options then

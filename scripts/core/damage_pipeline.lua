@@ -28,6 +28,13 @@ local _elementHandler = nil
 ---@type fun(hero:unit, fx:number|nil, fy:number|nil):number|nil 可选外部法术暴击判定器
 local _spellCritRoller = nil
 local _baseCritDamage = 150
+local _skillScaling = {
+    enabled = false,
+    apBaseline = 120,
+    apDivisor = 300,
+    lvPivot = 6,
+    lvPer = 0.08,
+}
 
 ---伤害类型
 Damage.TYPE_PHYSICAL = "physical" -- 物理英雄攻击（引擎护甲减免）
@@ -44,11 +51,19 @@ local _getHeroPid = nil
 ---@type fun(hero:unit):number 攻击力估算
 local _getAttackPower = nil
 
----配置伤害管线通用参数（如基础暴击伤害百分比，默认 150）
----@param opts { baseCritDamage:number|nil }
+---配置伤害管线通用参数（如基础暴击伤害百分比、后期技能成长乘区）
+---@param opts { baseCritDamage:number|nil, skillScaling:table|nil }
 function Damage.configure(opts)
-    if type(opts) == "table" and type(opts.baseCritDamage) == "number" then
+    if type(opts) ~= "table" then
+        return
+    end
+    if type(opts.baseCritDamage) == "number" then
         _baseCritDamage = opts.baseCritDamage
+    end
+    if type(opts.skillScaling) == "table" then
+        for k, v in pairs(opts.skillScaling) do
+            _skillScaling[k] = v
+        end
     end
 end
 
@@ -215,6 +230,22 @@ local function runPipeline(ctx)
     end
     local amount = ctx.amount
 
+    -- 1.5) 英雄技能后期成长乘区（攻击力联动 + 等级 + spellAmp 技能增伤，不作用于普攻与非技能派生）
+    local srcStats = resolveUnitStats(ctx.source)
+    if srcStats ~= nil and not ctx.fromNativeAttack and (not ctx.isSecondary or ctx.isSkill) then
+        local ampMult = 1 + math.max(0, srcStats.spellAmp or 0) / 100
+        local growthMult = 1
+        if _skillScaling.enabled then
+            local ap = _getAttackPower ~= nil and _getAttackPower(ctx.source) or 0
+            local lv = (Bridge.Hero ~= nil and type(Bridge.Hero.getLevel) == "function")
+                and (Bridge.Hero.getLevel(ctx.source) or 1) or 1
+            local extraAp = math.max(0, ap - (_skillScaling.apBaseline or 120))
+            growthMult = 1 + extraAp / (_skillScaling.apDivisor or 300)
+                + math.max(0, lv - (_skillScaling.lvPivot or 6)) * (_skillScaling.lvPer or 0.08)
+        end
+        amount = amount * growthMult * ampMult
+    end
+
     -- 2) 元素反应（可选插件；未装配时倍率为 1）
     local mult = 1
     if _elementHandler ~= nil and type(_elementHandler.beforeDamage) == "function" then
@@ -223,14 +254,20 @@ local function runPipeline(ctx)
     ctx.mult = mult
     amount = amount * mult
 
-    -- 3) 暴击加成
+    -- 3) 暴击加成（法术主伤害未显式传 spellCritMult 时自动按 spellCrit 判定）
     local physCrit = false
     if ctx.spellCritMult ~= nil and ctx.spellCritMult ~= 1 then
         amount = amount * ctx.spellCritMult -- 法术暴击：调用方整次施法 roll 一次
+    elseif ctx.damageType == Damage.TYPE_MAGIC and ctx.spellCritMult == nil
+        and not ctx.isSecondary and not ctx.fromNativeAttack then
+        local autoCrit = Damage.rollSpellCrit(ctx.source)
+        if autoCrit > 1 then
+            ctx.spellCritMult = autoCrit
+            amount = amount * autoCrit
+        end
     elseif ctx.damageType == Damage.TYPE_PHYSICAL then
-        local stats = resolveUnitStats(ctx.source)
-        if stats ~= nil then
-            local triggered, critMult = Damage.rollPhysicalCrit(stats)
+        if srcStats ~= nil then
+            local triggered, critMult = Damage.rollPhysicalCrit(srcStats)
             if triggered then
                 physCrit = true
                 amount = amount * critMult
@@ -297,6 +334,7 @@ function Damage.fire(opts)
         spellCritMult = opts.spellCritMult,
         silent = opts.silent,
         isSecondary = opts.isSecondary == true,
+        isSkill = opts.isSkill == true,
         fromNativeAttack = opts.fromNativeAttack == true,
         cancel = false,
     }

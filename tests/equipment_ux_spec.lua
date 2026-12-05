@@ -483,6 +483,40 @@ spec("EQ5: cross-inventory synthesize preserves max star, respects locks, and bi
     eq(found.entry.star, 3, "max star 3 inherited")
 end)
 
+spec("EQ5-anti-loop: high-tier synthesis breaks single-item chest lock and avoids owned duplicates", function()
+    local w = makeWorld({ 0 })
+    local Equipment = w.load("modules.equip_system")
+    Equipment.init()
+    local h0 = w.B.Unit.create(0, "H005")
+    Equipment.registerHero(0, h0)
+
+    -- 1) 3 件 5 阶唯一胸甲 c4 合成暗金：不再被单部位池锁死为第 4 件 c4，而是从 5 阶暗金池选其他未持有装备
+    for _ = 1, 3 do Equipment.acquireNative(0, "c4") end
+    eq(Equipment.synthesizeAny(0), true, "legendary-to-mythic synth succeeds")
+    local natives = Equipment.getNativeItems(0)
+    eq(#natives, 1, "one mythic produced")
+    eq(natives[1].entry.mythic ~= nil, true, "output is mythic")
+    assert(natives[1].cfg.id ~= "c4", "breaks single-item chest loop on rarity 5->6")
+
+    -- 2) 英雄已持有 c4 时，2 件 4 阶胸甲 c6 + 1 件武器 w4 合成 5 阶：放宽全池避免产出重复 c4
+    Equipment.acquireNative(0, "c4")
+    Equipment.acquireNative(0, "c6")
+    Equipment.acquireNative(0, "c6")
+    Equipment.acquireNative(0, "w4")
+    eq(Equipment.synthesizeAny(0), true, "2+1 mixed rarity 4 synth succeeds")
+    local newRarity5 = 0
+    local dupC4 = 0
+    for _, hit in ipairs(Equipment.getNativeItems(0)) do
+        if hit.cfg.id == "c4" then
+            dupC4 = dupC4 + 1
+        elseif hit.cfg.rarity == 5 and hit.entry.mythic == nil then
+            newRarity5 = newRarity5 + 1
+        end
+    end
+    eq(dupC4, 1, "did not produce duplicate c4 chest")
+    eq(newRarity5, 1, "produced another unowned rarity 5 item")
+end)
+
 spec("EQ6: set resonance activates across native + collection without double-counting duplicates", function()
     local w = makeWorld({ 0 })
     local Equipment = w.load("modules.equip_system")

@@ -32,7 +32,52 @@ local function getHeroTalents(pid)
     return Defense.state.heroTalents[pid]
 end
 
-local function rollThree(pid, quality)
+---收集对当前玩家不可再抽取的英雄专属旗标（含已领悟 + 队列中除 excludeEntry 外的已预抽条目）
+---@param pid integer|nil
+---@param excludeEntry table|nil
+---@return table<string, boolean>
+local function collectUnavailableExclusiveFlags(pid, excludeEntry)
+    local used = {}
+    if pid == nil then
+        return used
+    end
+    local flags = Defense.state.heroExclusiveFlags and Defense.state.heroExclusiveFlags[pid] or nil
+    if flags ~= nil then
+        for k, v in pairs(flags) do
+            if v == true then
+                used[k] = true
+            end
+        end
+    end
+    local okEnt, Entity = pcall(require, "core.entity")
+    if okEnt and type(Entity) == "table" and type(Entity.ensureHeroSpec) == "function" then
+        local eFlags = Entity.ensureHeroSpec(pid, "exclusive_flags", {})
+        if eFlags ~= nil then
+            for k, v in pairs(eFlags) do
+                if v == true then
+                    used[k] = true
+                end
+            end
+        end
+    end
+    local queue = _pending[pid]
+    if queue ~= nil then
+        for i = 1, #queue do
+            local entry = queue[i]
+            if entry ~= excludeEntry and entry.ids ~= nil then
+                for j = 1, #entry.ids do
+                    local opt = TalentsCfg.poolById[entry.ids[j]]
+                    if opt ~= nil and opt.kind == "hero_exclusive" and opt.flag ~= nil then
+                        used[opt.flag] = true
+                    end
+                end
+            end
+        end
+    end
+    return used
+end
+
+local function rollThree(pid, quality, excludeEntry)
     local ids = {}
     local usedExclusive = nil
     if quality == "gold" and pid ~= nil then
@@ -40,11 +85,11 @@ local function rollThree(pid, quality)
         local heroId = opt ~= nil and opt.id or nil
         local exPool = heroId ~= nil and TalentsCfg.heroExclusive and TalentsCfg.heroExclusive[heroId] or nil
         if exPool ~= nil and #exPool > 0 then
-            local flags = Defense.state.heroExclusiveFlags and Defense.state.heroExclusiveFlags[pid] or {}
+            local unavailable = collectUnavailableExclusiveFlags(pid, excludeEntry)
             local avail = {}
             for i = 1, #exPool do
                 local ex = exPool[i]
-                if not flags[ex.flag] then
+                if not unavailable[ex.flag] then
                     avail[#avail + 1] = ex.id
                 end
             end
@@ -68,6 +113,83 @@ local function rollThree(pid, quality)
         ids[1], ids[2], ids[3] = bag[1], bag[2], bag[3]
     end
     return ids
+end
+
+---清洗待选队列中的重复或已领悟专属卡，防止连续出金卡时重复选同一专属天赋
+---@param pid integer
+local function sanitizePendingQueue(pid)
+    local queue = _pending[pid]
+    if queue == nil or #queue == 0 then
+        return
+    end
+    local seenFlags = {}
+    local flags = Defense.state.heroExclusiveFlags and Defense.state.heroExclusiveFlags[pid] or nil
+    if flags ~= nil then
+        for k, v in pairs(flags) do
+            if v == true then
+                seenFlags[k] = true
+            end
+        end
+    end
+    local okEnt, Entity = pcall(require, "core.entity")
+    if okEnt and type(Entity) == "table" and type(Entity.ensureHeroSpec) == "function" then
+        local eFlags = Entity.ensureHeroSpec(pid, "exclusive_flags", {})
+        if eFlags ~= nil then
+            for k, v in pairs(eFlags) do
+                if v == true then
+                    seenFlags[k] = true
+                end
+            end
+        end
+    end
+    local optHero = Defense.state.heroOptionByPid and Defense.state.heroOptionByPid[pid] or nil
+    local heroId = optHero ~= nil and optHero.id or nil
+    local exPool = heroId ~= nil and TalentsCfg.heroExclusive and TalentsCfg.heroExclusive[heroId] or nil
+
+    for i = 1, #queue do
+        local entry = queue[i]
+        local ids = entry.ids
+        if ids ~= nil then
+            local usedInCard = {}
+            for s = 1, #ids do
+                usedInCard[ids[s]] = true
+            end
+            for s = 1, #ids do
+                local opt = TalentsCfg.poolById[ids[s]]
+                if opt ~= nil and opt.kind == "hero_exclusive" and opt.flag ~= nil then
+                    if seenFlags[opt.flag] then
+                        local replacement = nil
+                        if entry.quality == "gold" and exPool ~= nil then
+                            for ei = 1, #exPool do
+                                local ex = exPool[ei]
+                                if not seenFlags[ex.flag] and not usedInCard[ex.id] then
+                                    replacement = ex.id
+                                    seenFlags[ex.flag] = true
+                                    break
+                                end
+                            end
+                        end
+                        if replacement == nil then
+                            for pi = 1, #TalentsCfg.pool do
+                                local pidOpt = TalentsCfg.pool[pi].id
+                                if not usedInCard[pidOpt] then
+                                    replacement = pidOpt
+                                    break
+                                end
+                            end
+                        end
+                        if replacement ~= nil then
+                            usedInCard[ids[s]] = nil
+                            ids[s] = replacement
+                            usedInCard[replacement] = true
+                        end
+                    else
+                        seenFlags[opt.flag] = true
+                    end
+                end
+            end
+        end
+    end
 end
 
 ---是否适合自动弹出三选一面板（波次激战中或已有其他弹窗打开时不强制打断操作）
@@ -225,10 +347,11 @@ local function formatScaledEffect(opt, mult)
             str = "英雄力量 +", agi = "英雄敏捷 +", int = "英雄智力 +",
             hp = "英雄最大生命 +", dmg = "英雄基础攻击 +",
             crit = "英雄物理暴击 +", spellCrit = "英雄法术暴击 +",
+            spellAmp = "英雄技能增伤 +",
             leech = "英雄吸血 +", regen = "英雄回复 +",
             cdr = "英雄冷却缩减 +", thorn = "英雄反伤 +",
         }
-        local PCT = { crit = "%", spellCrit = "%", leech = "%", cdr = "%" }
+        local PCT = { crit = "%", spellCrit = "%", spellAmp = "%", leech = "%", cdr = "%" }
         local parts = {}
         for i = 1, #keys do
             local k = keys[i]
@@ -345,6 +468,15 @@ function Talent.pick(p, id)
     if pending == nil then
         return false
     end
+    if opt.kind == "hero_exclusive" and opt.flag ~= nil and Talent.hasExclusiveFlag(pid, opt.flag) then
+        sanitizePendingQueue(pid)
+        local lp = Bridge.Player.localPlayer()
+        if lp ~= nil and Bridge.Player.idOf(lp) == pid then
+            renderCards()
+        end
+        Bridge.Player.msg(p, Bridge.Util.colorText("ffaa00", "该英雄专属天赋已领悟，已为你刷新其他选项。"), 4)
+        return false
+    end
     local mult = (TalentsCfg.quality[pending.quality] and TalentsCfg.quality[pending.quality].mult) or 1.0
     local function scaled(v)
         return math.floor(v * mult + 0.5)
@@ -447,6 +579,8 @@ function Talent.pick(p, id)
     table.remove(queue, pickIdx)
     if #queue == 0 then
         _pending[pid] = nil
+    else
+        sanitizePendingQueue(pid)
     end
     Bridge.Effect.burst(VFX_PICK, Config.base.x, Config.base.y)
     local qualityName = pending ~= nil and TalentsCfg.quality[pending.quality] ~= nil and TalentsCfg.quality[pending.quality].name or "普卡"
@@ -542,7 +676,7 @@ function Talent.reroll(p)
             string.format("金币不足，刷新词条需要 %d 金币。", cost)), 4)
         return false
     end
-    queue[1].ids = rollThree(pid, queue[1].quality)
+    queue[1].ids = rollThree(pid, queue[1].quality, queue[1])
     if not usedFree then
         queue[1].rerolls = (queue[1].rerolls or 0) + 1
     end

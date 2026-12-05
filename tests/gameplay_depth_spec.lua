@@ -412,7 +412,7 @@ spec("GP2: meta milestones unlock/apply in Mode.createHero and heroMask/highestD
     local rec = Meta2.getRecord(0)
     eq(rec.clears, 6, "clears incremented to 6")
     eq(rec.highestDiff, 1, "highestDiff persisted")
-    eq(Meta2.countBits(rec.heroMask, 9), 1, "heroMask marks 1 cleared hero")
+    eq(Meta2.countBits(rec.heroMask, 10), 1, "heroMask marks 1 cleared hero")
 end)
 
 spec("GP3: hero exclusive gold cards only roll for matching hero and trigger Mountain/Warlord hooks", function()
@@ -467,6 +467,53 @@ spec("GP3: hero exclusive gold cards only roll for matching hero and trigger Mou
     wlHero.hp = 100
     w.load("core.event_bus").emitUnitKill({ killer = wlHero, victim = foe, kind = "normal" })
     assert(wlHero.hp > 100, "warlord exclusive blood_double heals on kill")
+end)
+
+spec("GP3-dedup: consecutive gold cards never duplicate or double-pick hero exclusive talents", function()
+    local w = makeWorld({ users = { 0 } })
+    local Defense = w.load("modules.defense")
+    local Hero = w.load("modules.hero_system")
+    local Talent = w.load("modules.talent_system")
+    local TalentsCfg = w.load("config.talents_cfg")
+    Defense.init()
+    Talent.init()
+
+    local dkOpt
+    for _, o in ipairs(w.load("config.heroes_cfg").heroSelect.options) do
+        if o.id == "H005" then dkOpt = o break end
+    end
+    Hero.createForPlayer(0, dkOpt)
+
+    -- 连续出现 3 张金卡：前 2 张各自给不同专属卡，第 3 张不再重复出现专属卡
+    Talent.roll(0, "gold")
+    Talent.roll(0, "gold")
+    Talent.roll(0, "gold")
+    local q = Talent.getQueue(0)
+    eq(#q, 3, "three gold cards queued")
+    local ex1 = TalentsCfg.poolById[q[1].ids[1]]
+    local ex2 = TalentsCfg.poolById[q[2].ids[1]]
+    eq(ex1.kind, "hero_exclusive", "gold 1 offers first exclusive")
+    eq(ex2.kind, "hero_exclusive", "gold 2 offers second exclusive")
+    assert(ex1.id ~= ex2.id, "consecutive gold cards offer distinct exclusives")
+    for s = 1, 3 do
+        local opt3 = TalentsCfg.poolById[q[3].ids[s]]
+        assert(opt3.kind ~= "hero_exclusive", "third gold card no longer duplicates exclusive")
+    end
+
+    -- 强行塞入两张相同专属卡进队列：选完第 1 张后，第 2 张被自动清洗且不能重复领取
+    Talent.clearQueue(0)
+    Talent.offer(0, "ex_dk_scale", "gold")
+    Talent.offer(0, "ex_dk_scale", "gold")
+    eq(Talent.pick(0, "ex_dk_scale"), true, "first pick of ex_dk_scale succeeds")
+    local intAfterFirst = w.load("modules.equip_system").getStats(0).int
+    assert(Talent.hasExclusiveFlag(0, "dk_furnace_scale") == true, "exclusive flag recorded")
+    eq(Talent.pick(0, "ex_dk_scale"), false, "second pick of already-owned exclusive is blocked")
+    local qAfter = Talent.getQueue(0)
+    assert(qAfter ~= nil and #qAfter == 1, "remaining queued card preserved")
+    for s = 1, 3 do
+        assert(qAfter[1].ids[s] ~= "ex_dk_scale", "duplicate exclusive scrubbed from remaining card")
+    end
+    eq(w.load("modules.equip_system").getStats(0).int, intAfterFirst, "no double stats granted")
 end)
 
 spec("GP4: built tower switches frost/sniper/element modes while gift tower ignores mode; AI focusLane sets target", function()

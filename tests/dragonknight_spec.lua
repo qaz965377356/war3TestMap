@@ -33,7 +33,7 @@ end
 
 local function noop() end
 
-local function makeWorld()
+local function makeWorld(opts)
     local w = {
         now = 0,
         nextHandle = 100,
@@ -50,6 +50,7 @@ local function makeWorld()
         attrSources = {},
         applyCalls = 0,
         spellHandlers = {},
+        anySpellHandlers = {},
         deathHandlers = {},
         eventListeners = {},
         buffs = {},
@@ -327,6 +328,10 @@ local function makeWorld()
         end,
         Event = {
             onSpellEffect = function(idOrNil, fn)
+                if idOrNil == nil then
+                    w.anySpellHandlers[#w.anySpellHandlers + 1] = fn
+                    return
+                end
                 local k = toStr(idOrNil)
                 w.spellHandlers[k] = w.spellHandlers[k] or {}
                 w.spellHandlers[k][#w.spellHandlers[k] + 1] = fn
@@ -395,7 +400,7 @@ local function makeWorld()
     }
 
     local Match = { isOver = function() return w.matchOver or w.state.isGameOver end }
-    local CdrManager = { getHeroCdr = function() return w.cdr end }
+    local CdrManager = { getHeroCdr = function() return w.cdr end, cancelUnitPlans = noop }
     local _entityTags = {}
     local Entity = {
         register = function(u, opts)
@@ -451,13 +456,23 @@ local function makeWorld()
     package.loaded["core.damage_pipeline"] = Damage
     package.loaded["core.buff_manager"] = BuffManager
     package.loaded["core.attr_manager"] = AttrManager
-    package.loaded["core.cdr_manager"] = CdrManager
+    if opts and opts.useRealCdr then
+        local RealCdr = require("core.cdr_manager")
+        RealCdr.bind(function() return { cdr = w.cdr } end, function(u) return u and u.owner or nil end)
+        RealCdr.init()
+        w.RealCdr = RealCdr
+    else
+        package.loaded["core.cdr_manager"] = CdrManager
+    end
     package.loaded["modules.skills"] = Skills
 
     local DK = require("modules.skills.hero_dragonknight")
     DK.init()
 
     function w.castSpell(idStr, caster, tx, ty, targetUnit)
+        for i = 1, #w.anySpellHandlers do
+            w.anySpellHandlers[i](caster, toId(idStr), tx, ty, targetUnit)
+        end
         local list = w.spellHandlers[idStr]
         if list ~= nil then
             for i = 1, #list do
@@ -601,11 +616,28 @@ spec("DK3: human Q single target + sunder + mana gain; dragon Q AoE corridor + d
     local out = w.createUnit(1, "h001", 420, 300, 3000) -- 半宽 185 之外
     w.DK.setupForPlayer(0, hero)
 
-    -- 负例：对超距目标不空回蓝
+    -- 负例：对超距目标不空回蓝且重置 A029 冷却
     local farTarget = w.createUnit(1, "h001", 900, 0, 3000)
+    w.coolCalls = {}
     w.castSpell("A029", hero, 900, 0, farTarget)
     eq(#w.hits, 0, "out-of-range human Q deals no damage")
     eq(hero.mana, 180, "out-of-range human Q does not gain mana")
+    local qReset = false
+    for i = 1, #w.coolCalls do
+        if w.coolCalls[i].id == "A029" and w.coolCalls[i].cool == 0 then
+            qReset = true
+        end
+    end
+    assertTrue(qReset, "out-of-range human Q resets A029 cooldown")
+
+    -- 中距离正例（420 码，模拟边缘施法 + 碰撞体积 + 前摇拉扯）仍能稳定命中
+    local midTarget = w.createUnit(1, "h001", 420, 0, 3000)
+    w.castSpell("A029", hero, midTarget.x, midTarget.y, midTarget)
+    eq(#w.hits, 1, "mid-range 420 human Q hits reliably")
+    approx(hero.mana, 220, 0.1, "mid-range human Q gained 10% maxMana (40)")
+    midTarget.hp = 0 -- 清理临时标靶，避免影响后续龙形态 Q 数量统计
+    w.hits = {}
+    hero.mana = 180
 
     -- 正例：单体命中 t1，造成伤害 + 破甲 + 停步 + 回 10% 蓝(40)
     w.castSpell("A029", hero, t1.x, t1.y, t1)
@@ -765,7 +797,7 @@ spec("Config: heroes_cfg, skills_cfg, buff_vfx_cfg register H005/H006 and A029~A
         end
     end
     assertTrue(found ~= nil, "H005 registered in heroSelect.options")
-    eq(#HeroesCfg.heroSelect.options, 9, "total hero roster count is 9")
+    eq(#HeroesCfg.heroSelect.options, 10, "total hero roster count is 10")
     eq(found.primary, "int", "dragonknight primary is int")
     eq(found.trait, "A033", "trait A033 set")
     eq(found.passive, "A034", "passive A034 set")
@@ -821,6 +853,68 @@ spec("DK-Regression: real xg.util handles zero-distance dragon Q and human R saf
     eq(boss.x, 200, "boss-tagged unit not pushed by transform burst")
     w.castSpell("A033", hero)
     eq(hero.typeId, "H005", "reverted back to human cleanly")
+end)
+
+spec("DK-Regression: morphing with active CDR cancels pending remount and never mixes human/dragon skills", function()
+    local w = makeWorld({ useRealCdr = true })
+    w.cdr = 25
+    local hero = w.createUnit(0, "H005", 0, 0, 1000, 400, 400, 40)
+    local enemy = w.createUnit(1, "h001", 200, 0, 5000)
+    w.DK.setupForPlayer(0, hero)
+
+    -- 人形态带 25% CDR 施放 Q(A029, 7s->5.25s) 与 W(A030, 10s->7.5s)
+    w.castSpell("A029", hero, 200, 0, enemy)
+    w.castSpell("A030", hero)
+    w.advance(1.0)
+
+    -- 1.0s 时化龙，立即断言仅持有龙形态技能
+    w.castSpell("A033", hero)
+    eq(hero.typeId, "H006", "morphed to dragon with active CDR")
+    for _, hid in ipairs({ "A029", "A030", "A031", "A032" }) do
+        eq(hero.abilities[hid] or 0, 0, "human skill removed on morph: " .. hid)
+    end
+    for _, did in ipairs({ "A035", "A036", "A037", "A038" }) do
+        eq(hero.abilities[did] or 0, 1, "dragon skill present on morph: " .. did)
+    end
+
+    -- 推进 +8.0s 跨过人形态 CDR 到期点，人形态技能绝不可被旧计时器挂回
+    w.advance(8.0)
+    for _, hid in ipairs({ "A029", "A030", "A031", "A032" }) do
+        eq(hero.abilities[hid] or 0, 0, "human skill stayed absent after CDR window: " .. hid)
+    end
+    for _, did in ipairs({ "A035", "A036", "A037", "A038" }) do
+        eq(hero.abilities[did] or 0, 1, "dragon skill stayed intact: " .. did)
+    end
+
+    -- 龙形态施放 W(A036, 10s->7.5s)，1.0s 后手动切回人形态，再跨过 8.0s 窗口
+    w.castSpell("A036", hero, 200, 0)
+    w.advance(1.0)
+    w.castSpell("A033", hero)
+    eq(hero.typeId, "H005", "reverted to human with active CDR")
+    w.advance(8.0)
+    for _, did in ipairs({ "A035", "A036", "A037", "A038" }) do
+        eq(hero.abilities[did] or 0, 0, "dragon skill stayed absent after revert CDR window: " .. did)
+    end
+    for _, hid in ipairs({ "A029", "A030", "A031", "A032" }) do
+        eq(hero.abilities[hid] or 0, 1, "human skill intact after revert: " .. hid)
+    end
+
+    -- 反例：即便绕过 cancelUnitPlans 直接移除技能，CdrManager 自身门禁也不会把已移除技能挂回（使用独立技能避开 DK 0.5s 心跳自愈补齐）
+    local u2 = w.createUnit(0, "H001", 0, 0, 1000, 400, 400, 40)
+    u2.abilities["A005"] = 1
+    w.castSpell("A005", u2)
+    u2.abilities["A005"] = nil
+    w.advance(8.0)
+    eq(u2.abilities["A005"] or 0, 0, "CdrManager gate refuses to re-add already removed ability")
+
+    -- 反例：死亡前排期的 CDR 计时器在死亡并原地复活后不会再次触发误重挂
+    u2.abilities["A005"] = 1
+    w.castSpell("A005", u2)
+    w.killHero(u2)
+    u2.hp = u2.maxHp
+    u2.abilities["A005"] = nil
+    w.advance(8.0)
+    eq(u2.abilities["A005"] or 0, 0, "death-cancelled CDR plan does not fire after revive")
 end)
 
 print(string.format("\n[dragonknight_spec] passed=%d failed=%d", passed, failed))

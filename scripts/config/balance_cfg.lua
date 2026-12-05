@@ -174,7 +174,7 @@ BalanceCfg.dragonknight = {
         dragonManaAmpMax = 0.30,   -- 龙形态满蓝时主动技能最高额外增伤比例
     },
     humanQ = {
-        maxRange = 320,            -- 单体突刺有效判定上限距离
+        maxRange = 600,            -- 单体突刺有效判定上限距离（含双方碰撞体积与前摇位移容差）
         dmgBase = 110, dmgPerLv = 22, dmgPerInt = 2.4, dmgPerStr = 1.0,
         manaGainPct = 0.10,        -- 命中立即回复最大法力比例
         sunderDur = 4.0,           -- 龙炎破甲持续秒数
@@ -235,6 +235,58 @@ BalanceCfg.dragonknight = {
         dmgBase = 155, dmgPerLv = 28, dmgPerInt = 3.2, -- 单道炎柱伤害
         staggerDur = 0.80,         -- 首道/终道停步时长（秒）
         burnDur = 6.0,             -- 施加烈焰灼烧时长（秒）
+    },
+}
+
+-- 逐风游侠·希尔维娅（H007 敏捷远程射手）
+-- 单位约定：时间=秒，距离/半径=地图距离，比例=0..1+
+BalanceCfg.ranger = {
+    passive = {
+        maxStacks = 6,             -- 追风箭意上限层数
+        stackDur = 6.0,            -- 叠层持续时间（秒）
+        agiPerStack = 4,           -- 每层额外敏捷
+        critPerStack = 3,          -- 每层额外物理暴击（%）
+        spdPerStack = 6,           -- 每层额外移速
+        volleyEvery = 3,           -- 每第 N 次普攻射出追风分裂箭
+        volleyExtraTargets = 2,    -- 追风额外命中目标数
+        volleyRadius = 320,        -- 追风额外箭矢检索半径
+        volleyBase = 55, volleyPerLv = 12, volleyPerAgi = 1.4,
+        markDur = 5.0,             -- 猎风印记持续时间（秒）
+        markBonus = 0.30,          -- 引爆印记基础增伤比例
+        markBonusEx = 0.60,        -- 专属金卡后引爆印记增伤比例
+        markManaGain = 12,         -- 每次引爆印记回复法力
+    },
+    q = {
+        length = 920,              -- 穿云裂箭直线长度
+        halfWidth = 115,           -- 穿云裂箭半宽
+        dmgBase = 110, dmgPerLv = 22, dmgPerAgi = 2.4, dmgPerAp = 0.65,
+        pushDist = 70,             -- 击退普通敌兵距离
+    },
+    w = {
+        radius = 340,              -- 霜风箭雨半径
+        waveDelays = { 0.0, 0.35, 0.70 }, -- 三波箭雨时刻（秒）
+        dmgBase = 65, dmgPerLv = 14, dmgPerAgi = 1.45,
+        slowRatio = 0.35, slowDur = 2.5,
+        markStaggerDur = 0.45,     -- 引爆猎风印记停步时长（秒）
+    },
+    e = {
+        dashDist = 340,            -- 反向后跃距离
+        startDelay = 0.05,         -- 延迟位移（避开同帧改坐标退 CD，秒）
+        trapRadius = 240,          -- 原点霜风陷阱半径
+        dmgBase = 90, dmgPerLv = 16, dmgPerAgi = 1.8,
+        slowRatio = 0.40, slowDur = 2.5,
+        buffDur = 4.5,             -- 逐风疾步持续秒数
+        buffSpd = 75,              -- 额外移速
+        buffCrit = 20,             -- 额外物理暴击（%）
+        buffSplit = 2,             -- 额外分裂箭支数
+    },
+    r = {
+        radius = 440,              -- 星陨万箭半径
+        waveDelays = { 0.25, 0.55, 0.85, 1.15, 1.45 }, -- 5 波光箭时刻（秒）
+        finaleDelay = 1.75,        -- 终结巨箭裁决时刻（秒）
+        waveDmgBase = 85, waveDmgPerLv = 18, waveDmgPerAgi = 1.9,
+        finaleDmgBase = 220, finaleDmgPerLv = 40, finaleDmgPerAgi = 4.4,
+        finaleStaggerDur = 0.60,   -- 终结裁决停步时长（秒）
     },
 }
 

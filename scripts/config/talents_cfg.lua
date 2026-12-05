@@ -14,6 +14,7 @@ TalentsCfg.pool = {
     { id = "t_dmg",      kind = "hero",  name = "利刃精通",   desc = "英雄基础攻击 +14",      icon = "ReplaceableTextures\\CommandButtons\\BTNClawsOfAttack.blp",            stats = { dmg = 14 } },
     { id = "t_crit",     kind = "hero",  name = "猎手本能",   desc = "英雄物理暴击 +6%",      icon = "ReplaceableTextures\\CommandButtons\\BTNGrimWard.blp",                 stats = { crit = 6 } },
     { id = "t_spell",    kind = "hero",  name = "秘法共鸣",   desc = "英雄法术暴击 +6%",      icon = "ReplaceableTextures\\CommandButtons\\BTNStarWand.blp",                 stats = { spellCrit = 6 } },
+    { id = "t_spell_amp", kind = "hero", name = "奥能增幅",   desc = "英雄技能增伤 +12%",     icon = "ReplaceableTextures\\CommandButtons\\BTNStarWand.blp",                 stats = { spellAmp = 12 } },
     { id = "t_leech",    kind = "hero",  name = "嗜血渴望",   desc = "英雄吸血 +4%",          icon = "ReplaceableTextures\\CommandButtons\\BTNPotionOfVampirism.blp",        stats = { leech = 4 } },
     { id = "t_regen",    kind = "hero",  name = "生命涌泉",   desc = "英雄回复 +18/秒",       icon = "ReplaceableTextures\\CommandButtons\\BTNHealingWard.blp",              stats = { regen = 18 } },
     { id = "t_cdr",      kind = "hero",  name = "时之沙漏",   desc = "英雄冷却缩减 +4%",      icon = "ReplaceableTextures\\CommandButtons\\BTNPendantOfEnergy.blp",          stats = { cdr = 4 } },
@@ -177,6 +178,22 @@ TalentsCfg.heroExclusive = {
             desc = "赤龙骑士专属：智力 +12，生命 +450，吸血 +6%",
             icon = "dragonknight\\icons\\PASBTNDragonBloodFurnace.blp",
             stats = { int = 12, hp = 450, leech = 6 },
+        },
+    },
+    H007 = {
+        {
+            id = "ex_rng_volley", heroId = "H007", kind = "hero_exclusive", flag = "ranger_split_barrage",
+            name = "专属 · 万箭齐发",
+            desc = "逐风游侠专属：敏捷 +14，分裂箭 +2，物理暴伤 +35%，追风齐射额外 +1 目标",
+            icon = "ReplaceableTextures\\CommandButtons\\BTNBansheeRanger.blp",
+            stats = { agi = 14, split = 2, critDmg = 35 },
+        },
+        {
+            id = "ex_rng_pierce", heroId = "H007", kind = "hero_exclusive", flag = "ranger_pierce_mark",
+            name = "专属 · 猎风绝杀",
+            desc = "逐风游侠专属：猎风印记引爆增伤提升至 +60%，攻击 +22，冷却缩减 +10%",
+            icon = "common\\icons\\BTNCommonWarBow.blp",
+            stats = { dmg = 22, cdr = 10 },
         },
     },
 }

@@ -61,15 +61,18 @@ local HERO_RESUME_RATIO = 0.70
 -- AI 队友守卫兵种配置：基础属性 + 随波数成长，避免后期完全打不动亡灵部队
 local AI_UNIT_TYPES = {
     { typeId = "hfoo", stats = { maxHp = 900, damage = 26, armor = 5, moveSpeed = 270 },
-      growth = { maxHp = 90, damage = 5, armorPer2Wave = 1 } },
-    { typeId = "hrif", stats = { maxHp = 700, damage = 32, armor = 4, moveSpeed = 270 },
-      growth = { maxHp = 80, damage = 6, armorPer2Wave = 1 } },
-    { typeId = "hkni", stats = { maxHp = 1100, damage = 38, armor = 6, moveSpeed = 285 },
       growth = { maxHp = 110, damage = 7, armorPer2Wave = 1 } },
+    { typeId = "hrif", stats = { maxHp = 700, damage = 32, armor = 4, moveSpeed = 270 },
+      growth = { maxHp = 95, damage = 8, armorPer2Wave = 1 } },
+    { typeId = "hkni", stats = { maxHp = 1100, damage = 38, armor = 6, moveSpeed = 285 },
+      growth = { maxHp = 135, damage = 10, armorPer2Wave = 1 } },
 }
 
+local AI_TROOP_GROWTH = { maxHp = 110, damage = 7, armorPer2Wave = 1 }
+local AI_SIEGE_GROWTH = { maxHp = 100, damage = 12, armorPer2Wave = 1 }
+
 -- AI 英雄同样随波数成长（等级 + 属性），否则后期只能当靶子
-local AI_HERO_GROWTH = { maxHp = 180, damage = 8, armorPer2Wave = 1 }
+local AI_HERO_GROWTH = { maxHp = 260, damage = 14, armorPer2Wave = 1 }
 
 -- 基地附近的巡逻点（相对基地坐标的偏移）
 local PATROL_POINTS = {
@@ -117,6 +120,15 @@ local _aiPlayers = {}
 local _inited = false
 local _tickCount = 0
 local _lastWave = 0
+local _lastEnemyTier = 0
+
+local function getEnemyScalingTier()
+    local ok, EnemyScaling = pcall(require, "modules.enemy_scaling")
+    if ok and type(EnemyScaling) == "table" and type(EnemyScaling.getTier) == "function" then
+        return math.max(0, EnemyScaling.getTier() or 0)
+    end
+    return 0
+end
 
 ---判断某个玩家位是否为在线人类
 ---@param p player
@@ -149,19 +161,41 @@ function AITeam.refreshFighterStats(rec, fillLife)
     local atkCfg = Config.armyUpgrades.atk
     local hpCfg = Config.armyUpgrades.hp
     local armorCfg = Config.armyUpgrades.armor
-    -- 守卫/AI 英雄按当前波数成长，保证与亡灵部队的成长曲线不脱节
+    -- 守卫/AI 英雄与后勤部队按当前波数及敌方进化档位成长（1~4 波保基线，第 5 波起强力加速）
     local wave = math.max(0, Defense.state.currentWave or 0)
+    local eTier = getEnemyScalingTier()
     local growth = rec.growth
-    local growHp = growth ~= nil and wave * (growth.maxHp or 0) or 0
-    local growDmg = growth ~= nil and wave * (growth.damage or 0) or 0
-    local growArmor = growth ~= nil and math.floor(wave / 2) * (growth.armorPer2Wave or 0) or 0
+    local waveDelta = (rec.isHero or rec.role == "guard") and wave or math.max(0, wave - (rec.spawnWave or 0))
+    local growHp = growth ~= nil and waveDelta * (growth.maxHp or 0) or 0
+    local growDmg = growth ~= nil and waveDelta * (growth.damage or 0) or 0
+    local growArmor = growth ~= nil and math.floor(waveDelta / 2) * (growth.armorPer2Wave or 0) or 0
+
+    local lateWave = math.max(0, wave - 4)
+    local lateTier = math.max(0, eTier - 3)
+    local lateHp, lateDmg, lateArmor = 0, 0, 0
+    if lateWave > 0 or lateTier > 0 then
+        if rec.isHero then
+            lateHp = lateWave * 900 + lateWave * lateWave * 140 + lateTier * 450
+            lateDmg = lateWave * 45 + lateWave * lateWave * 8 + lateTier * 25
+            lateArmor = math.floor(lateWave * 0.8) + math.floor(lateTier / 2)
+        elseif rec.siege then
+            lateHp = lateWave * 300 + lateWave * lateWave * 35 + lateTier * 180
+            lateDmg = lateWave * 28 + lateWave * lateWave * 5 + lateTier * 18
+            lateArmor = math.floor(lateWave / 2) + math.floor(lateTier / 3)
+        else
+            lateHp = lateWave * 380 + lateWave * lateWave * 45 + lateTier * 220
+            lateDmg = lateWave * 18 + lateWave * lateWave * 3 + lateTier * 12
+            lateArmor = math.floor(lateWave / 2) + math.floor(lateTier / 3)
+        end
+    end
+
     -- 霍克钢铁阵线 / 全军总攻对军团的乘数（平衡数值集中在 config/balance_cfg）
     local HawkeBal = require("config.balance_cfg").hawke
     local presence = (Entity.getGlobal("hawkePresence") == true) or (Defense.state.hawkePresence == true)
     local rallying = ((Entity.getGlobal("hawkeRallyTicks") or Defense.state.hawkeRallyTicks or 0) > 0)
 
     if stats.damage ~= nil then
-        local dmg = stats.damage + growDmg + levels.atk * atkCfg.per + (talentArmy.atk or 0) + (shop.atk or 0)
+        local dmg = stats.damage + growDmg + lateDmg + levels.atk * atkCfg.per + (talentArmy.atk or 0) + (shop.atk or 0)
         if presence then
             dmg = math.floor(dmg * HawkeBal.passive.armyAtkMult + 0.5)
         end
@@ -171,14 +205,14 @@ function AITeam.refreshFighterStats(rec, fillLife)
         Bridge.Unit.setBaseDamage(unit, dmg)
     end
     if stats.maxHp ~= nil and stats.maxHp > 0 then
-        local hp = stats.maxHp + growHp + levels.hp * hpCfg.per + (talentArmy.hp or 0) + (shop.hp or 0)
+        local hp = stats.maxHp + growHp + lateHp + levels.hp * hpCfg.per + (talentArmy.hp or 0) + (shop.hp or 0)
         if presence then
             hp = math.floor(hp * HawkeBal.passive.armyHpMult + 0.5)
         end
         Bridge.Unit.setMaxHp(unit, hp, fillLife == true)
     end
     local extraArmor = presence and HawkeBal.passive.armyArmor or 0
-    setArmyArmor(unit, levels.armor * armorCfg.per + (talentArmy.armor or 0) + (shop.armor or 0) + extraArmor + growArmor)
+    setArmyArmor(unit, levels.armor * armorCfg.per + (talentArmy.armor or 0) + (shop.armor or 0) + extraArmor + growArmor + lateArmor)
     if stats.moveSpeed ~= nil and stats.moveSpeed > 0 then
         local spd = rallying and math.min(522, stats.moveSpeed * HawkeBal.r.aiSpeedMult) or stats.moveSpeed
         Bridge.Unit.setMoveSpeed(unit, spd)
@@ -331,7 +365,8 @@ end
 ---三路元素齐射：三路防区内敌人吃五系元素伤害 + 各玩家英雄周围 550 码可见特效圈
 local function fireVolley()
     local wave = math.max(1, Defense.state.currentWave)
-    local volleyDmg = 40 + wave * 8
+    local lateWave = math.max(0, wave - 4)
+    local volleyDmg = 40 + wave * 8 + lateWave * 45
     local laneElem = { "fire", "frost", "thunder" }
 
     -- 齐射来源：任一存活友军（击杀归属）
@@ -513,7 +548,8 @@ function AITeam.registerFighter(p, unit, isHero, stats, isSiege)
         offsetY = 0,
         respawn = isHero == true,
         isHero = isHero == true,
-        growth = isHero == true and AI_HERO_GROWTH or nil,
+        spawnWave = math.max(0, Defense.state.currentWave or 0),
+        growth = isHero == true and AI_HERO_GROWTH or (isSiege == true and AI_SIEGE_GROWTH or AI_TROOP_GROWTH),
         siege = isSiege == true,
         retreat = false,
         role = "push",
@@ -661,6 +697,39 @@ local function hasWaterElemental(p, cx, cy)
     return #list > 0
 end
 
+---后期 AI 英雄施法追加随波次/进化成长的技能余波，弥补原版 3 级技能后期刮痧
+---@param hero unit
+---@param cx number
+---@param cy number
+---@param radius number
+---@param element string|nil
+local function castLateSkillSurge(hero, cx, cy, radius, element)
+    local wave = math.max(0, Defense.state.currentWave or 0)
+    if wave < 5 or hero == nil or not Bridge.Unit.isAlive(hero) then
+        return
+    end
+    local eTier = getEnemyScalingTier()
+    local bonusDmg = 120 + wave * 65 + eTier * 45
+    local owner = Bridge.Player.owner(hero)
+    local list = Bridge.Unit.enumInRange(cx, cy, radius or 260, function(u)
+        return Bridge.Unit.isAlive(u) and Bridge.Unit.isEnemy(u, owner) and not Bridge.Unit.isStructure(u)
+    end)
+    table.sort(list, function(a, b)
+        return Bridge.Unit.handleId(a) < Bridge.Unit.handleId(b)
+    end)
+    for i = 1, #list do
+        Damage.fire {
+            source = hero,
+            target = list[i],
+            amount = bonusDmg,
+            type = Damage.TYPE_MAGIC,
+            element = element,
+            isSecondary = true,
+            silent = true,
+        }
+    end
+end
+
 ---AI 英雄尝试施法（每 HERO_CAST_INTERVAL 秒尝试一次，冷却/蓝量由引擎裁决）
 ---@param rec table
 ---@return integer|nil hold 施法后需要停手的秒数；未施法返回 nil
@@ -699,6 +768,7 @@ local function tryHeroCast(rec)
             and (_tickCount - (rec.holyTryTick or -999) >= 5) then
             rec.holyTryTick = _tickCount
             pcall(Bridge.Unit.orderTarget, hero, "holybolt", target)
+            castLateSkillSurge(hero, tx, ty, 240, "light")
             return 1
         end
         return nil
@@ -721,12 +791,14 @@ local function tryHeroCast(rec)
             and (_tickCount - (rec.thunderTryTick or -999) >= 7) then
             rec.thunderTryTick = _tickCount
             pcall(Bridge.Unit.orderInstant, hero, "thunderclap")
+            castLateSkillSurge(hero, hx, hy, 280, "thunder")
             return 1
         end
         if hasAbility(hero, "AHtb")
             and (_tickCount - (rec.boltTryTick or -999) >= 9) then
             rec.boltTryTick = _tickCount
             pcall(Bridge.Unit.orderTarget, hero, "thunderbolt", target)
+            castLateSkillSurge(hero, tx, ty, 220, "thunder")
             return 1
         end
         return nil
@@ -742,6 +814,7 @@ local function tryHeroCast(rec)
         end
         if hasAbility(hero, "AHbz") then
             pcall(Bridge.Unit.orderPoint, hero, "blizzard", tx, ty)
+            castLateSkillSurge(hero, tx, ty, 280, "frost")
             return 6
         end
         return nil
@@ -761,6 +834,7 @@ local function tryHeroCast(rec)
         local step = rec.castIndex % 3
         if step == 0 and hasAbility(hero, "AHfs") then
             pcall(Bridge.Unit.orderPoint, hero, "flamestrike", tx, ty)
+            castLateSkillSurge(hero, tx, ty, 280, "fire")
             return 2
         elseif step == 1 and hasAbility(hero, "AHbn") then
             pcall(Bridge.Unit.orderTarget, hero, "banish", target)
@@ -774,6 +848,7 @@ local function tryHeroCast(rec)
         end
         if hasAbility(hero, "AHfs") then
             pcall(Bridge.Unit.orderPoint, hero, "flamestrike", tx, ty)
+            castLateSkillSurge(hero, tx, ty, 280, "fire")
             return 2
         end
         return nil
@@ -807,6 +882,9 @@ local function updateRecord(rec)
         local hp = Bridge.Unit.getHp(unit)
         local maxHp = Bridge.Unit.getMaxHp(unit)
         local ratio = maxHp > 0 and (hp / maxHp) or 1
+        if (Defense.state.currentWave or 0) >= 5 and not rec.retreat and maxHp > 0 and hp < maxHp then
+            Bridge.Unit.heal(unit, maxHp * 0.015)
+        end
 
         if rec.retreat then
             if ratio >= HERO_RESUME_RATIO or not isFountainAlive() then
@@ -920,11 +998,13 @@ local function aiTick()
         _tacticMode = "auto"
     end
 
-    -- 波次推进：AI 英雄升级、全体部队按新波数重算并整补
+    -- 波次推进或敌方进化档位推进：AI 英雄升级、全体部队重算并整补
     local wave = Defense.state.currentWave or 0
+    local eTier = getEnemyScalingTier()
     if wave ~= _lastWave then
         _lastWave = wave
-        local heroLevel = math.min(10, 3 + math.floor(math.max(0, wave) * 0.7))
+        _lastEnemyTier = eTier
+        local heroLevel = math.min(25, 3 + math.floor(math.max(0, wave) * 1.4))
         for i = 1, #_records do
             local rec = _records[i]
             if rec.isHero and rec.unit ~= nil and Bridge.Unit.isAlive(rec.unit) then
@@ -933,6 +1013,9 @@ local function aiTick()
             end
         end
         AITeam.refreshAllFighters(true)
+    elseif eTier ~= _lastEnemyTier then
+        _lastEnemyTier = eTier
+        AITeam.refreshAllFighters(false)
     end
 
     for i = 1, #_records do

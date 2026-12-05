@@ -48,9 +48,9 @@ def build_dragonknight_specs() -> dict[str, dict]:
             [(0, 0.0, 0.0, 0.0), (900, 1.5, 0.0, 0.0)],
         ],
         "materials": [
-            {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (66, 0.40), (580, 0.28), (900, 0.0)]},
-            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.25), (75, 0.95), (560, 0.75), (900, 0.0)]},
-            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 1.0), (420, 0.95), (780, 0.0), (900, 0.0)]},
+            {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (66, 0.42), (580, 0.30), (900, 0.0)]},
+            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.25), (75, 0.88), (560, 0.72), (900, 0.0)]},
+            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.94), (420, 0.88), (780, 0.0), (900, 0.0)]},
         ],
         "bones": [
             {"name": "Bone_Root", "parent": None, "pivot": (0, 0, 0), "scl": [(0, 0.30), (180, 1.08), (600, 1.04), (900, 0.92)]},
@@ -78,13 +78,13 @@ def build_dragonknight_specs() -> dict[str, dict]:
         "ribbons": [
             {
                 "name": "Rib_DragonWingL", "parent": 2, "pivot": (0, 0, 48),
-                "height_above": 44, "height_below": 38, "alpha": 1.0, "color": (1.0, 1.0, 1.0),
+                "height_above": 39, "height_below": 34, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
                 "rate": 62, "life": 0.28, "material_id": 2, "grav": 18.0,
                 "visibility": [(0, 1), (285, 0), (900, 0)],
             },
             {
                 "name": "Rib_DragonWingR", "parent": 3, "pivot": (0, 0, 48),
-                "height_above": 44, "height_below": 38, "alpha": 1.0, "color": (1.0, 1.0, 1.0),
+                "height_above": 39, "height_below": 34, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
                 "rate": 62, "life": 0.28, "material_id": 2, "grav": 18.0,
                 "visibility": [(0, 1), (285, 0), (900, 0)],
             },
@@ -93,34 +93,34 @@ def build_dragonknight_specs() -> dict[str, dict]:
             {
                 "name": "Em_TransformShockXY", "parent": 0, "pivot": (0, 0, 18), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 1, "cols": 1, "xy_quad": True,
-                "speed": 0, "variation": 0.1, "lat": 4, "grav": 0, "life": 0.42,
-                "rate": [(0, 36), (180, 18), (260, 0), (900, 0)], "w": 20, "l": 20, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.88), "c2": (1.0, 0.64, 0.16), "c3": (0.95, 0.20, 0.04),
-                "alpha": (255, 215, 0), "scale": (95, 365, 495),
+                "speed": 0, "variation": 0.1, "lat": 4, "grav": 0, "life": 0.42, "time": 0.42,
+                "rate": [(0, 18), (150, 9), (220, 0), (900, 0)], "w": 20, "l": 20, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.32), "c2": (1.0, 0.44, 0.06), "c3": (0.82, 0.12, 0.02),
+                "alpha": (220, 150, 0), "scale": (82, 290, 405),
             },
             {
                 "name": "Em_TransformSmoke", "parent": 0, "pivot": (0, 0, 26), "tex_id": 6,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 225, "variation": 0.42, "lat": 72, "grav": 60, "life": 0.72,
-                "rate": [(0, 48), (180, 36), (260, 0), (900, 0)], "w": 115, "l": 115, "tail_length": 0.0,
+                "speed": 225, "variation": 0.42, "lat": 72, "grav": 60, "life": 0.72, "time": 0.42,
+                "rate": [(0, 40), (180, 30), (260, 0), (900, 0)], "w": 115, "l": 115, "tail_length": 0.0,
                 "c1": (0.95, 0.72, 0.42), "c2": (0.42, 0.28, 0.24), "c3": (0.14, 0.12, 0.14),
-                "alpha": (102, 56, 0), "scale": (58, 122, 168),
+                "alpha": (102, 54, 0), "scale": (52, 110, 150),
             },
             {
                 "name": "Em_TransformFire", "parent": 0, "pivot": (0, 0, 32), "tex_id": 5,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 310, "variation": 0.40, "lat": 66, "grav": 52, "life": 0.68,
-                "rate": [(0, 260), (280, 220), (400, 0), (900, 0)], "w": 110, "l": 110, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.90), "c2": (1.0, 0.64, 0.16), "c3": (1.0, 0.22, 0.04),
-                "alpha": (255, 255, 0), "scale": (90, 185, 220),
+                "speed": 310, "variation": 0.40, "lat": 66, "grav": 52, "life": 0.68, "time": 0.44,
+                "rate": [(0, 155), (260, 125), (370, 0), (900, 0)], "w": 110, "l": 110, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.30), "c2": (1.0, 0.46, 0.06), "c3": (0.85, 0.14, 0.02),
+                "alpha": (225, 175, 0), "scale": (68, 138, 168),
             },
             {
                 "name": "Em_TransformSparks", "parent": 0, "pivot": (0, 0, 44), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 610, "variation": 0.40, "lat": 62, "grav": -380, "life": 0.60,
-                "rate": [(0, 320), (220, 280), (330, 0), (900, 0)], "w": 135, "l": 135, "tail_length": 0.70,
-                "c1": (1.0, 1.0, 0.88), "c2": (1.0, 0.64, 0.16), "c3": (0.90, 0.18, 0.04),
-                "alpha": (255, 245, 0), "scale": (30, 20, 6),
+                "speed": 610, "variation": 0.40, "lat": 62, "grav": -380, "life": 0.60, "time": 0.44,
+                "rate": [(0, 185), (220, 145), (330, 0), (900, 0)], "w": 135, "l": 135, "tail_length": 0.62,
+                "c1": (1.0, 0.90, 0.42), "c2": (1.0, 0.50, 0.08), "c3": (0.85, 0.14, 0.02),
+                "alpha": (235, 185, 0), "scale": (21, 14, 4),
             },
         ],
     }
@@ -141,8 +141,8 @@ def build_dragonknight_specs() -> dict[str, dict]:
         ],
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (50, 0.45), (380, 0.30), (666, 0.0)]},
-            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 1.0), (175, 1.0), (280, 0.0), (666, 0.0)]},
-            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 1.0), (220, 0.92), (520, 0.0), (666, 0.0)]},
+            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.94), (175, 0.92), (280, 0.0), (666, 0.0)]},
+            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.94), (220, 0.88), (520, 0.0), (666, 0.0)]},
         ],
         "bones": [
             {"name": "Bone_Root", "parent": None, "pivot": (0, 0, 0), "scl": [(0, 0.75), (140, 1.04), (666, 1.0)]},
@@ -165,13 +165,13 @@ def build_dragonknight_specs() -> dict[str, dict]:
         "ribbons": [
             {
                 "name": "Rib_SpearCoreH", "parent": 2, "pivot": (0, 0, 50),
-                "height_above": 28, "height_below": 28, "alpha": 1.0, "color": (1.0, 1.0, 1.0),
+                "height_above": 24, "height_below": 24, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
                 "rate": 72, "life": 0.22, "material_id": 2, "grav": 0.0,
                 "visibility": [(0, 1), (170, 0), (666, 0)],
             },
             {
                 "name": "Rib_SpearCoreV", "parent": 3, "pivot": (0, 0, 50),
-                "height_above": 28, "height_below": 28, "alpha": 0.95, "color": (1.0, 1.0, 1.0),
+                "height_above": 24, "height_below": 24, "alpha": 0.88, "color": (1.0, 1.0, 1.0),
                 "rate": 72, "life": 0.22, "material_id": 2, "grav": 0.0,
                 "visibility": [(0, 1), (170, 0), (666, 0)],
             },
@@ -180,26 +180,26 @@ def build_dragonknight_specs() -> dict[str, dict]:
             {
                 "name": "Em_LanceSmoke", "parent": 1, "pivot": (0, 0, 50), "tex_id": 5,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 90, "variation": 0.40, "lat": 48, "grav": 42, "life": 0.50,
-                "rate": [(0, 42), (155, 36), (185, 0), (666, 0)], "w": 32, "l": 32, "tail_length": 0.0,
+                "speed": 90, "variation": 0.40, "lat": 48, "grav": 42, "life": 0.50, "time": 0.42,
+                "rate": [(0, 36), (155, 30), (185, 0), (666, 0)], "w": 32, "l": 32, "tail_length": 0.0,
                 "c1": (0.90, 0.65, 0.42), "c2": (0.40, 0.26, 0.24), "c3": (0.14, 0.12, 0.14),
-                "alpha": (100, 55, 0), "scale": (42, 82, 115),
+                "alpha": (102, 54, 0), "scale": (38, 74, 104),
             },
             {
                 "name": "Em_LanceFlame", "parent": 1, "pivot": (0, 0, 50), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 180, "variation": 0.38, "lat": 38, "grav": 30, "life": 0.50,
-                "rate": [(0, 260), (175, 250), (210, 0), (666, 0)], "w": 34, "l": 34, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.92), "c2": (1.0, 0.66, 0.16), "c3": (1.0, 0.20, 0.04),
-                "alpha": (255, 255, 0), "scale": (68, 128, 155),
+                "speed": 180, "variation": 0.38, "lat": 38, "grav": 30, "life": 0.50, "time": 0.44,
+                "rate": [(0, 148), (170, 135), (205, 0), (666, 0)], "w": 34, "l": 34, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.30), "c2": (1.0, 0.46, 0.06), "c3": (0.85, 0.14, 0.02),
+                "alpha": (225, 175, 0), "scale": (52, 98, 122),
             },
             {
                 "name": "Em_LanceSparks", "parent": 1, "pivot": (0, 0, 50), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 720, "variation": 0.35, "lat": 28, "grav": -160, "life": 0.44,
-                "rate": [(0, 320), (175, 340), (210, 0), (666, 0)], "w": 34, "l": 34, "tail_length": 0.74,
-                "c1": (1.0, 1.0, 0.88), "c2": (1.0, 0.66, 0.16), "c3": (0.90, 0.18, 0.04),
-                "alpha": (255, 245, 0), "scale": (26, 16, 5),
+                "speed": 720, "variation": 0.35, "lat": 28, "grav": -160, "life": 0.44, "time": 0.44,
+                "rate": [(0, 165), (175, 160), (210, 0), (666, 0)], "w": 34, "l": 34, "tail_length": 0.62,
+                "c1": (1.0, 0.90, 0.42), "c2": (1.0, 0.50, 0.08), "c3": (0.85, 0.14, 0.02),
+                "alpha": (235, 185, 0), "scale": (20, 13, 4),
             },
         ],
     }
@@ -221,7 +221,7 @@ def build_dragonknight_specs() -> dict[str, dict]:
         ],
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (80, 0.46), (540, 0.36), (866, 0.0)]},
-            {"tex_id": 1, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.95), (360, 0.90), (680, 0.0), (866, 0.0)]},
+            {"tex_id": 1, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.90), (360, 0.86), (680, 0.0), (866, 0.0)]},
         ],
         "bones": [
             # Bone_Root 固定地面原点
@@ -247,13 +247,13 @@ def build_dragonknight_specs() -> dict[str, dict]:
         "ribbons": [
             {
                 "name": "Rib_DragonSoulA", "parent": 3, "pivot": (25, 36, 54),
-                "height_above": 22, "height_below": 22, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
+                "height_above": 20, "height_below": 20, "alpha": 0.88, "color": (1.0, 1.0, 1.0),
                 "rate": 58, "life": 0.24, "material_id": 1, "grav": 18.0,
                 "visibility": [(0, 1), (360, 0), (866, 0)],
             },
             {
                 "name": "Rib_DragonSoulB", "parent": 4, "pivot": (25, -36, 54),
-                "height_above": 22, "height_below": 22, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
+                "height_above": 20, "height_below": 20, "alpha": 0.88, "color": (1.0, 1.0, 1.0),
                 "rate": 58, "life": 0.24, "material_id": 1, "grav": 18.0,
                 "visibility": [(0, 1), (360, 0), (866, 0)],
             },
@@ -263,46 +263,46 @@ def build_dragonknight_specs() -> dict[str, dict]:
                 # 1) Blend 4x4 轻烟衬托（点缀龙息深度，绝不遮盖火流）
                 "name": "Em_BreathSmoke", "parent": 1, "pivot": (24, 0, 52), "tex_id": 5,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 690, "variation": 0.35, "lat": 24, "grav": 78, "life": 0.64,
-                "rate": [(0, 48), (380, 40), (460, 0), (866, 0)], "w": 36, "l": 36, "tail_length": 0.0,
+                "speed": 690, "variation": 0.35, "lat": 24, "grav": 78, "life": 0.64, "time": 0.42,
+                "rate": [(0, 40), (380, 32), (460, 0), (866, 0)], "w": 36, "l": 36, "tail_length": 0.0,
                 "c1": (0.95, 0.72, 0.42), "c2": (0.42, 0.28, 0.24), "c3": (0.14, 0.12, 0.14),
-                "alpha": (102, 56, 0), "scale": (52, 125, 180),
+                "alpha": (102, 54, 0), "scale": (48, 112, 162),
             },
             {
-                # 2) Additive 4x4 炽白圣金龙息核心高速洪流（14° 紧束高速喷火！）
+                # 2) Additive 4x4 烈金龙息核心高速洪流（14° 紧束高速喷火！）
                 "name": "Em_BreathCoreJet", "parent": 1, "pivot": (24, 0, 52), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 880, "variation": 0.28, "lat": 14, "grav": 32, "life": 0.58,
-                "rate": [(0, 280), (420, 250), (500, 0), (866, 0)], "w": 30, "l": 30, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.92), "c2": (1.0, 0.74, 0.22), "c3": (1.0, 0.26, 0.04),
-                "alpha": (255, 255, 0), "scale": (72, 168, 215),
+                "speed": 880, "variation": 0.28, "lat": 14, "grav": 32, "life": 0.58, "time": 0.44,
+                "rate": [(0, 168), (400, 145), (490, 0), (866, 0)], "w": 30, "l": 30, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.30), "c2": (1.0, 0.46, 0.06), "c3": (0.85, 0.14, 0.02),
+                "alpha": (225, 175, 0), "scale": (58, 130, 165),
             },
             {
                 # 3) Additive 4x4 外层翻卷猩红龙焰浪涌（26° 扩散翻滚火云！）
                 "name": "Em_BreathOuterPlume", "parent": 1, "pivot": (24, 0, 50), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 640, "variation": 0.36, "lat": 26, "grav": 95, "life": 0.68,
-                "rate": [(0, 220), (420, 200), (500, 0), (866, 0)], "w": 42, "l": 42, "tail_length": 0.0,
-                "c1": (1.0, 0.96, 0.74), "c2": (1.0, 0.52, 0.10), "c3": (1.0, 0.16, 0.03),
-                "alpha": (255, 255, 0), "scale": (82, 185, 235),
+                "speed": 640, "variation": 0.36, "lat": 26, "grav": 95, "life": 0.68, "time": 0.44,
+                "rate": [(0, 128), (400, 110), (490, 0), (866, 0)], "w": 42, "l": 42, "tail_length": 0.0,
+                "c1": (1.0, 0.80, 0.26), "c2": (0.98, 0.38, 0.05), "c3": (0.78, 0.10, 0.02),
+                "alpha": (205, 155, 0), "scale": (64, 142, 180),
             },
             {
                 # 4) Tail 超音速向前激射的圣金火星群
                 "name": "Em_BreathSparks", "parent": 1, "pivot": (24, 0, 52), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 1020, "variation": 0.32, "lat": 22, "grav": -160, "life": 0.48,
-                "rate": [(0, 300), (400, 280), (480, 0), (866, 0)], "w": 36, "l": 36, "tail_length": 0.66,
-                "c1": (1.0, 1.0, 0.88), "c2": (1.0, 0.64, 0.16), "c3": (0.85, 0.16, 0.03),
-                "alpha": (255, 245, 0), "scale": (28, 18, 5),
+                "speed": 1020, "variation": 0.32, "lat": 22, "grav": -160, "life": 0.48, "time": 0.44,
+                "rate": [(0, 175), (400, 150), (480, 0), (866, 0)], "w": 36, "l": 36, "tail_length": 0.60,
+                "c1": (1.0, 0.90, 0.42), "c2": (1.0, 0.50, 0.08), "c3": (0.85, 0.14, 0.02),
+                "alpha": (235, 185, 0), "scale": (20, 13, 4),
             },
             {
                 # 5) XYQuad 贴地热浪环沿吐息前冲方向绽放
                 "name": "Em_BreathGroundWave", "parent": 2, "pivot": (25, 0, 18), "tex_id": 2,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 1, "cols": 1, "xy_quad": True,
-                "speed": 20, "variation": 0.2, "lat": 8, "grav": 0, "life": 0.38,
-                "rate": [(0, 30), (360, 24), (420, 0), (866, 0)], "w": 32, "l": 32, "tail_length": 0.0,
-                "c1": (1.0, 0.96, 0.72), "c2": (1.0, 0.52, 0.10), "c3": (0.85, 0.14, 0.03),
-                "alpha": (240, 185, 0), "scale": (72, 215, 290),
+                "speed": 20, "variation": 0.2, "lat": 8, "grav": 0, "life": 0.38, "time": 0.42,
+                "rate": [(0, 16), (340, 13), (400, 0), (866, 0)], "w": 32, "l": 32, "tail_length": 0.0,
+                "c1": (1.0, 0.84, 0.30), "c2": (1.0, 0.42, 0.06), "c3": (0.80, 0.12, 0.02),
+                "alpha": (210, 145, 0), "scale": (60, 175, 235),
             },
         ],
     }
@@ -325,7 +325,7 @@ def build_dragonknight_specs() -> dict[str, dict]:
         ],
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (165, 0.0), (195, 0.44), (650, 0.32), (966, 0.0)]},
-            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 1.0), (185, 1.0), (260, 0.0), (966, 0.0)]},
+            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.94), (185, 0.92), (260, 0.0), (966, 0.0)]},
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.48), (190, 0.38), (320, 0.0), (966, 0.0)]},
         ],
         "bones": [
@@ -347,13 +347,13 @@ def build_dragonknight_specs() -> dict[str, dict]:
         "ribbons": [
             {
                 "name": "Rib_CometCore", "parent": 1, "pivot": (0, 0, 20),
-                "height_above": 34, "height_below": 34, "alpha": 1.0, "color": (1.0, 1.0, 1.0),
+                "height_above": 30, "height_below": 30, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
                 "rate": 65, "life": 0.22, "material_id": 1, "grav": 0.0,
                 "visibility": [(0, 1), (185, 0), (966, 0)],
             },
             {
                 "name": "Rib_CometContrail", "parent": 1, "pivot": (0, 0, 20),
-                "height_above": 44, "height_below": 44, "alpha": 0.78, "color": (1.0, 1.0, 1.0),
+                "height_above": 39, "height_below": 39, "alpha": 0.74, "color": (1.0, 1.0, 1.0),
                 "rate": 52, "life": 0.28, "material_id": 2, "grav": 25.0,
                 "visibility": [(0, 1), (185, 0), (966, 0)],
             },
@@ -363,65 +363,65 @@ def build_dragonknight_specs() -> dict[str, dict]:
                 # 1) 坠落期：4x4 炽焰彗星拖尾火云
                 "name": "Em_MeteorTrailFire", "parent": 1, "pivot": (0, 0, 24), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 95, "variation": 0.40, "lat": 42, "grav": 30, "life": 0.42,
-                "rate": [(0, 210), (170, 220), (190, 0), (966, 0)], "w": 36, "l": 36, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.90), "c2": (1.0, 0.64, 0.16), "c3": (1.0, 0.20, 0.04),
-                "alpha": (255, 255, 0), "scale": (72, 128, 52),
+                "speed": 95, "variation": 0.40, "lat": 42, "grav": 30, "life": 0.42, "time": 0.44,
+                "rate": [(0, 130), (170, 125), (190, 0), (966, 0)], "w": 36, "l": 36, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.30), "c2": (1.0, 0.46, 0.06), "c3": (0.85, 0.14, 0.02),
+                "alpha": (225, 175, 0), "scale": (56, 100, 44),
             },
             {
                 # 2) 坠落期：Blend 4x4 轻盈高空焦烟尾迹
                 "name": "Em_MeteorTrailSmoke", "parent": 1, "pivot": (0, 0, 28), "tex_id": 5,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 65, "variation": 0.45, "lat": 48, "grav": 48, "life": 0.52,
-                "rate": [(0, 42), (170, 38), (185, 0), (966, 0)], "w": 40, "l": 40, "tail_length": 0.0,
+                "speed": 65, "variation": 0.45, "lat": 48, "grav": 48, "life": 0.52, "time": 0.42,
+                "rate": [(0, 36), (170, 32), (185, 0), (966, 0)], "w": 40, "l": 40, "tail_length": 0.0,
                 "c1": (0.90, 0.65, 0.42), "c2": (0.42, 0.28, 0.25), "c3": (0.14, 0.12, 0.14),
-                "alpha": (102, 56, 0), "scale": (52, 102, 140),
+                "alpha": (102, 54, 0), "scale": (47, 92, 126),
             },
             {
-                # 3) 撞击期(180ms)：XYQuad 贴地双层烈阳冲击波
+                # 3) 撞击期(180ms)：XYQuad 贴地烈阳冲击波
                 "name": "Em_ImpactShockXY", "parent": 0, "pivot": (0, 0, 18), "tex_id": 1,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 1, "cols": 1, "xy_quad": True,
-                "speed": 0, "variation": 0.1, "lat": 4, "grav": 0, "life": 0.46,
-                "rate": [(0, 0), (172, 0), (182, 42), (380, 22), (460, 0), (966, 0)], "w": 22, "l": 22, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.88), "c2": (1.0, 0.58, 0.14), "c3": (0.95, 0.18, 0.03),
-                "alpha": (255, 220, 0), "scale": (100, 385, 535),
+                "speed": 0, "variation": 0.1, "lat": 4, "grav": 0, "life": 0.46, "time": 0.42,
+                "rate": [(0, 0), (172, 0), (182, 20), (330, 9), (400, 0), (966, 0)], "w": 22, "l": 22, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.32), "c2": (1.0, 0.44, 0.06), "c3": (0.82, 0.12, 0.02),
+                "alpha": (220, 150, 0), "scale": (85, 315, 440),
             },
             {
                 # 4) 撞击期(180ms)：Blend 4x4 轻盈火山灰烟云（点缀轮廓，不遮火球）
                 "name": "Em_ImpactSmoke", "parent": 0, "pivot": (0, 0, 26), "tex_id": 5,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 310, "variation": 0.45, "lat": 78, "grav": 65, "life": 0.76,
-                "rate": [(0, 0), (172, 0), (182, 60), (340, 42), (430, 0), (966, 0)], "w": 145, "l": 145, "tail_length": 0.0,
+                "speed": 310, "variation": 0.45, "lat": 78, "grav": 65, "life": 0.76, "time": 0.42,
+                "rate": [(0, 0), (172, 0), (182, 48), (340, 34), (430, 0), (966, 0)], "w": 145, "l": 145, "tail_length": 0.0,
                 "c1": (0.96, 0.72, 0.44), "c2": (0.44, 0.28, 0.24), "c3": (0.15, 0.12, 0.14),
-                "alpha": (108, 60, 0), "scale": (72, 148, 198),
+                "alpha": (102, 54, 0), "scale": (65, 134, 178),
             },
             {
-                # 5) 撞击期(180ms)：Additive 4x4 巨型爆裂炽金火球蘑菇云
+                # 5) 撞击期(180ms)：Additive 4x4 爆裂炽金火球蘑菇云
                 "name": "Em_ImpactFireball", "parent": 0, "pivot": (0, 0, 28), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 420, "variation": 0.42, "lat": 74, "grav": 42, "life": 0.72,
-                "rate": [(0, 0), (172, 0), (182, 340), (420, 260), (540, 0), (966, 0)], "w": 145, "l": 145, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.92), "c2": (1.0, 0.64, 0.16), "c3": (1.0, 0.20, 0.04),
-                "alpha": (255, 255, 0), "scale": (105, 220, 265),
+                "speed": 420, "variation": 0.42, "lat": 74, "grav": 42, "life": 0.72, "time": 0.44,
+                "rate": [(0, 0), (172, 0), (182, 185), (400, 135), (510, 0), (966, 0)], "w": 145, "l": 145, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.30), "c2": (1.0, 0.46, 0.06), "c3": (0.85, 0.14, 0.02),
+                "alpha": (225, 175, 0), "scale": (76, 162, 196),
             },
             {
                 # 6) 撞击期(180ms)：Tail 星爆级圣金彗星火花雨
                 "name": "Em_ImpactSparks", "parent": 0, "pivot": (0, 0, 34), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 740, "variation": 0.42, "lat": 64, "grav": -580, "life": 0.66,
-                "rate": [(0, 0), (172, 0), (182, 420), (380, 300), (480, 0), (966, 0)], "w": 150, "l": 150, "tail_length": 0.74,
-                "c1": (1.0, 1.0, 0.88), "c2": (1.0, 0.62, 0.14), "c3": (0.85, 0.16, 0.03),
-                "alpha": (255, 245, 0), "scale": (34, 22, 6),
+                "speed": 740, "variation": 0.42, "lat": 64, "grav": -580, "life": 0.66, "time": 0.44,
+                "rate": [(0, 0), (172, 0), (182, 220), (380, 160), (480, 0), (966, 0)], "w": 150, "l": 150, "tail_length": 0.64,
+                "c1": (1.0, 0.90, 0.42), "c2": (1.0, 0.50, 0.08), "c3": (0.85, 0.14, 0.02),
+                "alpha": (235, 185, 0), "scale": (22, 15, 4),
             },
             {
-                # 7) 撞击瞬间核心烈阳爆闪
+                # 7) 撞击瞬间核心烈金点闪
                 "name": "Em_ImpactCoreFlash", "parent": 0, "pivot": (0, 0, 48), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
                 "head_uv": (0, 3, 1), "head_decay_uv": (4, 7, 1),
-                "speed": 20, "variation": 0.1, "lat": 10, "grav": 0, "life": 0.30,
-                "rate": [(0, 0), (174, 0), (182, 54), (310, 26), (390, 0), (966, 0)], "w": 24, "l": 24, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.96), "c2": (1.0, 0.86, 0.42), "c3": (1.0, 0.28, 0.05),
-                "alpha": (255, 240, 0), "scale": (175, 365, 95),
+                "speed": 20, "variation": 0.1, "lat": 10, "grav": 0, "life": 0.25, "time": 0.34,
+                "rate": [(0, 0), (174, 0), (182, 22), (275, 10), (315, 0), (966, 0)], "w": 24, "l": 24, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.38), "c2": (1.0, 0.56, 0.14), "c3": (0.82, 0.16, 0.03),
+                "alpha": (205, 115, 0), "scale": (92, 220, 58),
             },
         ],
     }
@@ -442,8 +442,8 @@ def build_dragonknight_specs() -> dict[str, dict]:
         ],
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (150, 0.48), (1600, 0.48), (1900, 0.0)]},
-            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.0), (140, 0.86), (1600, 0.86), (1900, 0.0)]},
-            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.0), (140, 0.92), (1600, 0.92), (1900, 0.0)]},
+            {"tex_id": 1, "filter_mode": "Additive", "alpha": [(0, 0.0), (140, 0.82), (1600, 0.82), (1900, 0.0)]},
+            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.0), (140, 0.88), (1600, 0.88), (1900, 0.0)]},
         ],
         "bones": [
             {
@@ -466,13 +466,13 @@ def build_dragonknight_specs() -> dict[str, dict]:
         "ribbons": [
             {
                 "name": "Rib_DomainGoldA", "parent": 2, "pivot": (132, 0, 36),
-                "height_above": 18, "height_below": 16, "alpha": 0.90, "color": (1.0, 1.0, 1.0),
+                "height_above": 16, "height_below": 14, "alpha": 0.88, "color": (1.0, 1.0, 1.0),
                 "rate": 46, "life": 0.38, "material_id": 2, "grav": 36.0,
                 "visibility": [(0, 1), (1620, 0), (1900, 0)],
             },
             {
                 "name": "Rib_DomainGoldB", "parent": 3, "pivot": (-132, 0, 62),
-                "height_above": 18, "height_below": 16, "alpha": 0.88, "color": (1.0, 1.0, 1.0),
+                "height_above": 16, "height_below": 14, "alpha": 0.86, "color": (1.0, 1.0, 1.0),
                 "rate": 46, "life": 0.38, "material_id": 2, "grav": 36.0,
                 "visibility": [(0, 1), (1620, 0), (1900, 0)],
             },
@@ -481,18 +481,18 @@ def build_dragonknight_specs() -> dict[str, dict]:
             {
                 "name": "Em_DomainSparks", "parent": 0, "pivot": (0, 0, 26), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 200, "variation": 0.35, "lat": 24, "grav": 135, "life": 0.66,
-                "rate": [(0, 0), (133, 44), (1600, 48), (1680, 0)], "w": 155, "l": 155, "tail_length": 0.56,
-                "c1": (1.0, 0.98, 0.76), "c2": (1.0, 0.54, 0.12), "c3": (0.45, 0.06, 0.02),
-                "alpha": (250, 210, 0), "scale": (18, 12, 4),
+                "speed": 200, "variation": 0.35, "lat": 24, "grav": 135, "life": 0.66, "time": 0.44,
+                "rate": [(0, 0), (133, 36), (1600, 40), (1680, 0)], "w": 155, "l": 155, "tail_length": 0.54,
+                "c1": (1.0, 0.90, 0.42), "c2": (1.0, 0.50, 0.08), "c3": (0.45, 0.06, 0.02),
+                "alpha": (225, 165, 0), "scale": (14, 9.5, 3),
             },
             {
                 "name": "Em_DomainFlame", "parent": 0, "pivot": (0, 0, 22), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 105, "variation": 0.35, "lat": 28, "grav": 95, "life": 0.68,
-                "rate": [(0, 0), (133, 40), (1600, 44), (1680, 0)], "w": 145, "l": 145, "tail_length": 0.0,
-                "c1": (1.0, 0.96, 0.74), "c2": (1.0, 0.56, 0.12), "c3": (0.95, 0.18, 0.03),
-                "alpha": (255, 235, 0), "scale": (52, 82, 36),
+                "speed": 105, "variation": 0.35, "lat": 28, "grav": 95, "life": 0.68, "time": 0.44,
+                "rate": [(0, 0), (133, 32), (1600, 36), (1680, 0)], "w": 145, "l": 145, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.30), "c2": (1.0, 0.46, 0.06), "c3": (0.85, 0.14, 0.02),
+                "alpha": (195, 145, 0), "scale": (42, 68, 30),
             },
         ],
     }
@@ -514,7 +514,7 @@ def build_dragonknight_specs() -> dict[str, dict]:
         ],
         "materials": [
             {"tex_id": 0, "filter_mode": "Blend", "alpha": [(0, 0.0), (66, 0.42), (780, 0.30), (1166, 0.0)]},
-            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 1.0), (620, 0.96), (980, 0.0), (1166, 0.0)]},
+            {"tex_id": 2, "filter_mode": "Additive", "tex_anim_id": 0, "alpha": [(0, 0.94), (620, 0.88), (980, 0.0), (1166, 0.0)]},
         ],
         "bones": [
             {"name": "Bone_Root", "parent": None, "pivot": (0, 0, 0), "scl": [(0, 0.35), (180, 1.08), (800, 1.04), (1166, 0.88)]},
@@ -536,19 +536,19 @@ def build_dragonknight_specs() -> dict[str, dict]:
         "ribbons": [
             {
                 "name": "Rib_DragonPillarA", "parent": 2, "pivot": (145, 0, 18),
-                "height_above": 44, "height_below": 44, "alpha": 1.0, "color": (1.0, 1.0, 1.0),
+                "height_above": 39, "height_below": 39, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
                 "rate": 56, "life": 0.46, "material_id": 1, "grav": 45.0,
                 "visibility": [(0, 1), (640, 0), (1166, 0)],
             },
             {
                 "name": "Rib_DragonPillarB", "parent": 3, "pivot": (-72, 125, 18),
-                "height_above": 44, "height_below": 44, "alpha": 1.0, "color": (1.0, 1.0, 1.0),
+                "height_above": 39, "height_below": 39, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
                 "rate": 56, "life": 0.46, "material_id": 1, "grav": 45.0,
                 "visibility": [(0, 1), (640, 0), (1166, 0)],
             },
             {
                 "name": "Rib_DragonPillarC", "parent": 4, "pivot": (-72, -125, 18),
-                "height_above": 44, "height_below": 44, "alpha": 1.0, "color": (1.0, 1.0, 1.0),
+                "height_above": 39, "height_below": 39, "alpha": 0.92, "color": (1.0, 1.0, 1.0),
                 "rate": 56, "life": 0.46, "material_id": 1, "grav": 45.0,
                 "visibility": [(0, 1), (640, 0), (1166, 0)],
             },
@@ -558,56 +558,56 @@ def build_dragonknight_specs() -> dict[str, dict]:
                 # 1) XYQuad 纯柔边烈阳气浪冲击环（无任何车轮辐条！）
                 "name": "Em_DCataShockXY", "parent": 0, "pivot": (0, 0, 18), "tex_id": 1,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 1, "cols": 1, "xy_quad": True,
-                "speed": 0, "variation": 0.1, "lat": 4, "grav": 0, "life": 0.50,
-                "rate": [(0, 42), (280, 26), (500, 0), (1166, 0)], "w": 24, "l": 24, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.88), "c2": (1.0, 0.62, 0.16), "c3": (0.95, 0.20, 0.04),
-                "alpha": (255, 230, 0), "scale": (110, 415, 580),
+                "speed": 0, "variation": 0.1, "lat": 4, "grav": 0, "life": 0.50, "time": 0.42,
+                "rate": [(0, 20), (240, 12), (400, 0), (1166, 0)], "w": 24, "l": 24, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.32), "c2": (1.0, 0.44, 0.06), "c3": (0.82, 0.12, 0.02),
+                "alpha": (220, 150, 0), "scale": (92, 340, 465),
             },
             {
                 # 2) Blend 4x4 轻透火山灰暗烟云（不糊暗画面）
                 "name": "Em_DCataSmoke", "parent": 0, "pivot": (0, 0, 30), "tex_id": 5,
                 "filter_mode": "Blend", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 285, "variation": 0.44, "lat": 62, "grav": 72, "life": 0.84,
-                "rate": [(0, 62), (300, 44), (440, 0), (1166, 0)], "w": 145, "l": 145, "tail_length": 0.0,
+                "speed": 285, "variation": 0.44, "lat": 62, "grav": 72, "life": 0.84, "time": 0.42,
+                "rate": [(0, 48), (300, 34), (440, 0), (1166, 0)], "w": 145, "l": 145, "tail_length": 0.0,
                 "c1": (0.96, 0.72, 0.42), "c2": (0.44, 0.28, 0.24), "c3": (0.14, 0.12, 0.14),
-                "alpha": (108, 62, 0), "scale": (72, 148, 198),
+                "alpha": (102, 54, 0), "scale": (65, 134, 178),
             },
             {
-                # 3) Additive 4x4 430 高度冲天白金圣龙炎柱喷流！
+                # 3) Additive 4x4 430 高度冲天烈金圣龙炎柱喷流
                 "name": "Em_DCataPillarJet", "parent": 0, "pivot": (0, 0, 24), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 680, "variation": 0.36, "lat": 20, "grav": -190, "life": 0.80,
-                "rate": [(0, 280), (500, 245), (660, 0), (1166, 0)], "w": 100, "l": 100, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.94), "c2": (1.0, 0.72, 0.20), "c3": (1.0, 0.24, 0.04),
-                "alpha": (255, 255, 0), "scale": (110, 230, 275),
+                "speed": 680, "variation": 0.36, "lat": 20, "grav": -190, "life": 0.80, "time": 0.44,
+                "rate": [(0, 165), (480, 138), (640, 0), (1166, 0)], "w": 100, "l": 100, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.30), "c2": (1.0, 0.46, 0.06), "c3": (0.85, 0.14, 0.02),
+                "alpha": (225, 175, 0), "scale": (78, 168, 204),
             },
             {
                 # 4) Additive 4x4 贴地爆散龙焰火浪
                 "name": "Em_DCataRadialWave", "parent": 0, "pivot": (0, 0, 26), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
-                "speed": 420, "variation": 0.40, "lat": 84, "grav": -40, "life": 0.70,
-                "rate": [(0, 240), (420, 200), (560, 0), (1166, 0)], "w": 115, "l": 115, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.88), "c2": (1.0, 0.62, 0.14), "c3": (1.0, 0.18, 0.03),
-                "alpha": (255, 255, 0), "scale": (100, 205, 245),
+                "speed": 420, "variation": 0.40, "lat": 84, "grav": -40, "life": 0.70, "time": 0.44,
+                "rate": [(0, 138), (400, 112), (540, 0), (1166, 0)], "w": 115, "l": 115, "tail_length": 0.0,
+                "c1": (1.0, 0.80, 0.26), "c2": (0.98, 0.38, 0.05), "c3": (0.78, 0.10, 0.02),
+                "alpha": (210, 155, 0), "scale": (72, 150, 184),
             },
             {
                 # 5) Tail 焚天冲空圣金彗星火花暴雨
                 "name": "Em_DCataSparks", "parent": 0, "pivot": (0, 0, 44), "tex_id": 3,
                 "filter_mode": "Additive", "head_or_tail": "Tail", "rows": 1, "cols": 1,
-                "speed": 780, "variation": 0.42, "lat": 48, "grav": -580, "life": 0.74,
-                "rate": [(0, 410), (420, 340), (560, 0), (1166, 0)], "w": 160, "l": 160, "tail_length": 0.76,
-                "c1": (1.0, 1.0, 0.90), "c2": (1.0, 0.64, 0.16), "c3": (0.90, 0.18, 0.04),
-                "alpha": (255, 245, 0), "scale": (36, 24, 6),
+                "speed": 780, "variation": 0.42, "lat": 48, "grav": -580, "life": 0.74, "time": 0.44,
+                "rate": [(0, 215), (420, 175), (560, 0), (1166, 0)], "w": 160, "l": 160, "tail_length": 0.64,
+                "c1": (1.0, 0.90, 0.42), "c2": (1.0, 0.50, 0.08), "c3": (0.85, 0.14, 0.02),
+                "alpha": (235, 185, 0), "scale": (22, 15, 4),
             },
             {
-                # 6) 爆发核心烈阳爆闪
+                # 6) 爆发核心烈金点闪
                 "name": "Em_DCataCoreFlash", "parent": 0, "pivot": (0, 0, 52), "tex_id": 4,
                 "filter_mode": "Additive", "head_or_tail": "Head", "rows": 4, "cols": 4,
                 "head_uv": (0, 3, 1), "head_decay_uv": (4, 7, 1),
-                "speed": 20, "variation": 0.1, "lat": 12, "grav": 0, "life": 0.32,
-                "rate": [(0, 56), (260, 30), (360, 0), (1166, 0)], "w": 24, "l": 24, "tail_length": 0.0,
-                "c1": (1.0, 1.0, 0.96), "c2": (1.0, 0.86, 0.42), "c3": (1.0, 0.28, 0.05),
-                "alpha": (255, 240, 0), "scale": (185, 380, 105),
+                "speed": 20, "variation": 0.1, "lat": 12, "grav": 0, "life": 0.25, "time": 0.34,
+                "rate": [(0, 22), (110, 10), (155, 0), (1166, 0)], "w": 24, "l": 24, "tail_length": 0.0,
+                "c1": (1.0, 0.86, 0.38), "c2": (1.0, 0.56, 0.14), "c3": (0.82, 0.16, 0.03),
+                "alpha": (205, 115, 0), "scale": (92, 220, 58),
             },
         ],
     }

@@ -178,7 +178,8 @@ end)
 check("Hero scripts use verified War3 combat/fire/dragon SFX and zero legacy Starfall/FrostNova paths", function()
     local wl = assert(io.open("scripts/modules/skills/hero_warlord.lua", "r")):read("*a")
     local dk = assert(io.open("scripts/modules/skills/hero_dragonknight.lua", "r")):read("*a")
-    for _, src in ipairs({ wl, dk }) do
+    local rng = assert(io.open("scripts/modules/skills/hero_ranger.lua", "r")):read("*a")
+    for _, src in ipairs({ wl, dk, rng }) do
         assert(not src:find("StarfallCaster1.wav", 1, true), "legacy Starfall sound still present")
         assert(not src:find("FrostNovaTarget1.wav", 1, true), "legacy FrostNova sound still present")
         assert(not src:find("ChainLightning1.wav", 1, true), "legacy ChainLightning sound still present")

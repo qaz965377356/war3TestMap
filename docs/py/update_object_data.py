@@ -197,6 +197,47 @@ UNIT_RECORDS = [
         "heroAbilList": "_",
         "abilList": "AInv,A035,A036,A037,A038,A033,A034",
     },
+    {
+        "customId": "H007",
+        "baseId": "Nbrn",
+        "Name": "逐风游侠·希尔维娅",
+        "Propernames": "希尔维娅·逐风",
+        "nameCount": 1,
+        "Levels": 30,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNBansheeRanger.blp",
+        "ScoreScreenIcon": r"ReplaceableTextures\CommandButtons\BTNBansheeRanger.blp",
+        "Primary": "AGI",
+        "STR": 16,
+        "AGI": 30,
+        "INT": 16,
+        "STRplus": 1.9,
+        "AGIplus": 3.8,
+        "INTplus": 1.8,
+        "HP": 260,
+        "regenHP": 2.2,
+        "manaN": 100,
+        "mana0": 300,
+        "regenMana": 2.6,
+        "def": 3,
+        "spd": 325,
+        "acquire": 750,
+        "dmgplus1": 16,
+        "dice1": 2,
+        "sides1": 5,
+        "cool1": 1.15,
+        "rangeN1": 650,
+        "weapTp1": "missile",
+        "Missileart": r"Abilities\Weapons\Arrow\ArrowMissile.mdl",
+        "Missilespeed": 1200,
+        "Missilearc": 0.12,
+        "MissileHoming": 1,
+        "targs1": "enemies,ground,air,structure,debris",
+        "Requires": "_",
+        "Requires1": "_",
+        "Requires2": "_",
+        "heroAbilList": "_",
+        "abilList": "AInv,A041,A042,A043,A044,A045",
+    },
     # 标准英雄等级上限覆盖（自定义地图默认 10 级，统一放宽到 30 级；近战英雄开放对空目标）
     {"customId": "Hmkg", "baseId": "Hmkg", "Levels": 30, "targs1": "ground,air,structure,debris,item,ward"},
     {"customId": "Hpal", "baseId": "Hpal", "Levels": 30, "targs1": "ground,air,structure,debris,item,ward"},
@@ -694,7 +735,7 @@ SKILL_RECORDS = [
         "Cool1": 7,
         "Cost1": 35,
         "Area1": 0,
-        "Rng1": 260,
+        "Rng1": 350,
         "targs1": "enemies,ground,air,organic,mechanical",
         "DataA1": 0.15,
         "DataB1": 1,
@@ -1071,6 +1112,179 @@ SKILL_RECORDS = [
         "Cool1": 0,
         "Cost1": 0,
     },
+    # ---------------- 逐风游侠·希尔维娅（H007：A041~A045） ----------------
+    {
+        "customId": "A041",
+        "baseId": "ANcl",
+        "Name": "穿云裂箭",
+        "Animnames": "attack",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 0,
+        "Buttonpos1": 2,
+        "Art": r"common\icons\BTNCommonWarBow.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "Q",
+        "Order": "shockwave",
+        "Cool1": 6,
+        "Cost1": 35,
+        "Area1": 0,
+        "Rng1": 920,
+        "DataA1": 0.12,
+        "DataB1": 2,
+        "DataC1": 1,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "shockwave",
+        "Tip1": "穿云裂箭 [|cffffcc00Q|r]",
+        "Ubertip1": (
+            "向指定方向射出 920 码穿刺光箭，击退沿途普通敌兵并造成高额物理光伤；命中带【猎风印记】的目标引爆额外伤害并回蓝。"
+            "|n|n|cffffcc00冷却：6秒  耗蓝：35|r"
+        ),
+    },
+    {
+        "customId": "A042",
+        "baseId": "ANcl",
+        "Name": "霜风箭雨",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 1,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNFrostBolt.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "W",
+        "Order": "blizzard",
+        "Cool1": 9,
+        "Cost1": 45,
+        "Area1": 340,
+        "Rng1": 850,
+        "DataA1": 0.15,
+        "DataB1": 2,
+        "DataC1": 3,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "blizzard",
+        "Tip1": "霜风箭雨 [|cffffcc00W|r]",
+        "Ubertip1": (
+            "锁定目标区域倾泻 3 波冰霜箭雨（340 码），减速敌人 35%；引爆【猎风印记】额外停步 0.45 秒。"
+            "|n|n|cffffcc00冷却：9秒  耗蓝：45|r"
+        ),
+    },
+    {
+        "customId": "A043",
+        "baseId": "ANcl",
+        "Name": "逐风后跃",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 2,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNBootsOfSpeed.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "E",
+        "Order": "blink",
+        "Cool1": 10,
+        "Cost1": 40,
+        "Area1": 240,
+        "Rng1": 800,
+        "DataA1": 0.10,
+        "DataB1": 2,
+        "DataC1": 1,
+        "DataD1": 0.1,
+        "DataE1": 0,
+        "DataF1": "blink",
+        "Tip1": "逐风后跃 [|cffffcc00E|r]",
+        "Ubertip1": (
+            "向点选反方向轻盈后跃 340 码并在原地留下霜风陷阱，减速并标记周边敌人，自身获得 4.5 秒 +75移速/+20%物暴/+2分裂箭。"
+            "|n|n|cffffcc00冷却：10秒  耗蓝：40|r"
+        ),
+    },
+    {
+        "customId": "A044",
+        "baseId": "ANcl",
+        "Name": "星陨万箭",
+        "Animnames": "spell",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 3,
+        "Buttonpos1": 2,
+        "Art": r"ReplaceableTextures\CommandButtons\BTNStarfall.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "R",
+        "Order": "flamestrike",
+        "Cool1": 24,
+        "Cost1": 80,
+        "Area1": 440,
+        "Rng1": 900,
+        "DataA1": 0.18,
+        "DataB1": 2,
+        "DataC1": 3,
+        "DataD1": 0.2,
+        "DataE1": 0,
+        "DataF1": "flamestrike",
+        "Tip1": "星陨万箭 [|cffffcc00R|r]",
+        "Ubertip1": (
+            "召唤 440 码天穹星光箭雨连续 5 波轰炸，并在 1.75 秒后降下巨箭终结裁决，对全场造成巨额伤害与 0.6 秒停步。"
+            "|n|n|cffffcc00冷却：24秒  耗蓝：80|r"
+        ),
+    },
+    {
+        "customId": "A045",
+        "baseId": "ACev",
+        "Name": "追风箭意（被动）",
+        "Animnames": "_",
+        "hero": 0,
+        "item": 0,
+        "levels": 1,
+        "Buttonpos": 1,
+        "Buttonpos1": 1,
+        "Art": r"ReplaceableTextures\PassiveButtons\PASBTNEvasion.blp",
+        "CasterArt": "_",
+        "TargetArt": "_",
+        "SpecialArt": "_",
+        "EffectArt": "_",
+        "Areaeffectart": "_",
+        "Targetattach": "_",
+        "Casterattach": "_",
+        "Hotkey": "_",
+        "Order": "_",
+        "Cool1": 0,
+        "Cost1": 0,
+        "DataA1": 0,
+        "Tip1": "追风箭意 [|cff999999被动|r]",
+        "Ubertip1": (
+            "每次普攻叠加【追风箭意】（至多 6 层，每层 +4敏捷/+3%物暴/+6移速）；每第 3 次普攻射出 2 支追风分裂箭并施加【猎风印记】。"
+        ),
+    },
 ]
 
 
@@ -1221,9 +1435,10 @@ def load_equip_item_records():
         cfg_id = _field_str(block, "id")
         name = _field_str(block, "name")
         rarity = _field_num(block, "rarity")
-        icon = re.search(r'icon\s*=\s*ICON\s*\.\.\s*"([^"]+)"', block)
-        if cfg_id is None or name is None or rarity is None or icon is None:
+        icon_m = re.search(r'icon\s*=\s*(ICON|CICON)\s*\.\.\s*"([^"]+)"', block)
+        if cfg_id is None or name is None or rarity is None or icon_m is None:
             raise RuntimeError(f"装备条目解析失败: {block[:120]}")
+        icon_prefix = "common\\icons\\" if icon_m.group(1) == "CICON" else "ReplaceableTextures\\CommandButtons\\"
         type_id = type_ids.get(cfg_id)
         if type_id is None:
             raise RuntimeError(f"装备 {cfg_id} 缺少 itemTypeIds 映射")
@@ -1250,7 +1465,7 @@ def load_equip_item_records():
             "customId": type_id,
             "baseId": "rat6",
             "Name": name,
-            "Art": "ReplaceableTextures\\CommandButtons\\" + icon.group(1),
+            "Art": icon_prefix + icon_m.group(2),
             "class": "Permanent",
             "Level": int(float(rarity)),
             "oldLevel": int(float(rarity)),
@@ -1447,12 +1662,26 @@ def main():
         print(f"未找到物编表格: {XLSX_PATH}", file=sys.stderr)
         return 1
 
+    only_ids = None
+    if len(sys.argv) >= 3 and sys.argv[1] == "--only-ids":
+        only_ids = {s.strip() for s in sys.argv[2].split(",") if s.strip()}
+
     wb = openpyxl.load_workbook(XLSX_PATH)
     unit_ws = wb["单位"]
     ensure_column(unit_ws, "Levels", "等级上限 - 英雄")
-    upsert_rows(unit_ws, UNIT_RECORDS + [PET_UNIT_RECORD])
-    upsert_rows(wb["技能"], SKILL_RECORDS + [NOOP_ITEM_ABILITY])
-    upsert_rows(wb["物品"], ITEM_RECORDS + [DEVOUR_PILL_RECORD] + EQUIP_ITEM_RECORDS)
+    units = UNIT_RECORDS + [PET_UNIT_RECORD]
+    skills = SKILL_RECORDS + [NOOP_ITEM_ABILITY]
+    items = ITEM_RECORDS + [DEVOUR_PILL_RECORD] + EQUIP_ITEM_RECORDS
+    if only_ids is not None:
+        units = [r for r in units if r.get("customId") in only_ids]
+        skills = [r for r in skills if r.get("customId") in only_ids]
+        items = [r for r in items if r.get("customId") in only_ids]
+    if units:
+        upsert_rows(unit_ws, units)
+    if skills:
+        upsert_rows(wb["技能"], skills)
+    if items:
+        upsert_rows(wb["物品"], items)
     wb.save(XLSX_PATH)
     print(f"已保存物编表格: {XLSX_PATH}")
     normalize_xlsx_with_excel(XLSX_PATH)

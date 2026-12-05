@@ -67,6 +67,7 @@ local ICON_BY_TYPE = {
     Ucrl = [[ReplaceableTextures\CommandButtons\BTNHeroCryptLord.blp]],
     H005 = [[dragonknight\icons\BTNDragonFormToggle.blp]],
     H006 = [[dragonknight\icons\BTNDragonFormRevert.blp]],
+    H007 = [[ReplaceableTextures\CommandButtons\BTNBansheeRanger.blp]],
 }
 
 local _inited = false
@@ -456,6 +457,27 @@ local function renderSpec(d)
                 .. (stacks > 0 and ("  " .. ct("fb923c", string.format("熔炉 %d/5", stacks))) or "")
                 .. shPart)
         end
+    elseif widgetType == "ranger" then
+        local st = Entity.getHeroSpec(d.pid, "ranger") or {}
+        local stacks = st.stacks or 0
+        local maxStacks = st.maxStacks or 6
+        local hasteRemain = st.hasteRemain or 0
+        local bonusSplit = st.bonusSplit or 0
+        Bridge.UI.setTexture(_specIcon, hasteRemain > 0
+            and [[ReplaceableTextures\CommandButtons\BTNBootsOfSpeed.blp]]
+            or [[ReplaceableTextures\PassiveButtons\PASBTNEvasion.blp]])
+        _specBar.setFillTex(hasteRemain > 0 and UiLayoutCfg.tex.barGold or UiLayoutCfg.tex.barMp)
+        _specBar.setRatio(maxStacks > 0 and (stacks / maxStacks) or 0)
+        setShow(_specBar.root, true)
+        setPips(false, 0)
+        Bridge.UI.setText(_tagText, hasteRemain > 0
+            and ct("4ade80", string.format("[逐风 %.1fs]", hasteRemain))
+            or ct("ffd166", string.format("[箭意 %d/%d]", stacks, maxStacks)))
+        local splitNote = bonusSplit > 0 and ("  " .. ct("38bdf8", string.format("分裂箭 +%d", bonusSplit))) or ""
+        Bridge.UI.setText(_specText,
+            ct("ffd166", string.format("追风 %d/%d", stacks, maxStacks))
+            .. "  " .. ct("c5d0e0", string.format("连射 %d/3", st.hits or 0))
+            .. splitNote)
     else
         _specBar.setFillTex(UiLayoutCfg.tex.barGold)
         _specBar.setRatio(passiveSpec ~= nil and passiveSpec.ratio or 1.0)
@@ -552,6 +574,7 @@ local function renderBuffsAndExt(d)
     addChip("暴伤", t.critDmg, "fb923c", true)
     addChip("法爆", t.spellCrit, "38bdf8", true)
     addChip("法暴伤", t.spellCritDmg, "38bdf8", true)
+    addChip("技伤", t.spellAmp, "38bdf8", true)
     addChip("吸血", t.leech, "4ade80", true)
     addChip("减CD", t.cdr, "38bdf8", true)
     addChip("回复", t.regen, "4ade80", false)
